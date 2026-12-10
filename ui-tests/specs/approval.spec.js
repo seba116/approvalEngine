@@ -1,0 +1,67 @@
+const {test,expect}=require('@playwright/test');
+const id=(p,s)=>p.locator('#'+s);
+async function type(p,code){await id(p,'type').selectOption({label:code+' v1'});}
+async function evaluate(p,approved){await id(p,'simulate').click();await expect(id(p,'result')).toContainText('"approved": '+approved);}
+async function sign(p,...names){for(const name of names)await p.locator('#signers input[value="'+name+'"]').check();}
+async function preview(p){return JSON.parse(await id(p,'preview').innerText());}
+test.beforeEach(async({page})=>{await page.goto('/');await expect(id(page,'message')).toHaveText('OK');});
+test('seeded schemas and rules are displayed',async({page:p})=>{
+ await expect(id(p,'type').locator('option')).toHaveCount(2);
+ await expect(id(p,'type').locator('option').filter({hasText:'PAYMENT_VALIDATION v1'})).toHaveCount(1);
+ await expect(id(p,'type').locator('option').filter({hasText:'DOCUMENT_SIGNATURE v1'})).toHaveCount(1);
+ await expect(id(p,'rules')).toContainText('High value EUR');
+ await expect(id(p,'rules')).toContainText('High value contract');
+});
+test('payment boundary and high priority cannot fall back',async({page:p})=>{
+ await type(p,'PAYMENT_VALIDATION');await p.locator('[data-key=amount]').fill('100000');await sign(p,'John');await evaluate(p,true);
+ await p.locator('[data-key=amount]').fill('150000');await evaluate(p,false);await expect(id(p,'result')).toContainText('High value EUR');
+ await sign(p,'Sarah');await evaluate(p,true);
+});
+test('alternative payment path requires distinct signers',async({page:p})=>{
+ await type(p,'PAYMENT_VALIDATION');await p.locator('[data-key=amount]').fill('150000');await sign(p,'John','Alice');await evaluate(p,false);
+ await sign(p,'Bob');await evaluate(p,true);
+});
+test('document schema renders typed controls and distinct legal approval',async({page:p})=>{
+ await type(p,'DOCUMENT_SIGNATURE');await p.locator('[data-key=documentType]').selectOption('CONTRACT');await p.locator('[data-key=contractValue]').fill('750000');await p.locator('[data-key=legalReview]').selectOption('true');
+ await sign(p,'John','David');await evaluate(p,false);await sign(p,'Emma');await evaluate(p,true);
+});
+test('criteria editor changes operators and removes criteria',async({page:p})=>{
+ await type(p,'PAYMENT_VALIDATION');
+ const row=p.locator('#criteria > div').first();await expect(row.locator('select').nth(1).locator('option')).toHaveCount(1);await expect(row.locator('select').nth(1)).toHaveValue('BETWEEN');
+ await row.locator('input').nth(0).fill('100');await row.locator('input').nth(1).fill('200');
+ expect((await preview(p)).criteria[0]).toEqual({key:'amount',op:'BETWEEN',values:[100,200]});
+ await expect(row.locator('select').first()).toBeDisabled();await expect(row.getByRole('button',{name:'Remove'})).toHaveCount(0);await id(p,'addCriterion').click();const optional=p.locator('#criteria > div').last();await optional.locator('select').first().selectOption('currency');await optional.locator('select').nth(1).selectOption('IN');await optional.locator('input').fill('EUR');
+ expect((await preview(p)).criteria[1]).toEqual({key:'currency',op:'IN',values:['EUR']});
+ await optional.getByRole('button',{name:'Remove'}).click();expect((await preview(p)).criteria).toHaveLength(1);
+});
+test('recursive expression supports AND OR USER N_OF ALL_OF',async({page:p})=>{
+ const root=p.locator('#tree > .node');await root.locator(':scope > select').first().selectOption('AND');
+ await root.locator(':scope > button').filter({hasText:'Add child'}).click();
+ const first=root.locator(':scope > .node').nth(0),second=root.locator(':scope > .node').nth(1);
+ await first.locator(':scope > select').first().selectOption('OR');
+ await first.locator(':scope > button').filter({hasText:'Add child'}).click();
+ const a=first.locator(':scope > .node').nth(0),b=first.locator(':scope > .node').nth(1);
+ await a.locator(':scope > select').first().selectOption('USER');await a.locator(':scope > select').nth(1).selectOption('John');
+ await b.locator(':scope > select').first().selectOption('ALL_OF');await b.locator(':scope > select').nth(1).selectOption('Legal');
+ await second.locator(':scope > select').nth(1).selectOption('Treasury');await second.locator(':scope > input').fill('2');
+ let n=(await preview(p)).expression;expect(n.type).toBe('AND');expect(n.children[0].children.map(x=>x.type)).toEqual(['USER','ALL_OF']);expect(n.children[1]).toMatchObject({type:'N_OF',target:'Treasury',n:2});
+ await b.locator(':scope > button').filter({hasText:'Remove'}).click();expect((await preview(p)).expression.children[0].children).toHaveLength(1);
+});
+test('invalid rule shows validation feedback',async({page:p})=>{
+ await id(p,'name').fill('');await id(p,'saveRule').click();await expect(id(p,'message')).toContainText('Name required');
+});
+test('platform schema and corporate group persist and drive new rule lifecycle',async({page:p})=>{
+ const code='UI_CUSTOM';await id(p,'schema').fill(JSON.stringify({code,version:1,fields:[{key:'category',label:'Category',kind:'string',operators:['EQ'],options:['A','B']}]}));
+ await id(p,'saveSchema').click();await expect(id(p,'type').locator('option')).toContainText([code+' v1']);
+ await id(p,'groupName').fill('UIReviewers');await id(p,'members').fill('UIAlice, UIBob');await id(p,'saveGroup').click();await expect(id(p,'groups')).toContainText('UIAlice');
+ await type(p,code);await id(p,'newRule').click();await id(p,'name').fill('UI approval');await id(p,'addCriterion').click();
+ const root=p.locator('#tree > .node');await root.locator(':scope > select').nth(1).selectOption('UIReviewers');await root.locator(':scope > input').fill('2');
+ await id(p,'saveRule').click();let row=p.locator('#rules > div').filter({hasText:'UI approval v1 — Draft'});await expect(row).toBeVisible();
+ await id(p,'checker').fill('maker');await row.getByRole('button',{name:'Publish'}).click();await expect(id(p,'message')).toContainText('Separate checker required');
+ await id(p,'checker').fill('checker');await row.getByRole('button',{name:'Publish'}).click();await expect(p.locator('#rules > div').filter({hasText:'UI approval v1 — Published'})).toBeVisible();
+ await p.reload();await expect(id(p,'message')).toHaveText('OK');await type(p,code);await sign(p,'UIAlice');await evaluate(p,false);await sign(p,'UIBob');await evaluate(p,true);
+ await p.locator('[data-key=category]').selectOption('B');await evaluate(p,false);
+ await p.locator('#rules > div').filter({hasText:'UI approval v1 — Published'}).getByRole('button',{name:'Load as new version'}).click();await id(p,'saveRule').click();
+ row=p.locator('#rules > div').filter({hasText:'UI approval v2 — Draft'});await expect(row).toBeVisible();await row.getByRole('button',{name:'Publish'}).click();
+ await expect(p.locator('#rules > div').filter({hasText:'UI approval v1 — Superseded'})).toBeVisible();await expect(p.locator('#rules > div').filter({hasText:'UI approval v2 — Published'})).toBeVisible();
+});
