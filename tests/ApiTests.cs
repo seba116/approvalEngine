@@ -138,8 +138,8 @@ public class ApiTests
         var rows = await c.GetFromJsonAsync<JsonElement>("/api/rules");
         var old = rows.EnumerateArray().First(x => x.GetProperty("code").GetString() == "PAYMENT_VALIDATION");
         var id = old.GetProperty("id").GetGuid();
-        var p = JsonSerializer.Deserialize<Policy>(old.GetProperty("json").GetString()!, new JsonSerializerOptions(JsonSerializerDefaults.Web))!;
-        var draft = await c.PostAsJsonAsync("/api/rules", new { id, code = "PAYMENT_VALIDATION", schemaVersion = 1, policy = p, actor = "maker" });
+        var p = JsonSerializer.Deserialize<Policy>(old.GetProperty("json").GetString()!, ApprovalJson.CreateOptions())!;
+        var draft = await c.PostAsJsonAsync("/api/rules", new { id, code = "PAYMENT_VALIDATION", schemaVersion = 1, policy = p, actor = "maker" }, ApprovalJson.CreateOptions());
         draft.EnsureSuccessStatusCode();
         var row = await draft.Content.ReadFromJsonAsync<JsonElement>();
         var v = row.GetProperty("version").GetInt32();
@@ -157,7 +157,7 @@ public class ApiTests
     {
         using var h = new Host();
         using var c = h.CreateClient();
-        var schemas = await c.GetFromJsonAsync<Schema[]>("/api/schemas");
+        var schemas = await c.GetFromJsonAsync<Schema[]>("/api/schemas", ApprovalJson.CreateOptions());
         var amount = schemas!.Single(x => x.Code == "PAYMENT_VALIDATION").Fields.Single(x => x.Key == "amount");
         Assert.True(amount.RequiredInContext);
         Assert.True(amount.RequiredInRule);
@@ -171,7 +171,7 @@ public class ApiTests
         )
         {
             var policy = new Policy("invalid", 0, criteria, new(SignatureNodeType.NOf, "CEO"));
-            var r = await c.PostAsJsonAsync("/api/rules", new { code = "PAYMENT_VALIDATION", schemaVersion = 1, policy, actor = "maker" });
+            var r = await c.PostAsJsonAsync("/api/rules", new { code = "PAYMENT_VALIDATION", schemaVersion = 1, policy, actor = "maker" }, ApprovalJson.CreateOptions());
             Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
         }
 

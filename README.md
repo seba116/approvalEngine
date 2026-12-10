@@ -196,15 +196,16 @@ The seeded configuration returns `approved: true` and selects **High value EUR**
 flowchart LR
     Browser["Browser UI"] --> API["ASP.NET Core API"]
     Client["HTTP client"] --> API
-    API --> Engine["Criteria and signer resolution"]
+    API --> Engine["Approval.Engine class library"]
     API --> Store["EF Core store"]
     Store --> DB[("SQLite")]
 ```
 
 | Path | Responsibility |
 | --- | --- |
-| [Program.cs](Program.cs) | Application startup, demo seeding, HTTP routes, publication workflow, and test execution. |
-| [Engine.cs](Engine.cs) | Domain records, schema and policy validation, criteria matching, and signature resolution. |
+| [Program.cs](Program.cs) | Application startup, demo seeding, HTTP routes, published and draft rule loading, and test execution. |
+| [ApprovalJson.cs](ApprovalJson.cs) | Preserves the JSON contract for HTTP requests and stored configuration. |
+| [Approval.Engine/](Approval.Engine/) | Standalone .NET 10 library with schema and policy models, context preparation, validation, rule selection, and signature resolution. |
 | [Store.cs](Store.cs) | EF Core model, row types, keys, and indexes. |
 | [wwwroot/index.html](wwwroot/index.html) | Browser-based configuration, rule builder, simulation, and business test manager. |
 | [tests/](tests/) | xUnit engine, HTTP API, and SQLite persistence tests. |
@@ -212,6 +213,20 @@ flowchart LR
 | [.github/workflows/generic-approval-ci.yml](.github/workflows/generic-approval-ci.yml) | GitHub Actions build and test workflow. |
 
 SQLite stores schema versions, corporate groups, rule versions, audit entries, business test cases, and test executions. Schemas use `(Code, Version)`, rules use `(Id, Version)`, and groups use `(Customer, Id)` as their keys. The service uses the fixed customer identifier `demo`. Startup uses EF Core’s `EnsureCreated` and creates the two business test tables if needed.
+
+### Engine project
+
+The [engine project](Approval.Engine/Approval.Engine.csproj) builds independently with `dotnet build Approval.Engine/Approval.Engine.csproj`. It takes typed inputs and has no ASP.NET Core, EF Core, or JSON dependencies.
+
+| Component | Responsibility |
+| --- | --- |
+| [Schema.cs](Approval.Engine/Schema.cs) | Defines approval types, schema versions, field kinds, and allowed operators. |
+| [SchemaValidator.cs](Approval.Engine/SchemaValidator.cs) | Checks schema definitions before registration. |
+| [Policy.cs](Approval.Engine/Policy.cs) and [PolicyValidator.cs](Approval.Engine/PolicyValidator.cs) | Define rules and signature expressions, and validate them against the schema and group memberships. |
+| [ContextProcessor.cs](Approval.Engine/ContextProcessor.cs) | Prepares a typed context and checks required fields and their types. |
+| [Engine.cs](Approval.Engine/Engine.cs) | Finds matching rules, applies priority, and searches for valid signer allocations. |
+
+A .NET caller can pass a dictionary of typed values to `ContextProcessor.Prepare`, then pass the prepared context, rule versions, signers, and groups to `Engine.Evaluate`. The host supplies configuration from its own storage. The web app supplies it from SQLite and handles maker/checker publication.
 
 ## Payment API integration discussed
 

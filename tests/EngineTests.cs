@@ -83,17 +83,17 @@ public class EngineTests
     [Fact]
     public void MissingAttributeThrows() => Assert.Throws<ArgumentException>(() => Engine.Match(P(C("amount", CriterionOperator.Gt, new FieldValue.Number(100))), Context()));
     [Fact]
-    public void InvalidOperatorRejected() => Assert.Throws<ArgumentException>(() => Engine.Validate(P(C("amount", CriterionOperator.In, new FieldValue.Number(1))), S(), Groups()));
+    public void InvalidOperatorRejected() => Assert.Throws<ArgumentException>(() => PolicyValidator.Validate(P(C("amount", CriterionOperator.In, new FieldValue.Number(1))), S(), Groups()));
     [Fact]
-    public void WrongValueTypeRejected() => Assert.Throws<ArgumentException>(() => Engine.Validate(P(C("amount", CriterionOperator.Eq, new FieldValue.Text("100"))), S(), Groups()));
+    public void WrongValueTypeRejected() => Assert.Throws<ArgumentException>(() => PolicyValidator.Validate(P(C("amount", CriterionOperator.Eq, new FieldValue.Text("100"))), S(), Groups()));
     [Fact]
-    public void UnsatisfiableExpressionRejected() => Assert.Throws<ArgumentException>(() => Engine.Validate(P()with { Expression = new(SignatureNodeType.And, Children: [new(SignatureNodeType.User, "John"), new(SignatureNodeType.User, "John")]) }, S(), Groups()));
+    public void UnsatisfiableExpressionRejected() => Assert.Throws<ArgumentException>(() => PolicyValidator.Validate(P()with { Expression = new(SignatureNodeType.And, Children: [new(SignatureNodeType.User, "John"), new(SignatureNodeType.User, "John")]) }, S(), Groups()));
     [Fact]
-    public void EmptyAndRejected() => Assert.Throws<ArgumentException>(() => Engine.Validate(P()with { Expression = new(SignatureNodeType.And, Children: []) }, S(), Groups()));
+    public void EmptyAndRejected() => Assert.Throws<ArgumentException>(() => PolicyValidator.Validate(P()with { Expression = new(SignatureNodeType.And, Children: []) }, S(), Groups()));
     [Fact]
     public void ExpressionJsonRoundTrip()
     {
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var options = ApprovalJson.CreateOptions();
         const string json = """
             {"type":"AND","children":[{"type":"N_OF","target":"A"},{"type":"ALL_OF","target":"B"}]}
             """;
@@ -113,13 +113,13 @@ public class EngineTests
     [InlineData("""{"target":"A"}""")]
     public void InvalidNodeTypeIsRejected(string json)
     {
-        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Node>(json, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+        Assert.Throws<JsonException>(() => JsonSerializer.Deserialize<Node>(json, ApprovalJson.CreateOptions()));
     }
 
     [Fact]
     public void CriterionJsonRoundTripsScalarValues()
     {
-        var options = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+        var options = ApprovalJson.CreateOptions();
         const string json = """{"key":"sample","op":"IN","values":[100000.010,"EUR",true]}""";
         var criterion = JsonSerializer.Deserialize<Criterion>(json, options)!;
 
@@ -133,21 +133,70 @@ public class EngineTests
     public void RequiredRuleCriterionCannotBeOmitted()
     {
         var s = new Schema("T", 1, [new("amount", "Amount", FieldKind.Number, [CriterionOperator.Between], [], true, true)]);
-        Assert.Throws<ArgumentException>(() => Engine.Validate(P(), s, Groups()));
-        Engine.Validate(P(C("amount", CriterionOperator.Between, new FieldValue.Number(0), new FieldValue.Number(100))), s, Groups());
+        Assert.Throws<ArgumentException>(() => PolicyValidator.Validate(P(), s, Groups()));
+        PolicyValidator.Validate(P(C("amount", CriterionOperator.Between, new FieldValue.Number(0), new FieldValue.Number(100))), s, Groups());
     }
 
     [Fact]
     public void RequiredContextIndependentOfRule()
     {
         var s = new Schema("T", 1, [new("amount", "Amount", FieldKind.Number, [CriterionOperator.Eq], [], true, false), new("note", "Note", FieldKind.String, [CriterionOperator.Eq], [], false, false)]);
-        Engine.Validate(P(), s, Groups());
-        Assert.Throws<ArgumentException>(() => Engine.ValidateContext(s, Context()));
-        Engine.ValidateContext(s, Context(("amount", new FieldValue.Number(10))));
-        Assert.Throws<ArgumentException>(() => Engine.ValidateContext(s, Context(("amount", new FieldValue.Text("10")))));
+        PolicyValidator.Validate(P(), s, Groups());
+        Assert.Throws<ArgumentException>(() => ContextProcessor.Prepare(s, Context()));
+        ContextProcessor.Prepare(s, Context(("amount", new FieldValue.Number(10))));
+        Assert.Throws<ArgumentException>(() => ContextProcessor.Prepare(s, Context(("amount", new FieldValue.Text("10")))));
+    }
+
+    [Fact]
+    public void PrepareContextKeepsOnlySchemaFields()
+    {
+        var context = ContextProcessor.Prepare(S(), Context(
+            ("amount", new FieldValue.Number(100)),
+            ("unrelated", new FieldValue.Text("ignored"))));
+
+        Assert.Equal("TEST", context.Code);
+        Assert.Equal(1, context.SchemaVersion);
+        Assert.Equal(new FieldValue.Number(100), Assert.Single(context.Values).Value);
+    }
+
+    [Fact]
+    public void EvaluateConsidersTiedRulesIndependentlyAtTheHighestPriority()
+    {
+        var context = ContextProcessor.Prepare(S(), Context(("amount", new FieldValue.Number(100))));
+        var lower = new RuleCandidate(Guid.NewGuid(), 1, "TEST", 1, P() with { Name = "Lower" });
+        var first = lower with
+        {
+            Id = Guid.NewGuid(),
+            Policy = P() with { Name = "Needs Alice", Priority = 10, Expression = new(SignatureNodeType.User, "Alice") }
+        };
+        var second = lower with { Id = Guid.NewGuid(), Policy = P() with { Name = "Group A", Priority = 10 } };
+
+        var decision = Engine.Evaluate(context, [lower, first, second], Signers("John"), Groups());
+
+        Assert.True(decision.Approved);
+        Assert.Collection(decision.Selected,
+            rule =>
+            {
+                Assert.Equal(first.Id, rule.Id);
+                Assert.Null(rule.Used);
+            },
+            rule =>
+            {
+                Assert.Equal(second.Id, rule.Id);
+                Assert.Equal("John", Assert.Single(rule.Used!));
+            });
+    }
+
+    [Fact]
+    public void EvaluateRejectsRulesForADifferentSchemaVersion()
+    {
+        var context = ContextProcessor.Prepare(S(), Context(("amount", new FieldValue.Number(100))));
+        var rule = new RuleCandidate(Guid.NewGuid(), 1, "TEST", 2, P());
+
+        Assert.Throws<ArgumentException>(() => Engine.Evaluate(context, [rule], Signers("John"), Groups()));
     }
 
     [Fact]
     public void ReversedRangeRejected() => Assert.Throws<ArgumentException>(() =>
-        Engine.Validate(P(C("amount", CriterionOperator.Between, new FieldValue.Number(100), new FieldValue.Number(0))), S(), Groups()));
+        PolicyValidator.Validate(P(C("amount", CriterionOperator.Between, new FieldValue.Number(100), new FieldValue.Number(0))), S(), Groups()));
 }

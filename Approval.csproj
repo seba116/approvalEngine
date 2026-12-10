@@ -6,10 +6,11 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
+    <ProjectReference Include="Approval.Engine/Approval.Engine.csproj" />
   </ItemGroup>
   <ItemGroup>
-    <Compile Remove="tests/**/*.cs" />
-    <Content Remove="tests/**" />
-    <None Remove="tests/**" />
+    <Compile Remove="tests/**/*.cs;Approval.Engine/**/*.cs" />
+    <Content Remove="tests/**;Approval.Engine/**" />
+    <None Remove="tests/**;Approval.Engine/**" />
   </ItemGroup>
 </Project>

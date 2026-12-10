@@ -4,8 +4,9 @@ using System.Text.Json;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContext<Store>(o => o.UseSqlite(builder.Configuration.GetConnectionString("Approval") ?? "Data Source=approval.db"));
+builder.Services.ConfigureHttpJsonOptions(options => ApprovalJson.Configure(options.SerializerOptions));
 var app = builder.Build();
-var json = new JsonSerializerOptions(JsonSerializerDefaults.Web);
+var json = ApprovalJson.CreateOptions();
 string Pack<T>(T x) => JsonSerializer.Serialize(x, json);
 T Read<T>(string x) => JsonSerializer.Deserialize<T>(x, json)!;
 async Task<Dictionary<string, string[]>> Groups(Store db) => (await db.Groups.Where(x => x.Customer == "demo").ToListAsync()).ToDictionary(x => x.Id, x => Read<string[]>(x.MembersJson));
@@ -89,7 +90,7 @@ app.MapPost("/api/schemas", async (Schema s, Store db) =>
 {
     try
     {
-        Engine.ValidateSchema(s);
+        SchemaValidator.Validate(s);
     }
     catch (ArgumentException e)
     {
@@ -126,7 +127,7 @@ app.MapPost("/api/rules", async (Draft d, Store db) =>
         return Results.BadRequest("Unknown schema");
     try
     {
-        Engine.Validate(d.Policy, Read<Schema>(s.Json), await Groups(db));
+        PolicyValidator.Validate(d.Policy, Read<Schema>(s.Json), await Groups(db));
     }
     catch (Exception e)
     {
@@ -160,7 +161,7 @@ app.MapPost("/api/rules/{id:guid}/{version:int}/publish", async (Guid id, int ve
     var s = await db.Schemas.FindAsync(r.Code, r.SchemaVersion);
     try
     {
-        Engine.Validate(Read<Policy>(r.Json), Read<Schema>(s!.Json), await Groups(db));
+        PolicyValidator.Validate(Read<Policy>(r.Json), Read<Schema>(s!.Json), await Groups(db));
     }
     catch (Exception e)
     {
@@ -184,14 +185,8 @@ async Task<object> Evaluate(Simulation q, Store db, Guid? draftId = null, int? d
     if (s == null)
         throw new Exception("Unknown schema");
     var schema = Read<Schema>(s.Json);
-    var context = new Dictionary<string, FieldValue>();
-    foreach (var field in schema.Fields)
-    {
-        if (q.Context.TryGetValue(field.Key, out var value))
-            context.Add(field.Key, ReadContextValue(field.Key, value));
-    }
-
-    Engine.ValidateContext(schema, context);
+    var context = ContextProcessor.Prepare(schema,
+        key => q.Context.TryGetValue(key, out var value) ? ReadContextValue(key, value) : null);
     // 2. Load published rules. A regression run can swap in one draft without saving the change.
     var rows = await db.Rules.Where(x => x.Customer == "demo" && x.Code == q.Code && x.Status == "Published").ToListAsync();
     if (draftId.HasValue)
@@ -203,31 +198,26 @@ async Task<object> Evaluate(Simulation q, Store db, Guid? draftId = null, int? d
         rows.Add(draft);
     }
 
-    // 3. Check schema compatibility, then retain only matching rules at the highest priority.
-    // Lower-priority rules cannot approve the request if the selected rules fail.
-    if (rows.Any(x => x.SchemaVersion != q.SchemaVersion))
-        throw new Exception("Mixed schema versions");
-    var matches = rows.Select(r => (r, p: Read<Policy>(r.Json))).Where(x => Engine.Match(x.p, context)).ToArray();
-    var selected = matches.Where(x => x.p.Priority == matches.Max(y => y.p.Priority));
-    // 4. Try to satisfy each selected expression independently with the supplied signers.
-    // Keep the first valid allocation for each rule. A null allocation means the rule failed.
+    // 3. Give the engine the candidate versions and current group memberships.
+    var candidates = rows.Select(r => new RuleCandidate(r.Id, r.Version, r.Code, r.SchemaVersion, Read<Policy>(r.Json))).ToArray();
     var groups = await Groups(db);
-    var results = selected.Select(x => new { x.r.Id, x.r.Version, x.p.Name, x.p.Priority, Used = Engine.Resolve(x.p.Expression, q.Signers.ToHashSet(), groups).FirstOrDefault() }).ToArray();
-    // 5. One satisfied rule is enough. Include the rule versions and groups used for this evaluation.
+    var decision = Engine.Evaluate(context, candidates, q.Signers, groups);
+
+    // 4. Return the decision with the configuration used for this evaluation.
     return new
     {
-        Approved = results.Any(x => x.Used != null),
-        Selected = results,
+        decision.Approved,
+        decision.Selected,
         Configuration = rows.Select(x => new { x.Id, x.Version, x.Status }).ToArray(),
         Groups = groups
     };
 }
 
-static FieldValue ReadContextValue(string key, JsonElement value)
+FieldValue ReadContextValue(string key, JsonElement value)
 {
     try
     {
-        return value.Deserialize<FieldValue>()!;
+        return value.Deserialize<FieldValue>(json)!;
     }
     catch (JsonException e)
     {
