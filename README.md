@@ -147,6 +147,8 @@ The test passes when the evaluated `approved` value equals the expected decision
 
 All routes below are served by the same application as the browser UI. Send JSON bodies with `Content-Type: application/json`. Rule, test-case, and execution row responses contain a `json` field that is a serialized JSON string.
 
+The [OpenAPI 3.1 document](wwwroot/openapi.json) is served at `/openapi.json`. Simulation context is an object keyed by field name. Each value is a JSON number, string, or boolean. The registered schema identified by `code` and `schemaVersion` supplies the expected type and requiredness of each named field. Inside the engine, context values and criterion operands use typed C# values. Numeric values use `decimal`.
+
 | Method and path | Request or result |
 | --- | --- |
 | `GET /api/schemas` | Lists registered schemas. |

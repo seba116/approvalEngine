@@ -1,10 +1,9 @@
-using System.Text.Json;
 using System.Text.Json.Serialization;
 
 namespace Approval;
 public record Field(string Key, string Label, [property: JsonRequired] FieldKind Kind, CriterionOperator[] Operators, string[] Options, bool RequiredInContext = true, bool RequiredInRule = false);
 public record Schema(string Code, int Version, Field[] Fields);
-public record Criterion(string Key, [property: JsonRequired] CriterionOperator Op, JsonElement[] Values);
+public record Criterion(string Key, [property: JsonRequired] CriterionOperator Op, FieldValue[] Values);
 public record Node([property: JsonRequired] SignatureNodeType Type, string? Target = null, int N = 1, Node[]? Children = null);
 public record Policy(string Name, int Priority, Criterion[] Criteria, Node Expression);
 
@@ -45,17 +44,8 @@ public static class Engine
         }
     }
 
-    // Apply the same JSON type rules to incoming context and saved criterion values.
-    static bool IsValueOfKind(JsonElement value, FieldKind kind) => kind switch
-    {
-        FieldKind.String => value.ValueKind == JsonValueKind.String,
-        FieldKind.Number => value.ValueKind == JsonValueKind.Number,
-        FieldKind.Boolean => value.ValueKind is JsonValueKind.True or JsonValueKind.False,
-        _ => false
-    };
-
-    /// <summary>Checks required context fields and the JSON type of each supplied schema field.</summary>
-    public static void ValidateContext(Schema s, Dictionary<string, JsonElement> ctx)
+    /// <summary>Checks required context fields and the type of each supplied schema field.</summary>
+    public static void ValidateContext(Schema s, IReadOnlyDictionary<string, FieldValue> ctx)
     {
         foreach (var f in s.Fields)
         {
@@ -66,20 +56,25 @@ public static class Engine
                 continue;
             }
 
-            if (!IsValueOfKind(v, f.Kind))
+            if (v.Kind != f.Kind)
                 throw new ArgumentException("Invalid context type: " + f.Key);
         }
     }
 
     /// <summary>Matches a rule when all its criteria pass. An empty criteria list matches any validated context.</summary>
-    public static bool Match(Policy p, Dictionary<string, JsonElement> ctx) => p.Criteria.All(c =>
+    public static bool Match(Policy p, IReadOnlyDictionary<string, FieldValue> ctx) => p.Criteria.All(c =>
     {
         // A criterion needs its field even when the schema allows that field to be omitted.
         if (!ctx.TryGetValue(c.Key, out var a))
             throw new ArgumentException("Missing " + c.Key);
 
-        // Compare numeric context as decimals and other context values by their ordinal text.
-        int Compare(JsonElement b) => a.ValueKind == JsonValueKind.Number ? a.GetDecimal().CompareTo(b.GetDecimal()) : StringComparer.Ordinal.Compare(a.ToString(), b.ToString());
+        int Compare(FieldValue b) => (a, b) switch
+        {
+            (FieldValue.Number left, FieldValue.Number right) => left.Value.CompareTo(right.Value),
+            (FieldValue.Text left, FieldValue.Text right) => StringComparer.Ordinal.Compare(left.Value, right.Value),
+            (FieldValue.Boolean left, FieldValue.Boolean right) => left.Value.CompareTo(right.Value),
+            _ => throw new ArgumentException("Incompatible values: " + c.Key)
+        };
         return c.Op switch
         {
             CriterionOperator.Eq => Compare(c.Values.Single()) == 0,
@@ -200,17 +195,18 @@ public static class Engine
                 throw new ArgumentException("Invalid criterion");
             foreach (var v in c.Values)
             {
-                if (!IsValueOfKind(v, f.Kind))
+                if (v.Kind != f.Kind)
                     throw new ArgumentException("Invalid value type");
-                if (f.Options.Length > 0 && !f.Options.Contains(v.ToString()))
+                if (f.Options.Length > 0 && !f.Options.Contains(v.OptionText))
                     throw new ArgumentException("Unknown option");
             }
+
+            // Reject numeric ranges whose lower bound exceeds their upper bound.
+            if (c.Op == CriterionOperator.Between && c.Values is [FieldValue.Number lower, FieldValue.Number upper] &&
+                lower.Value > upper.Value)
+                throw new ArgumentException("Invalid range: " + c.Key);
         }
 
-        // Reject numeric ranges whose lower bound exceeds their upper bound.
-        foreach (var c in p.Criteria.Where(c => c.Op == CriterionOperator.Between))
-            if (s.Fields.Single(f => f.Key == c.Key).Kind == FieldKind.Number && c.Values[0].GetDecimal() > c.Values[1].GetDecimal())
-                throw new ArgumentException("Invalid range: " + c.Key);
         // Validate tree limits and signer references before searching for a combination.
         void Check(Node n, int depth)
         {

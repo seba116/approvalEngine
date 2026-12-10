@@ -76,6 +76,37 @@ test('document schema renders typed controls and distinct legal approval', async
   await sign(p, 'Emma');
   await evaluate(p, true);
 });
+
+test('business test replay preserves numeric, text, and boolean inputs', async({ page: p }) => {
+  await type(p, 'DOCUMENT_SIGNATURE');
+  await p.locator('[data-key=documentType]').selectOption('CONTRACT');
+  await p.locator('[data-key=contractValue]').fill('750000.01');
+  await p.locator('[data-key=legalReview]').selectOption('true');
+  await sign(p, 'John', 'David', 'Emma');
+
+  const caseName = 'High value contract with legal sign-off';
+  await id(p, 'testSuite').fill('Typed context');
+  await id(p, 'testName').fill(caseName);
+  await id(p, 'testExpected').selectOption('true');
+  await id(p, 'saveTest').click();
+
+  const savedCase = id(p, 'testCases').locator('div').filter({ hasText: caseName });
+  await expect(savedCase).toBeVisible();
+  await p.reload();
+  await savedCase.getByRole('button', { name: 'Load inputs' }).click();
+  await expect(p.locator('[data-key=contractValue]')).toHaveValue('750000.01');
+  await expect(p.locator('[data-key=legalReview]')).toHaveValue('true');
+
+  await savedCase.getByRole('button', { name: 'Run case' }).click();
+  await expect(id(p, 'testResults')).toContainText('1/1 passed');
+  const historyEntry = id(p, 'testHistory').locator('div').filter({ hasText: caseName });
+  await historyEntry.getByRole('button', { name: 'Details' }).click();
+  await expect(id(p, 'testResults')).not.toContainText('1/1 passed');
+  const details = JSON.parse(await id(p, 'testResults').innerText());
+  expect(details.actual.approved).toBe(true);
+  expect(details.test.input.context).toEqual({ documentType: 'CONTRACT', contractValue: 750000.01, legalReview: true });
+});
+
 test('criteria editor changes operators and removes criteria', async({
   page: p
 }) => {

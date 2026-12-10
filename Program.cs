@@ -53,18 +53,18 @@ using (var scope = app.Services.CreateScope())
             }
         })
             db.Groups.Add(new() { Customer = "demo", Id = g.Key, MembersJson = Pack(g.Value) });
-        Criterion C(string k, CriterionOperator op, object v) => new(k, op, [JsonSerializer.SerializeToElement(v)]);
+        Criterion C(string k, CriterionOperator op, FieldValue v) => new(k, op, [v]);
         void Seed(string code, Policy p) => db.Rules.Add(new() { Id = Guid.NewGuid(), Version = 1, Customer = "demo", Code = code, SchemaVersion = 1, Status = "Published", Json = Pack(p), Maker = "seed", Checker = "seed" });
         Seed(schemas[0].Code, new("Standard EUR", 0,
             [
-                C("currency", CriterionOperator.Eq, "EUR"),
-                new("amount", CriterionOperator.Between, [JsonSerializer.SerializeToElement(0), JsonSerializer.SerializeToElement(100000)])
+                C("currency", CriterionOperator.Eq, new FieldValue.Text("EUR")),
+                new("amount", CriterionOperator.Between, [new FieldValue.Number(0), new FieldValue.Number(100000)])
             ],
             new(SignatureNodeType.NOf, "CEO")));
         Seed(schemas[0].Code, new("High value EUR", 20,
             [
-                C("currency", CriterionOperator.Eq, "EUR"),
-                new("amount", CriterionOperator.Between, [JsonSerializer.SerializeToElement(100000.01m), JsonSerializer.SerializeToElement(decimal.MaxValue)])
+                C("currency", CriterionOperator.Eq, new FieldValue.Text("EUR")),
+                new("amount", CriterionOperator.Between, [new FieldValue.Number(100000.01m), new FieldValue.Number(decimal.MaxValue)])
             ],
             new(SignatureNodeType.Or, Children:
             [
@@ -73,10 +73,10 @@ using (var scope = app.Services.CreateScope())
             ])));
         Seed(schemas[1].Code, new("Standard document", 0, [], new(SignatureNodeType.NOf, "Directors")));
         Seed(schemas[1].Code, new("Legal review", 10,
-            [C("legalReview", CriterionOperator.Eq, true)],
+            [C("legalReview", CriterionOperator.Eq, new FieldValue.Boolean(true))],
             new(SignatureNodeType.And, Children: [new(SignatureNodeType.NOf, "Directors"), new(SignatureNodeType.NOf, "Legal")])));
         Seed(schemas[1].Code, new("High value contract", 20,
-            [C("documentType", CriterionOperator.Eq, "CONTRACT"), C("contractValue", CriterionOperator.Gt, 500000)],
+            [C("documentType", CriterionOperator.Eq, new FieldValue.Text("CONTRACT")), C("contractValue", CriterionOperator.Gt, new FieldValue.Number(500000))],
             new(SignatureNodeType.And, Children: [new(SignatureNodeType.NOf, "Directors", 2), new(SignatureNodeType.NOf, "Legal")])));
         await db.SaveChangesAsync();
     }
@@ -179,11 +179,19 @@ app.MapPost("/api/rules/{id:guid}/{version:int}/publish", async (Guid id, int ve
 });
 async Task<object> Evaluate(Simulation q, Store db, Guid? draftId = null, int? draftVersion = null)
 {
-    // 1. Load the requested use-case schema and validate the supplied context.
+    // 1. Convert the declared context fields to typed values and validate them against the schema.
     var s = await db.Schemas.FindAsync(q.Code, q.SchemaVersion);
     if (s == null)
         throw new Exception("Unknown schema");
-    Engine.ValidateContext(Read<Schema>(s.Json), q.Context);
+    var schema = Read<Schema>(s.Json);
+    var context = new Dictionary<string, FieldValue>();
+    foreach (var field in schema.Fields)
+    {
+        if (q.Context.TryGetValue(field.Key, out var value))
+            context.Add(field.Key, ReadContextValue(field.Key, value));
+    }
+
+    Engine.ValidateContext(schema, context);
     // 2. Load published rules. A regression run can swap in one draft without saving the change.
     var rows = await db.Rules.Where(x => x.Customer == "demo" && x.Code == q.Code && x.Status == "Published").ToListAsync();
     if (draftId.HasValue)
@@ -199,7 +207,7 @@ async Task<object> Evaluate(Simulation q, Store db, Guid? draftId = null, int? d
     // Lower-priority rules cannot approve the request if the selected rules fail.
     if (rows.Any(x => x.SchemaVersion != q.SchemaVersion))
         throw new Exception("Mixed schema versions");
-    var matches = rows.Select(r => (r, p: Read<Policy>(r.Json))).Where(x => Engine.Match(x.p, q.Context)).ToArray();
+    var matches = rows.Select(r => (r, p: Read<Policy>(r.Json))).Where(x => Engine.Match(x.p, context)).ToArray();
     var selected = matches.Where(x => x.p.Priority == matches.Max(y => y.p.Priority));
     // 4. Try to satisfy each selected expression independently with the supplied signers.
     // Keep the first valid allocation for each rule. A null allocation means the rule failed.
@@ -213,6 +221,18 @@ async Task<object> Evaluate(Simulation q, Store db, Guid? draftId = null, int? d
         Configuration = rows.Select(x => new { x.Id, x.Version, x.Status }).ToArray(),
         Groups = groups
     };
+}
+
+static FieldValue ReadContextValue(string key, JsonElement value)
+{
+    try
+    {
+        return value.Deserialize<FieldValue>()!;
+    }
+    catch (JsonException e)
+    {
+        throw new ArgumentException($"Invalid context value for {key}: {e.Message}", e);
+    }
 }
 
 app.MapPost("/api/simulate", async (Simulation q, Store db) =>

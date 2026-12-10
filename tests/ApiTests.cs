@@ -99,6 +99,38 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task NumericContextRejectsQuotedNumbers()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        var result = await c.PostAsJsonAsync("/api/simulate", new
+        {
+            code = "PAYMENT_VALIDATION",
+            schemaVersion = 1,
+            context = new { amount = "150000", currency = "EUR" },
+            signers = new[] { "John", "Sarah" }
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.Contains("Invalid context type: amount", await result.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task OpenApiExposesTheSimulationContextValueSchema()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        var document = await c.GetFromJsonAsync<JsonElement>("/openapi.json");
+        var schemas = document.GetProperty("components").GetProperty("schemas");
+        var context = schemas.GetProperty("SimulationRequest").GetProperty("properties").GetProperty("context");
+
+        Assert.Equal("object", context.GetProperty("type").GetString());
+        Assert.Equal("#/components/schemas/FieldValue", context.GetProperty("additionalProperties").GetProperty("$ref").GetString());
+        Assert.Equal(new[] { "number", "string", "boolean" },
+            schemas.GetProperty("FieldValue").GetProperty("oneOf").EnumerateArray().Select(value => value.GetProperty("type").GetString()));
+    }
+
+    [Fact]
     public async Task DraftPublicationRequiresSeparateCheckerAndSupersedes()
     {
         using var h = new Host();
@@ -133,7 +165,7 @@ public class ApiTests
         foreach (var criteria in new Criterion[][]
         {
             [],
-            [new("amount", CriterionOperator.Gt, [JsonSerializer.SerializeToElement(100)])]
+            [new("amount", CriterionOperator.Gt, [new FieldValue.Number(100)])]
         }
 
         )
