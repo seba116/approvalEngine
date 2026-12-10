@@ -1,0 +1,23 @@
+{
+  "runtime": "Net100",
+  "documentGenerator": {
+    "fromDocument": {
+      "url": "contracts/approval.openapi.yaml"
+    }
+  },
+  "codeGenerators": {
+    "openApiToCSharpController": {
+      "className": "Approval",
+      "namespace": "Approval.Api.Generated",
+      "operationGenerationMode": "SingleClientFromOperationId",
+      "controllerStyle": "Abstract",
+      "controllerTarget": "AspNetCore",
+      "controllerBaseClass": "Microsoft.AspNetCore.Mvc.ControllerBase",
+      "useActionResultType": true,
+      "generateDtoTypes": false,
+      "generateResponseClasses": false,
+      "newLineBehavior": "LF",
+      "output": "Approval.Api/Generated/ApprovalControllerBase.g.cs"
+    }
+  }
+}

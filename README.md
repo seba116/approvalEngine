@@ -23,7 +23,7 @@ Install the **.NET 10 SDK**. The repository requests SDK `10.0.100` and allows n
 Start the application from the repository root.
 
 ```sh
-dotnet run --project Approval.csproj --no-launch-profile -- --urls http://127.0.0.1:5080
+dotnet run --project Approval.Api/Approval.Api.csproj --no-launch-profile -- --urls http://127.0.0.1:5080
 ```
 
 Open <http://127.0.0.1:5080>. On first startup, the app creates `approval.db` in the working directory. When the database contains no schemas, it seeds the demo schemas, groups, and published rules. Later runs reuse the stored configuration.
@@ -147,7 +147,19 @@ The test passes when the evaluated `approved` value equals the expected decision
 
 All routes below are served by the same application as the browser UI. Send JSON bodies with `Content-Type: application/json`. Rule, test-case, and execution row responses contain a `json` field that is a serialized JSON string.
 
-The [OpenAPI 3.1 document](wwwroot/openapi.json) is served at `/openapi.json`. Simulation context is an object keyed by field name. Each value is a JSON number, string, or boolean. The registered schema identified by `code` and `schemaVersion` supplies the expected type and requiredness of each named field. Inside the engine, context values and criterion operands use typed C# values. Numeric values use `decimal`.
+The [OpenAPI 3.0.3 YAML contract](contracts/approval.openapi.yaml) is the source of truth. The API serves it at `/openapi.yaml` and derives the JSON representation at `/openapi.json`. Simulation context is an object keyed by field name. Each value is a JSON number, string, or boolean. The registered schema identified by `code` and `schemaVersion` supplies the expected type and requiredness of each named field. Inside the engine, context values and criterion operands use typed C# values. Numeric values use `decimal`.
+
+### Regenerate the controller contract
+
+Edit `contracts/approval.openapi.yaml` first, then run these commands from the repository root.
+
+```sh
+dotnet tool restore
+dotnet tool run nswag run nswag.json
+dotnet build Approval.slnx
+```
+
+NSwag generates the abstract controller and its routes in [ApprovalControllerBase.g.cs](Approval.Api/Generated/ApprovalControllerBase.g.cs). Implement the actions in [ApprovalController.cs](Approval.Api/ApprovalController.cs) and update the application models when the contract shapes change. Commit the regenerated controller alongside the YAML.
 
 | Method and path | Request or result |
 | --- | --- |
@@ -203,11 +215,11 @@ flowchart LR
 
 | Path | Responsibility |
 | --- | --- |
-| [Program.cs](Program.cs) | Application startup, demo seeding, HTTP routes, published and draft rule loading, and test execution. |
-| [ApprovalJson.cs](ApprovalJson.cs) | Preserves the JSON contract for HTTP requests and stored configuration. |
+| [Approval.slnx](Approval.slnx) | Solution containing the API, engine, and test projects. |
+| [Approval.Api/](Approval.Api/) | ASP.NET Core MVC host, generated controller contract, controller actions, JSON adapters, demo data, and SQLite persistence. |
 | [Approval.Engine/](Approval.Engine/) | Standalone .NET 10 library with schema and policy models, context preparation, validation, rule selection, and signature resolution. |
-| [Store.cs](Store.cs) | EF Core model, row types, keys, and indexes. |
-| [wwwroot/index.html](wwwroot/index.html) | Browser-based configuration, rule builder, simulation, and business test manager. |
+| [Store.cs](Approval.Api/Store.cs) | EF Core model, row types, keys, and indexes. |
+| [index.html](Approval.Api/wwwroot/index.html) | Browser-based configuration, rule builder, simulation, and business test manager. |
 | [tests/](tests/) | xUnit engine, HTTP API, and SQLite persistence tests. |
 | [ui-tests/](ui-tests/) | Playwright Chromium tests of the browser UI and live API. |
 | [.github/workflows/generic-approval-ci.yml](.github/workflows/generic-approval-ci.yml) | GitHub Actions build and test workflow. |
@@ -250,7 +262,7 @@ dotnet test tests/Approval.Tests.csproj
 Run the browser suite with Node.js and npm installed. CI uses Node.js 22.
 
 ```sh
-dotnet build Approval.csproj --configuration Release
+dotnet build Approval.Api/Approval.Api.csproj --configuration Release
 cd ui-tests
 npm install
 npx playwright install chromium

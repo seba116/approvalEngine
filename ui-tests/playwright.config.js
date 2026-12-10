@@ -17,8 +17,8 @@ module.exports = defineConfig({
     screenshot: 'only-on-failure'
   },
   webServer: {
-    command: 'dotnet run --project Approval.csproj --configuration Release --no-build --no-launch-profile --urls http://127.0.0.1:5187',
-    cwd: path.resolve(__dirname, '..'),
+    command: 'dotnet run --project Approval.Api.csproj --configuration Release --no-build --no-launch-profile --urls http://127.0.0.1:5187',
+    cwd: path.resolve(__dirname, '../Approval.Api'),
     url: 'http://127.0.0.1:5187/api/schemas',
     reuseExistingServer: false,
     timeout: 120000,

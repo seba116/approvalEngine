@@ -131,6 +131,18 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task OpenApiServesTheContractAsYaml()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        using var response = await c.GetAsync("/openapi.yaml");
+
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("application/yaml", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("openapi: \"3.0.3\"", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
     public async Task DraftPublicationRequiresSeparateCheckerAndSupersedes()
     {
         using var h = new Host();
