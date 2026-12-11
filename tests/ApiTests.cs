@@ -219,46 +219,36 @@ public class ApiTests
     }
 
     [Fact]
-    public async Task LegacyStringRangeStillEvaluatesFromStoredJson()
+    public async Task LegacyStringRangeStillEvaluates()
     {
         using var h = new Host();
         using var c = h.CreateClient();
         using (var scope = h.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<Store>();
-            db.Schemas.Add(new()
-            {
-                Code = "LEGACY",
-                Version = 1,
-                Json = """
-                    {
-                      "code": "LEGACY",
-                      "version": 1,
-                      "fields": [{ "key": "band", "label": "Band", "kind": "string", "operators": ["BETWEEN"], "options": [] }]
-                    }
-                    """
-            });
-            db.Rules.Add(new()
-            {
-                Id = Guid.NewGuid(),
-                Version = 1,
-                Customer = "demo",
-                Code = "LEGACY",
-                SchemaVersion = 1,
-                Status = "Published",
-                Json = """
-                    {
-                      "name": "Legacy band",
-                      "priority": 0,
-                      "criteria": [{ "key": "band", "op": "BETWEEN", "values": ["A", "C"] }],
-                      "expression": { "type": "N_OF", "target": "CEO", "n": 1 }
-                    }
-                    """
-            });
+            db.Schemas.Add(SchemaRow.FromSchema(new("LEGACY", 1,
+                [new("band", "Band", FieldKind.String, [CriterionOperator.Between], [])])));
+            var rule = new RuleRow { Id = Guid.NewGuid(), Version = 1, Customer = "demo", Code = "LEGACY", SchemaVersion = 1, Status = "Published" };
+            rule.SetPolicy(new("Legacy band", 0,
+                [new("band", CriterionOperator.Between, [new FieldValue.Text("A"), new FieldValue.Text("C")])],
+                new(SignatureNodeType.NOf, "CEO")));
+            db.Rules.Add(rule);
             await db.SaveChangesAsync();
         }
 
         Assert.True((await Sim(c, "LEGACY", new { band = "B" }, "John")).GetProperty("approved").GetBoolean());
         Assert.False((await Sim(c, "LEGACY", new { band = "D" }, "John")).GetProperty("approved").GetBoolean());
+    }
+
+    [Fact]
+    public async Task ReplacingGroupMembershipKeepsTheRequestedOrderAndUniqueMembers()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        using var response = await c.PutAsJsonAsync("/api/groups/CEO", new[] { "Sarah", "Alice", "Sarah" });
+        response.EnsureSuccessStatusCode();
+
+        var groups = await c.GetFromJsonAsync<Dictionary<string, string[]>>("/api/groups");
+        Assert.Equal(new[] { "Sarah", "Alice" }, groups!["CEO"]);
     }
 }

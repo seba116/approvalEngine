@@ -55,10 +55,13 @@ internal static class ContractMapper
             Operators = f.Operators.Select(o => ParseWire<Wire.CriterionOperator>(o.ToString())).ToList(), Options = f.Options.ToList(),
             RequiredInContext = f.RequiredInContext, RequiredInRule = f.RequiredInRule }).ToList() };
     public static Wire.RuleRow ToWire(App.RuleRow x) => new() { Id = x.Id, Version = x.Version, Customer = x.Customer, Code = x.Code,
-        SchemaVersion = x.SchemaVersion, Status = ParseWire<Wire.RuleRowStatus>(x.Status), Json = x.Json, Maker = x.Maker, Checker = x.Checker };
-    public static Wire.TestCaseRow ToWire(App.TestCaseRow x) => new() { Id = x.Id, Customer = x.Customer, Suite = x.Suite, Name = x.Name, Json = x.Json };
+        SchemaVersion = x.SchemaVersion, Status = ParseWire<Wire.RuleRowStatus>(x.Status), Json = StoredPayload(x.ToPolicy()), Maker = x.Maker, Checker = x.Checker };
+    public static Wire.TestCaseRow ToWire(App.TestCaseRow x) => new() { Id = x.Id, Customer = x.Customer, Suite = x.Suite, Name = x.Name, Json = StoredPayload(x.ToBusinessCase()) };
     public static Wire.TestExecutionRow ToWire(App.TestExecutionRow x) => new() { Id = x.Id, Customer = x.Customer, CaseId = x.CaseId,
-        Passed = x.Passed, Json = x.Json, At = x.At };
+        Passed = x.Passed, Json = StoredPayload(x.ToDetails()), At = x.At };
+
+    static readonly JsonSerializerOptions payloadOptions = ApprovalJson.CreateOptions();
+    static string StoredPayload<T>(T payload) => JsonSerializer.Serialize(payload, payloadOptions);
     static Wire.Groups MapGroups(Dictionary<string,string[]> groups)
     {
         var result = new Wire.Groups();

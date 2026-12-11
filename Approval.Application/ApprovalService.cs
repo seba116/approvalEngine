@@ -8,14 +8,12 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
     readonly JsonSerializerOptions json = ApprovalJson.CreateOptions();
     static ApprovalResult Ok(object? value = null) => new(true, value, null);
     static ApprovalResult BadRequest(string error) => new(false, null, error);
-    string Pack<T>(T value) => JsonSerializer.Serialize(value, json);
-    T Read<T>(string value) => JsonSerializer.Deserialize<T>(value, json)!;
 
     async Task<Dictionary<string, string[]>> Groups() =>
         (await approvalRepository.List<GroupRow>(group => group.Customer == "demo"))
-            .ToDictionary(group => group.Id, group => Read<string[]>(group.MembersJson));
+            .ToDictionary(group => group.Id, group => group.GetMembers());
 
-    public async Task<ApprovalResult> ListSchemas() => Ok((await approvalRepository.List<SchemaRow>()).Select(x => Read<Schema>(x.Json)).ToArray());
+    public async Task<ApprovalResult> ListSchemas() => Ok((await approvalRepository.List<SchemaRow>()).Select(row => row.ToSchema()).ToArray());
     public async Task<ApprovalResult> RegisterSchema(Schema body)
     {
         try
@@ -27,7 +25,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
             return BadRequest(e.Message);
         }
 
-        approvalRepository.Add<SchemaRow>(new() { Code = body.Code, Version = body.Version, Json = Pack(body) });
+        approvalRepository.Add(SchemaRow.FromSchema(body));
         await approvalRepository.SaveChangesAsync();
         return Ok();
     }
@@ -46,7 +44,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
             approvalRepository.Add<GroupRow>(g);
         }
 
-        g.MembersJson = Pack(body.Distinct());
+        g.SetMembers(body);
         await approvalRepository.SaveChangesAsync();
         return Ok();
     }
@@ -59,7 +57,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
             return BadRequest("Unknown schema");
         try
         {
-            PolicyValidator.Validate(d.Policy, Read<Schema>(s.Json), await Groups());
+            PolicyValidator.Validate(d.Policy, s.ToSchema(), await Groups());
         }
         catch (Exception e)
         {
@@ -77,9 +75,9 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
             Customer = "demo",
             Code = d.Code,
             SchemaVersion = d.SchemaVersion,
-            Json = Pack(d.Policy),
             Maker = d.Actor
         };
+        row.SetPolicy(d.Policy);
         approvalRepository.Add<RuleRow>(row);
         await approvalRepository.SaveChangesAsync();
         return Ok(row);
@@ -94,7 +92,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         var s = await approvalRepository.Find<SchemaRow>(r.Code, r.SchemaVersion);
         try
         {
-            PolicyValidator.Validate(Read<Policy>(r.Json), Read<Schema>(s!.Json), await Groups());
+            PolicyValidator.Validate(r.ToPolicy(), s!.ToSchema(), await Groups());
         }
         catch (Exception e)
         {
@@ -106,7 +104,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         await approvalRepository.SaveChangesAsync();
         r.Status = "Published";
         r.Checker = a.Name;
-        approvalRepository.Add<AuditRow>(new() { Customer = "demo", Actor = a.Name, Event = $"Published {id}/{version}" });
+        approvalRepository.Add(new AuditRow { Customer = "demo", Actor = a.Name, Event = "Published", RuleId = id, RuleVersion = version });
         await approvalRepository.SaveChangesAsync();
         await tx.CommitAsync();
         return Ok();
@@ -118,7 +116,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         var s = await approvalRepository.Find<SchemaRow>(q.Code, q.SchemaVersion);
         if (s == null)
             throw new Exception("Unknown schema");
-        var schema = Read<Schema>(s.Json);
+        var schema = s.ToSchema();
         var context = ContextProcessor.Prepare(schema,
             key => q.Context.TryGetValue(key, out var value) ? ReadContextValue(key, value) : null);
         // 2. Load published rules. A regression run can swap in one draft without saving the change.
@@ -133,7 +131,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         }
 
         // 3. Give the engine the candidate versions and current group memberships.
-        var candidates = rows.Select(r => new RuleCandidate(r.Id, r.Version, r.Code, r.SchemaVersion, Read<Policy>(r.Json))).ToArray();
+        var candidates = rows.Select(r => new RuleCandidate(r.Id, r.Version, r.Code, r.SchemaVersion, r.ToPolicy())).ToArray();
         var groups = await Groups();
         var decision = Engine.Evaluate(context, candidates, q.Signers, groups);
 
@@ -178,9 +176,9 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
             Id = Guid.NewGuid(),
             Customer = "demo",
             Suite = q.Suite,
-            Name = q.Name,
-            Json = Pack(q)
+            Name = q.Name
         };
+        row.SetInput(q);
         approvalRepository.Add<TestCaseRow>(row);
         await approvalRepository.SaveChangesAsync();
         return Ok(row);
@@ -195,7 +193,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         var runs = new List<TestExecutionRow>();
         foreach (var row in cases)
         {
-            var test = Read<BusinessCase>(row.Json);
+            var test = row.ToBusinessCase();
             try
             {
                 // Capture the published baseline and compare the selected configuration to the expected decision.
@@ -207,14 +205,17 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
                     Id = Guid.NewGuid(),
                     Customer = "demo",
                     CaseId = row.Id,
+                    Case = row,
                     Passed = passed,
-                    Json = Pack(new { Test = test, Published = published, Actual = actual, DraftId = q.DraftId, DraftVersion = q.DraftVersion })
+                    DraftId = q.DraftId,
+                    DraftVersion = q.DraftVersion
                 };
+                execution.SetDecisions(published, actual);
                 runs.Add(execution);
             }
             catch (Exception e)
             {
-                runs.Add(new() { Id = Guid.NewGuid(), Customer = "demo", CaseId = row.Id, Passed = false, Json = Pack(new { Test = test, Error = e.Message }) });
+                runs.Add(new() { Id = Guid.NewGuid(), Customer = "demo", CaseId = row.Id, Case = row, Passed = false, Error = e.Message });
             }
         }
 

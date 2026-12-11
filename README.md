@@ -127,7 +127,7 @@ The engine validates the request against the specified schema, then evaluates th
 
 Priority addresses the overlap raised in the design discussion. If a general payment rule and a stricter high-value rule both match, assigning the high-value rule a higher priority prevents the general rule from approving that payment. Two matching rules at the same priority are alternatives, so the weaker rule can still approve. Checking that ranges cover the intended inputs and that overlaps reflect the intended policy remains a configuration task.
 
-Field kinds, criterion operators, and signature node types are enums in C#. The API and SQLite JSON use the existing names, including `number`, `BETWEEN`, and `N_OF`.
+Field kinds, criterion operators, and signature node types are enums in C#. The API uses the existing JSON names, including `number`, `BETWEEN`, and `N_OF`.
 
 | Field kind | Operators allowed when registering a schema |
 | --- | --- |
@@ -241,7 +241,11 @@ flowchart LR
 | [ui-tests/](ui-tests/) | Playwright Chromium tests of the browser UI and live API. |
 | [.github/workflows/generic-approval-ci.yml](.github/workflows/generic-approval-ci.yml) | GitHub Actions build and test workflow. |
 
-SQLite stores schema versions, corporate groups, rule versions, audit entries, business test cases, and test executions. Schemas use `(Code, Version)`, rules use `(Id, Version)`, and groups use `(Customer, Id)` as their keys. The service uses the fixed customer identifier `demo`. Startup uses EF Core’s `EnsureCreated` and creates the two business test tables if needed.
+SQLite uses relational tables for schema fields, allowed operators and options, rule criteria and typed operands, group memberships, audit entries, and business test cases and executions. Signature nodes store parent and sibling positions to reconstruct the expression tree. Numeric operands retain their exact decimal text so SQLite floating-point conversion cannot change a threshold.
+
+Schemas use `(Code, Version)`, rules use `(Id, Version)`, and groups use `(Customer, Id)` as their keys. The service uses the fixed customer identifier `demo`. Test executions reference the saved case and retain the rule versions, outcomes, signer allocations, and group membership used for each evaluation. The API builds its existing `json` response fields from these records.
+
+On startup, the app detects the previous JSON-based SQLite schema and converts it in one transaction. If a record cannot be migrated, startup fails and SQLite rolls back the database changes. Keep a backup of an existing database or Podman volume before upgrading.
 
 ### Engine project
 
@@ -304,4 +308,4 @@ Playwright starts the Release build on `127.0.0.1:5187` with a temporary SQLite 
 - Approval.Facade adapts transport models to application models and maps responses back.
 - Approval.Api hosts thin controllers and composes dependencies.
 
-The facade uses the existing JSON converters to preserve polymorphic field values and decimal representations. The OpenAPI document remains unchanged; the generated server stub replaces the handwritten HTTP adapter. The database table names and persistence records are retained.
+The facade uses JSON converters to preserve polymorphic field values and decimal representations. It exposes the existing response shapes through the generated server stub. The application stores approval data in relational records.

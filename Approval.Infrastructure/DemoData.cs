@@ -8,10 +8,7 @@ public static class DemoData
 {
     public static async Task Initialize(Store db, JsonSerializerOptions json)
     {
-        string Pack<T>(T value) => JsonSerializer.Serialize(value, json);
-        await db.Database.EnsureCreatedAsync();
-        await db.Database.ExecuteSqlRawAsync("""CREATE TABLE IF NOT EXISTS TestCases (Id TEXT NOT NULL PRIMARY KEY, Customer TEXT NOT NULL, Suite TEXT NOT NULL, Name TEXT NOT NULL, Json TEXT NOT NULL)""");
-        await db.Database.ExecuteSqlRawAsync("""CREATE TABLE IF NOT EXISTS TestExecutions (Id TEXT NOT NULL PRIMARY KEY, Customer TEXT NOT NULL, CaseId TEXT NOT NULL, Passed INTEGER NOT NULL, Json TEXT NOT NULL, At TEXT NOT NULL)""");
+        await ApprovalDatabase.Initialize(db, json);
         if (!await db.Schemas.AnyAsync())
         {
             Schema[] schemas =
@@ -29,7 +26,7 @@ public static class DemoData
                 ])
             ];
             foreach (var s in schemas)
-                db.Schemas.Add(new() { Code = s.Code, Version = s.Version, Json = Pack(s) });
+                db.Schemas.Add(SchemaRow.FromSchema(s));
             foreach (var g in new Dictionary<string, string[]>
             {
                 {
@@ -49,9 +46,19 @@ public static class DemoData
                     ["David", "Emma"]
                 }
             })
-                db.Groups.Add(new() { Customer = "demo", Id = g.Key, MembersJson = Pack(g.Value) });
+            {
+                var group = new GroupRow { Customer = "demo", Id = g.Key };
+                group.SetMembers(g.Value);
+                db.Groups.Add(group);
+            }
             Criterion C(string k, CriterionOperator op, FieldValue v) => new(k, op, [v]);
-            void Seed(string code, Policy p) => db.Rules.Add(new() { Id = Guid.NewGuid(), Version = 1, Customer = "demo", Code = code, SchemaVersion = 1, Status = "Published", Json = Pack(p), Maker = "seed", Checker = "seed" });
+            void Seed(string code, Policy p)
+            {
+                var row = new RuleRow { Id = Guid.NewGuid(), Version = 1, Customer = "demo", Code = code, SchemaVersion = 1,
+                    Status = "Published", Maker = "seed", Checker = "seed" };
+                row.SetPolicy(p);
+                db.Rules.Add(row);
+            }
             Seed(schemas[0].Code, new("Standard EUR", 0,
                 [
                     C("currency", CriterionOperator.Eq, new FieldValue.Text("EUR")),

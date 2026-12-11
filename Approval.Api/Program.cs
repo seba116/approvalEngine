@@ -2,11 +2,19 @@ using Approval;
 using Approval.Application;
 using Approval.Infrastructure;
 using Approval.Facade;
+using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContext<Store>(options =>
-    options.UseSqlite(builder.Configuration.GetConnectionString("Approval") ?? "Data Source=approval.db"));
+{
+    var approvalConnection = new SqliteConnectionStringBuilder(
+        builder.Configuration.GetConnectionString("Approval") ?? "Data Source=approval.db")
+    {
+        ForeignKeys = true
+    };
+    options.UseSqlite(approvalConnection.ToString());
+});
 builder.Services.AddScoped<IApprovalRepository, EfApprovalRepository>();
 builder.Services.AddScoped<ApprovalService>();
 builder.Services.AddScoped<Approval.Contracts.IApprovalController, ApprovalFacade>();
