@@ -11,8 +11,11 @@ builder.Services.AddScoped<IApprovalRepository, EfApprovalRepository>();
 builder.Services.AddScoped<ApprovalService>();
 builder.Services.AddScoped<Approval.Contracts.IApprovalController, ApprovalFacade>();
 builder.Services.AddControllers(options => options.Filters.Add(new Approval.Api.ContractValidationFilter())).AddApplicationPart(typeof(Approval.Contracts.IApprovalController).Assembly)
-    .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(
-        new Approval.Api.StrictContractEnumConverter()));
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter<Approval.Contracts.FieldKind>(System.Text.Json.JsonNamingPolicy.CamelCase, allowIntegerValues: false));
+        options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false));
+    });
 
 var app = builder.Build();
 using (var scope = app.Services.CreateScope())

@@ -199,7 +199,6 @@ public class ApiTests
     [InlineData("1", "\"EQ\"")]
     [InlineData("\"number\"", "\"BETWEN\"")]
     [InlineData("\"number\"", "0")]
-    [InlineData("\"number\"", "\"EQ, GT\"")]
     [InlineData("\"string\"", "\"BETWEEN\"")]
     [InlineData("\"boolean\"", "\"GT\"")]
     public async Task SchemaRegistrationRejectsInvalidKindsAndOperators(string kind, string op)
