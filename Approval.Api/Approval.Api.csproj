@@ -5,9 +5,9 @@
     <ImplicitUsings>enable</ImplicitUsings>
   </PropertyGroup>
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
     <PackageReference Include="NSwag.Core.Yaml" Version="14.8.0" />
-    <ProjectReference Include="../Approval.Engine/Approval.Engine.csproj" />
+    <ProjectReference Include="../Approval.Infrastructure/Approval.Infrastructure.csproj" />
+    <ProjectReference Include="../Approval.Facade/Approval.Facade.csproj" />
     <Content Include="../contracts/approval.openapi.yaml" Link="contracts/approval.openapi.yaml"
              CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
   </ItemGroup>

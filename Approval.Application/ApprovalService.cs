@@ -1,25 +1,22 @@
-using Approval.Api.Generated;
-using Microsoft.AspNetCore.Mvc;
-using Microsoft.EntityFrameworkCore;
-using Microsoft.Extensions.Options;
 using System.Text.Json;
+namespace Approval.Application;
 
-namespace Approval.Api;
+public sealed record ApprovalResult(bool Success, object? Value, string? Error);
 
-[ApiController]
-public sealed class ApprovalController(Store db, IOptions<JsonOptions> options) : ApprovalControllerBase
+public sealed class ApprovalService(IApprovalRepository approvalRepository)
 {
-    readonly JsonSerializerOptions json = options.Value.JsonSerializerOptions;
-
+    readonly JsonSerializerOptions json = ApprovalJson.CreateOptions();
+    static ApprovalResult Ok(object? value = null) => new(true, value, null);
+    static ApprovalResult BadRequest(string error) => new(false, null, error);
     string Pack<T>(T value) => JsonSerializer.Serialize(value, json);
     T Read<T>(string value) => JsonSerializer.Deserialize<T>(value, json)!;
 
     async Task<Dictionary<string, string[]>> Groups() =>
-        (await db.Groups.Where(group => group.Customer == "demo").ToListAsync())
+        (await approvalRepository.List<GroupRow>(group => group.Customer == "demo"))
             .ToDictionary(group => group.Id, group => Read<string[]>(group.MembersJson));
 
-    public override async Task<ActionResult<ICollection<Schema>>> ListSchemas() => Ok((await db.Schemas.ToListAsync()).Select(x => Read<Schema>(x.Json)).ToArray());
-    public override async Task<IActionResult> RegisterSchema(Schema body)
+    public async Task<ApprovalResult> ListSchemas() => Ok((await approvalRepository.List<SchemaRow>()).Select(x => Read<Schema>(x.Json)).ToArray());
+    public async Task<ApprovalResult> RegisterSchema(Schema body)
     {
         try
         {
@@ -30,15 +27,15 @@ public sealed class ApprovalController(Store db, IOptions<JsonOptions> options) 
             return BadRequest(e.Message);
         }
 
-        db.Schemas.Add(new() { Code = body.Code, Version = body.Version, Json = Pack(body) });
-        await db.SaveChangesAsync();
+        approvalRepository.Add<SchemaRow>(new() { Code = body.Code, Version = body.Version, Json = Pack(body) });
+        await approvalRepository.SaveChangesAsync();
         return Ok();
     }
 
-    public override async Task<ActionResult<IDictionary<string, ICollection<string>>>> ListGroups() => Ok(await Groups());
-    public override async Task<IActionResult> SaveGroup(string id, IEnumerable<string> body)
+    public async Task<ApprovalResult> ListGroups() => Ok(await Groups());
+    public async Task<ApprovalResult> SaveGroup(string id, IEnumerable<string> body)
     {
-        var g = await db.Groups.FindAsync("demo", id);
+        var g = await approvalRepository.Find<GroupRow>("demo", id);
         if (g == null)
         {
             g = new()
@@ -46,18 +43,18 @@ public sealed class ApprovalController(Store db, IOptions<JsonOptions> options) 
                 Customer = "demo",
                 Id = id
             };
-            db.Groups.Add(g);
+            approvalRepository.Add<GroupRow>(g);
         }
 
         g.MembersJson = Pack(body.Distinct());
-        await db.SaveChangesAsync();
+        await approvalRepository.SaveChangesAsync();
         return Ok();
     }
 
-    public override async Task<ActionResult<ICollection<RuleRow>>> ListRules() => Ok(await db.Rules.Where(x => x.Customer == "demo").ToListAsync());
-    public override async Task<ActionResult<RuleRow>> SaveDraft(DraftRequest d)
+    public async Task<ApprovalResult> ListRules() => Ok(await approvalRepository.List<RuleRow>(x => x.Customer == "demo"));
+    public async Task<ApprovalResult> SaveDraft(DraftRequest d)
     {
-        var s = await db.Schemas.FindAsync(d.Code, d.SchemaVersion);
+        var s = await approvalRepository.Find<SchemaRow>(d.Code, d.SchemaVersion);
         if (s == null)
             return BadRequest("Unknown schema");
         try
@@ -70,7 +67,7 @@ public sealed class ApprovalController(Store db, IOptions<JsonOptions> options) 
         }
 
         var id = d.Id ?? Guid.NewGuid();
-        var previous = await db.Rules.Where(x => x.Id == id && x.Customer == "demo").ToListAsync();
+        var previous = await approvalRepository.List<RuleRow>(x => x.Id == id && x.Customer == "demo");
         if (d.Id != null && (previous.Count == 0 || previous.Any(x => x.Code != d.Code)))
             return BadRequest("Unknown rule");
         var row = new RuleRow
@@ -83,18 +80,18 @@ public sealed class ApprovalController(Store db, IOptions<JsonOptions> options) 
             Json = Pack(d.Policy),
             Maker = d.Actor
         };
-        db.Rules.Add(row);
-        await db.SaveChangesAsync();
+        approvalRepository.Add<RuleRow>(row);
+        await approvalRepository.SaveChangesAsync();
         return Ok(row);
     }
 
-    public override async Task<IActionResult> PublishDraft(Guid id, int version, PublishRequest a)
+    public async Task<ApprovalResult> PublishDraft(Guid id, int version, PublishRequest a)
     {
-        await using var tx = await db.Database.BeginTransactionAsync();
-        var r = await db.Rules.FindAsync(id, version);
+        await using var tx = await approvalRepository.BeginTransactionAsync();
+        var r = await approvalRepository.Find<RuleRow>(id, version);
         if (r == null || r.Customer != "demo" || r.Status != "Draft" || r.Maker == a.Name || string.IsNullOrWhiteSpace(a.Name))
             return BadRequest("Separate checker required");
-        var s = await db.Schemas.FindAsync(r.Code, r.SchemaVersion);
+        var s = await approvalRepository.Find<SchemaRow>(r.Code, r.SchemaVersion);
         try
         {
             PolicyValidator.Validate(Read<Policy>(r.Json), Read<Schema>(s!.Json), await Groups());
@@ -104,13 +101,13 @@ public sealed class ApprovalController(Store db, IOptions<JsonOptions> options) 
             return BadRequest(e.Message);
         }
 
-        foreach (var old in await db.Rules.Where(x => x.Id == id && x.Status == "Published").ToListAsync())
+        foreach (var old in await approvalRepository.List<RuleRow>(x => x.Id == id && x.Status == "Published"))
             old.Status = "Superseded";
-        await db.SaveChangesAsync();
+        await approvalRepository.SaveChangesAsync();
         r.Status = "Published";
         r.Checker = a.Name;
-        db.Audit.Add(new() { Customer = "demo", Actor = a.Name, Event = $"Published {id}/{version}" });
-        await db.SaveChangesAsync();
+        approvalRepository.Add<AuditRow>(new() { Customer = "demo", Actor = a.Name, Event = $"Published {id}/{version}" });
+        await approvalRepository.SaveChangesAsync();
         await tx.CommitAsync();
         return Ok();
     }
@@ -118,17 +115,17 @@ public sealed class ApprovalController(Store db, IOptions<JsonOptions> options) 
     async Task<SimulationResult> Evaluate(SimulationRequest q, Guid? draftId = null, int? draftVersion = null)
     {
         // 1. Convert the declared context fields to typed values and validate them against the schema.
-        var s = await db.Schemas.FindAsync(q.Code, q.SchemaVersion);
+        var s = await approvalRepository.Find<SchemaRow>(q.Code, q.SchemaVersion);
         if (s == null)
             throw new Exception("Unknown schema");
         var schema = Read<Schema>(s.Json);
         var context = ContextProcessor.Prepare(schema,
             key => q.Context.TryGetValue(key, out var value) ? ReadContextValue(key, value) : null);
         // 2. Load published rules. A regression run can swap in one draft without saving the change.
-        var rows = await db.Rules.Where(x => x.Customer == "demo" && x.Code == q.Code && x.Status == "Published").ToListAsync();
+        var rows = await approvalRepository.List<RuleRow>(x => x.Customer == "demo" && x.Code == q.Code && x.Status == "Published");
         if (draftId.HasValue)
         {
-            var draft = await db.Rules.FindAsync(draftId.Value, draftVersion ?? 0);
+            var draft = await approvalRepository.Find<RuleRow>(draftId.Value, draftVersion ?? 0);
             if (draft == null || draft.Customer != "demo" || draft.Code != q.Code || draft.Status != "Draft")
                 throw new Exception("Invalid draft");
             rows.RemoveAll(x => x.Id == draft.Id);
@@ -157,7 +154,7 @@ public sealed class ApprovalController(Store db, IOptions<JsonOptions> options) 
         }
     }
 
-    public override async Task<ActionResult<SimulationResult>> SimulateApproval(SimulationRequest q)
+    public async Task<ApprovalResult> SimulateApproval(SimulationRequest q)
     {
         try
         {
@@ -169,12 +166,12 @@ public sealed class ApprovalController(Store db, IOptions<JsonOptions> options) 
         }
     }
 
-    public override async Task<ActionResult<ICollection<TestCaseRow>>> ListTestCases() => Ok(await db.TestCases.Where(x => x.Customer == "demo").ToListAsync());
-    public override async Task<ActionResult<TestCaseRow>> SaveTestCase(BusinessCase q)
+    public async Task<ApprovalResult> ListTestCases() => Ok(await approvalRepository.List<TestCaseRow>(x => x.Customer == "demo"));
+    public async Task<ApprovalResult> SaveTestCase(BusinessCase q)
     {
         if (string.IsNullOrWhiteSpace(q.Name) || string.IsNullOrWhiteSpace(q.Suite))
             return BadRequest("Name and suite required");
-        if (await db.Schemas.FindAsync(q.Input.Code, q.Input.SchemaVersion) == null)
+        if (await approvalRepository.Find<SchemaRow>(q.Input.Code, q.Input.SchemaVersion) == null)
             return BadRequest("Unknown schema");
         var row = new TestCaseRow
         {
@@ -184,15 +181,15 @@ public sealed class ApprovalController(Store db, IOptions<JsonOptions> options) 
             Name = q.Name,
             Json = Pack(q)
         };
-        db.TestCases.Add(row);
-        await db.SaveChangesAsync();
+        approvalRepository.Add<TestCaseRow>(row);
+        await approvalRepository.SaveChangesAsync();
         return Ok(row);
     }
 
-    public override async Task<ActionResult<ICollection<TestExecutionRow>>> ListTestExecutions() => Ok(await db.TestExecutions.Where(x => x.Customer == "demo").ToListAsync());
-    public override async Task<ActionResult<ICollection<TestExecutionRow>>> RunTests(TestRunRequest q)
+    public async Task<ApprovalResult> ListTestExecutions() => Ok(await approvalRepository.List<TestExecutionRow>(x => x.Customer == "demo"));
+    public async Task<ApprovalResult> RunTests(TestRunRequest q)
     {
-        var cases = await db.TestCases.Where(x => x.Customer == "demo" && (q.CaseId == null || x.Id == q.CaseId) && (q.Suite == null || x.Suite == q.Suite)).ToListAsync();
+        var cases = await approvalRepository.List<TestCaseRow>(x => x.Customer == "demo" && (q.CaseId == null || x.Id == q.CaseId) && (q.Suite == null || x.Suite == q.Suite));
         if (cases.Count == 0)
             return BadRequest("No test cases");
         var runs = new List<TestExecutionRow>();
@@ -221,8 +218,8 @@ public sealed class ApprovalController(Store db, IOptions<JsonOptions> options) 
             }
         }
 
-        db.TestExecutions.AddRange(runs);
-        await db.SaveChangesAsync();
+        approvalRepository.AddRange<TestExecutionRow>(runs);
+        await approvalRepository.SaveChangesAsync();
         return Ok(runs);
     }
 

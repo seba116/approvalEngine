@@ -1,11 +1,21 @@
 using Approval;
-using Approval.Api;
+using Approval.Application;
+using Approval.Infrastructure;
+using Approval.Facade;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContext<Store>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Approval") ?? "Data Source=approval.db"));
-builder.Services.AddControllers().AddJsonOptions(options => ApprovalJson.Configure(options.JsonSerializerOptions));
+builder.Services.AddScoped<IApprovalRepository, EfApprovalRepository>();
+builder.Services.AddScoped<ApprovalService>();
+builder.Services.AddScoped<Approval.Contracts.IApprovalController, ApprovalFacade>();
+builder.Services.AddControllers(options => options.Filters.Add(new Approval.Api.ContractValidationFilter())).AddApplicationPart(typeof(Approval.Contracts.IApprovalController).Assembly)
+    .AddJsonOptions(options =>
+    {
+        options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter<Approval.Contracts.FieldKind>(System.Text.Json.JsonNamingPolicy.CamelCase, allowIntegerValues: false));
+        options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false));
+    });
 
 var app = builder.Build();
 using (var scope = app.Services.CreateScope())

@@ -1,0 +1,34 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+    <Compile Include="obj/Generated/Approval.g.cs" />
+  </ItemGroup>
+  <!-- Normalize NSwag's enum metadata for the built-in System.Text.Json converter.
+       No custom converter or runtime reflection is needed for wire serialization. -->
+  <UsingTask TaskName="NormalizeGeneratedEnums" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <FilePath ParameterType="System.String" Required="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Text.RegularExpressions" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        var source = File.ReadAllText(FilePath);
+        source = Regex.Replace(source, @"\[(?:global::)?System\.Text\.Json\.Serialization\.JsonConverter(?:Attribute)?\(typeof\((?:global::)?System\.Text\.Json\.Serialization\.JsonStringEnumConverter(?:<[^>]+>)?\)\)\]", "");
+        source = Regex.Replace(source, @"\[(?:global::)?System\.Runtime\.Serialization\.EnumMember(?:Attribute)?\(Value\s*=\s*(""[^""]*"")\)\]", "[System.Text.Json.Serialization.JsonStringEnumMemberName($1)]");
+        File.WriteAllText(FilePath, source);
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="GenerateApprovalServerContract" BeforeTargets="CoreCompile">
+    <MakeDir Directories="obj/Generated" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)/.." Command="dotnet tool restore" />
+    <Exec WorkingDirectory="$(MSBuildProjectDirectory)/.." Command="dotnet tool run nswag run nswag.json" />
+    <NormalizeGeneratedEnums FilePath="$(MSBuildProjectDirectory)/obj/Generated/Approval.g.cs" />
+  </Target>
+</Project>

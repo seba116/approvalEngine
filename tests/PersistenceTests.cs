@@ -1,3 +1,4 @@
+using Approval.Application;
 using Approval;
 using Microsoft.Data.Sqlite;
 using Microsoft.EntityFrameworkCore;

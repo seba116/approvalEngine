@@ -1,8 +1,6 @@
-global using ApprovalSchema = Approval.Schema;
-
 using System.Text.Json;
 
-namespace Approval.Api;
+namespace Approval.Application;
 
 public record DraftRequest(Guid? Id, string Code, int SchemaVersion, Policy Policy, string Actor);
 public record PublishRequest(string Name);

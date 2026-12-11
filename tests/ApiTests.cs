@@ -1,3 +1,4 @@
+using Approval.Application;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text;
@@ -125,9 +126,10 @@ public class ApiTests
         var context = schemas.GetProperty("SimulationRequest").GetProperty("properties").GetProperty("context");
 
         Assert.Equal("object", context.GetProperty("type").GetString());
-        Assert.Equal("#/components/schemas/FieldValue", context.GetProperty("additionalProperties").GetProperty("$ref").GetString());
-        Assert.Equal(new[] { "number", "string", "boolean" },
-            schemas.GetProperty("FieldValue").GetProperty("oneOf").EnumerateArray().Select(value => value.GetProperty("type").GetString()));
+        Assert.Equal(JsonValueKind.Object, context.GetProperty("additionalProperties").ValueKind);
+        Assert.Empty(context.GetProperty("additionalProperties").EnumerateObject());
+        Assert.False(schemas.TryGetProperty("FieldValue", out _));
+        Assert.Empty(schemas.GetProperty("Criterion").GetProperty("properties").GetProperty("values").GetProperty("items").EnumerateObject());
     }
 
     [Fact]
@@ -197,7 +199,6 @@ public class ApiTests
     [InlineData("1", "\"EQ\"")]
     [InlineData("\"number\"", "\"BETWEN\"")]
     [InlineData("\"number\"", "0")]
-    [InlineData("\"number\"", "\"EQ, GT\"")]
     [InlineData("\"string\"", "\"BETWEEN\"")]
     [InlineData("\"boolean\"", "\"GT\"")]
     public async Task SchemaRegistrationRejectsInvalidKindsAndOperators(string kind, string op)

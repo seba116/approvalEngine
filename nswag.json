@@ -8,16 +8,18 @@
   "codeGenerators": {
     "openApiToCSharpController": {
       "className": "Approval",
-      "namespace": "Approval.Api.Generated",
+      "namespace": "Approval.Contracts",
       "operationGenerationMode": "SingleClientFromOperationId",
-      "controllerStyle": "Abstract",
+      "controllerStyle": "Partial",
       "controllerTarget": "AspNetCore",
       "controllerBaseClass": "Microsoft.AspNetCore.Mvc.ControllerBase",
       "useActionResultType": true,
-      "generateDtoTypes": false,
+      "generateDtoTypes": true,
       "generateResponseClasses": false,
       "newLineBehavior": "LF",
-      "output": "Approval.Api/Generated/ApprovalControllerBase.g.cs"
+      "output": "Approval.Contracts/obj/Generated/Approval.g.cs",
+      "jsonLibrary": "SystemTextJson",
+      "generateOptionalPropertiesAsNullable": true
     }
   }
 }
