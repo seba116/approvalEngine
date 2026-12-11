@@ -10,7 +10,7 @@
       "className": "Approval",
       "namespace": "Approval.Contracts",
       "operationGenerationMode": "SingleClientFromOperationId",
-      "controllerStyle": "Interface",
+      "controllerStyle": "Partial",
       "controllerTarget": "AspNetCore",
       "controllerBaseClass": "Microsoft.AspNetCore.Mvc.ControllerBase",
       "useActionResultType": true,
