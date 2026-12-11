@@ -8,7 +8,7 @@ namespace Approval.Api;
 [ApiController]
 public sealed class ApprovalController(ApprovalFacade facade) : ApprovalControllerBase
 {
-    ActionResult Respond(Approval.Application.ApprovalResult result) =>
+    ActionResult Respond(FacadeResult result) =>
         result.Success ? (result.Value is null ? Ok() : Ok(result.Value)) : BadRequest(result.Error);
     public override async Task<ActionResult<ICollection<Wire.ApprovalSchema>>> ListSchemas() => Respond(await facade.ListSchemas());
     public override async Task<IActionResult> RegisterSchema(Wire.ApprovalSchema body) => Respond(await facade.RegisterSchema(body));

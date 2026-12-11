@@ -1,3 +1,4 @@
+using Approval.Application;
 using Microsoft.EntityFrameworkCore;
 
 namespace Approval;

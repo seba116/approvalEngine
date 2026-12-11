@@ -1,4 +1,4 @@
-namespace Approval;
+namespace Approval.Application;
 public class SchemaRow
 {
     public string Code { get; set; } = "";
