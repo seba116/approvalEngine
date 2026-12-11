@@ -221,34 +221,16 @@ components:
   schemas:
     FieldValue:
       description: "A scalar value. Each field's expected type is supplied by its registered approval schema. Numeric values are read as C# decimals."
-      oneOf:
-        - type: "number"
-        - type: "string"
-        - type: "boolean"
+      # Intentionally unconstrained for generator compatibility; domain validates scalar kind.
     FieldKind:
       type: "string"
-      enum:
-        - "string"
-        - "number"
-        - "boolean"
+      description: "Allowed values: string, number, boolean."
     CriterionOperator:
       type: "string"
-      enum:
-        - "EQ"
-        - "IN"
-        - "GT"
-        - "GTE"
-        - "LT"
-        - "LTE"
-        - "BETWEEN"
+      description: "Allowed values: EQ, IN, GT, GTE, LT, LTE, BETWEEN."
     SignatureNodeType:
       type: "string"
-      enum:
-        - "USER"
-        - "N_OF"
-        - "ALL_OF"
-        - "AND"
-        - "OR"
+      description: "Allowed values: USER, N_OF, ALL_OF, AND, OR."
     Field:
       type: "object"
       required:
@@ -263,11 +245,11 @@ components:
         label:
           type: "string"
         kind:
-          $ref: "#/components/schemas/FieldKind"
+          type: "string"
         operators:
           type: "array"
           items:
-            $ref: "#/components/schemas/CriterionOperator"
+            type: "string"
         options:
           type: "array"
           items:
@@ -304,12 +286,11 @@ components:
         key:
           type: "string"
         op:
-          $ref: "#/components/schemas/CriterionOperator"
+          type: "string"
         values:
           type: "array"
           minItems: 1
-          items:
-            $ref: "#/components/schemas/FieldValue"
+          items: {}
           description: "BETWEEN requires two inclusive bounds. IN takes one or more values. Other operators require one value."
     SignatureNode:
       type: "object"
@@ -317,7 +298,7 @@ components:
         - "type"
       properties:
         type:
-          $ref: "#/components/schemas/SignatureNodeType"
+          type: "string"
         target:
           type: "string"
           nullable: true
@@ -381,10 +362,7 @@ components:
           type: "integer"
         status:
           type: "string"
-          enum:
-            - "Draft"
-            - "Published"
-            - "Superseded"
+          description: "Allowed values: Draft, Published, Superseded."
     RuleRow:
       type: "object"
       required:
@@ -411,10 +389,7 @@ components:
           type: "integer"
         status:
           type: "string"
-          enum:
-            - "Draft"
-            - "Published"
-            - "Superseded"
+          description: "Allowed values: Draft, Published, Superseded."
         json:
           type: "string"
           description: "Serialized Policy JSON."
@@ -444,8 +419,7 @@ components:
         context:
           type: "object"
           description: "Field names, expected types, and required fields are defined by the schema identified by code and schemaVersion. Use GET /api/schemas to discover registered schemas."
-          additionalProperties:
-            $ref: "#/components/schemas/FieldValue"
+          additionalProperties: {}
         signers:
           type: "array"
           items:

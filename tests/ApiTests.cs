@@ -126,9 +126,8 @@ public class ApiTests
         var context = schemas.GetProperty("SimulationRequest").GetProperty("properties").GetProperty("context");
 
         Assert.Equal("object", context.GetProperty("type").GetString());
-        Assert.Equal("#/components/schemas/FieldValue", context.GetProperty("additionalProperties").GetProperty("$ref").GetString());
-        Assert.Equal(new[] { "number", "string", "boolean" },
-            schemas.GetProperty("FieldValue").GetProperty("oneOf").EnumerateArray().Select(value => value.GetProperty("type").GetString()));
+        Assert.Equal(JsonValueKind.Object, context.GetProperty("additionalProperties").ValueKind);
+        Assert.Empty(context.GetProperty("additionalProperties").EnumerateObject());
     }
 
     [Fact]

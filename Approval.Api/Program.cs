@@ -10,7 +10,7 @@ builder.Services.AddDbContext<Store>(options =>
 builder.Services.AddScoped<IApprovalRepository, EfApprovalRepository>();
 builder.Services.AddScoped<ApprovalService>();
 builder.Services.AddScoped<Approval.Contracts.IApprovalController, ApprovalFacade>();
-builder.Services.AddControllers(options => options.Filters.Add(new Approval.Api.ContractValidationFilter())).AddApplicationPart(typeof(Approval.Contracts.IApprovalController).Assembly).AddJsonOptions(options => Approval.Contracts.ContractJson.Configure(options.JsonSerializerOptions));
+builder.Services.AddControllers(options => options.Filters.Add(new Approval.Api.ContractValidationFilter())).AddApplicationPart(typeof(Approval.Contracts.IApprovalController).Assembly);
 
 var app = builder.Build();
 using (var scope = app.Services.CreateScope())
