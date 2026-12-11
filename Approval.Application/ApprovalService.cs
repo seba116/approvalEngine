@@ -3,7 +3,7 @@ namespace Approval.Application;
 
 public sealed record ApprovalResult(bool Success, object? Value, string? Error);
 
-public sealed class ApprovalService(IApprovalRepository db)
+public sealed class ApprovalService(IApprovalRepository approvalRepository)
 {
     readonly JsonSerializerOptions json = ApprovalJson.CreateOptions();
     static ApprovalResult Ok(object? value = null) => new(true, value, null);
@@ -12,10 +12,10 @@ public sealed class ApprovalService(IApprovalRepository db)
     T Read<T>(string value) => JsonSerializer.Deserialize<T>(value, json)!;
 
     async Task<Dictionary<string, string[]>> Groups() =>
-        (await db.List<GroupRow>(group => group.Customer == "demo"))
+        (await approvalRepository.List<GroupRow>(group => group.Customer == "demo"))
             .ToDictionary(group => group.Id, group => Read<string[]>(group.MembersJson));
 
-    public async Task<ApprovalResult> ListSchemas() => Ok((await db.List<SchemaRow>()).Select(x => Read<Schema>(x.Json)).ToArray());
+    public async Task<ApprovalResult> ListSchemas() => Ok((await approvalRepository.List<SchemaRow>()).Select(x => Read<Schema>(x.Json)).ToArray());
     public async Task<ApprovalResult> RegisterSchema(Schema body)
     {
         try
@@ -27,15 +27,15 @@ public sealed class ApprovalService(IApprovalRepository db)
             return BadRequest(e.Message);
         }
 
-        db.Add<SchemaRow>(new() { Code = body.Code, Version = body.Version, Json = Pack(body) });
-        await db.SaveChangesAsync();
+        approvalRepository.Add<SchemaRow>(new() { Code = body.Code, Version = body.Version, Json = Pack(body) });
+        await approvalRepository.SaveChangesAsync();
         return Ok();
     }
 
     public async Task<ApprovalResult> ListGroups() => Ok(await Groups());
     public async Task<ApprovalResult> SaveGroup(string id, IEnumerable<string> body)
     {
-        var g = await db.Find<GroupRow>("demo", id);
+        var g = await approvalRepository.Find<GroupRow>("demo", id);
         if (g == null)
         {
             g = new()
@@ -43,18 +43,18 @@ public sealed class ApprovalService(IApprovalRepository db)
                 Customer = "demo",
                 Id = id
             };
-            db.Add<GroupRow>(g);
+            approvalRepository.Add<GroupRow>(g);
         }
 
         g.MembersJson = Pack(body.Distinct());
-        await db.SaveChangesAsync();
+        await approvalRepository.SaveChangesAsync();
         return Ok();
     }
 
-    public async Task<ApprovalResult> ListRules() => Ok(await db.List<RuleRow>(x => x.Customer == "demo"));
+    public async Task<ApprovalResult> ListRules() => Ok(await approvalRepository.List<RuleRow>(x => x.Customer == "demo"));
     public async Task<ApprovalResult> SaveDraft(DraftRequest d)
     {
-        var s = await db.Find<SchemaRow>(d.Code, d.SchemaVersion);
+        var s = await approvalRepository.Find<SchemaRow>(d.Code, d.SchemaVersion);
         if (s == null)
             return BadRequest("Unknown schema");
         try
@@ -67,7 +67,7 @@ public sealed class ApprovalService(IApprovalRepository db)
         }
 
         var id = d.Id ?? Guid.NewGuid();
-        var previous = await db.List<RuleRow>(x => x.Id == id && x.Customer == "demo");
+        var previous = await approvalRepository.List<RuleRow>(x => x.Id == id && x.Customer == "demo");
         if (d.Id != null && (previous.Count == 0 || previous.Any(x => x.Code != d.Code)))
             return BadRequest("Unknown rule");
         var row = new RuleRow
@@ -80,18 +80,18 @@ public sealed class ApprovalService(IApprovalRepository db)
             Json = Pack(d.Policy),
             Maker = d.Actor
         };
-        db.Add<RuleRow>(row);
-        await db.SaveChangesAsync();
+        approvalRepository.Add<RuleRow>(row);
+        await approvalRepository.SaveChangesAsync();
         return Ok(row);
     }
 
     public async Task<ApprovalResult> PublishDraft(Guid id, int version, PublishRequest a)
     {
-        await using var tx = await db.BeginTransactionAsync();
-        var r = await db.Find<RuleRow>(id, version);
+        await using var tx = await approvalRepository.BeginTransactionAsync();
+        var r = await approvalRepository.Find<RuleRow>(id, version);
         if (r == null || r.Customer != "demo" || r.Status != "Draft" || r.Maker == a.Name || string.IsNullOrWhiteSpace(a.Name))
             return BadRequest("Separate checker required");
-        var s = await db.Find<SchemaRow>(r.Code, r.SchemaVersion);
+        var s = await approvalRepository.Find<SchemaRow>(r.Code, r.SchemaVersion);
         try
         {
             PolicyValidator.Validate(Read<Policy>(r.Json), Read<Schema>(s!.Json), await Groups());
@@ -101,13 +101,13 @@ public sealed class ApprovalService(IApprovalRepository db)
             return BadRequest(e.Message);
         }
 
-        foreach (var old in await db.List<RuleRow>(x => x.Id == id && x.Status == "Published"))
+        foreach (var old in await approvalRepository.List<RuleRow>(x => x.Id == id && x.Status == "Published"))
             old.Status = "Superseded";
-        await db.SaveChangesAsync();
+        await approvalRepository.SaveChangesAsync();
         r.Status = "Published";
         r.Checker = a.Name;
-        db.Add<AuditRow>(new() { Customer = "demo", Actor = a.Name, Event = $"Published {id}/{version}" });
-        await db.SaveChangesAsync();
+        approvalRepository.Add<AuditRow>(new() { Customer = "demo", Actor = a.Name, Event = $"Published {id}/{version}" });
+        await approvalRepository.SaveChangesAsync();
         await tx.CommitAsync();
         return Ok();
     }
@@ -115,17 +115,17 @@ public sealed class ApprovalService(IApprovalRepository db)
     async Task<SimulationResult> Evaluate(SimulationRequest q, Guid? draftId = null, int? draftVersion = null)
     {
         // 1. Convert the declared context fields to typed values and validate them against the schema.
-        var s = await db.Find<SchemaRow>(q.Code, q.SchemaVersion);
+        var s = await approvalRepository.Find<SchemaRow>(q.Code, q.SchemaVersion);
         if (s == null)
             throw new Exception("Unknown schema");
         var schema = Read<Schema>(s.Json);
         var context = ContextProcessor.Prepare(schema,
             key => q.Context.TryGetValue(key, out var value) ? ReadContextValue(key, value) : null);
         // 2. Load published rules. A regression run can swap in one draft without saving the change.
-        var rows = await db.List<RuleRow>(x => x.Customer == "demo" && x.Code == q.Code && x.Status == "Published");
+        var rows = await approvalRepository.List<RuleRow>(x => x.Customer == "demo" && x.Code == q.Code && x.Status == "Published");
         if (draftId.HasValue)
         {
-            var draft = await db.Find<RuleRow>(draftId.Value, draftVersion ?? 0);
+            var draft = await approvalRepository.Find<RuleRow>(draftId.Value, draftVersion ?? 0);
             if (draft == null || draft.Customer != "demo" || draft.Code != q.Code || draft.Status != "Draft")
                 throw new Exception("Invalid draft");
             rows.RemoveAll(x => x.Id == draft.Id);
@@ -166,12 +166,12 @@ public sealed class ApprovalService(IApprovalRepository db)
         }
     }
 
-    public async Task<ApprovalResult> ListTestCases() => Ok(await db.List<TestCaseRow>(x => x.Customer == "demo"));
+    public async Task<ApprovalResult> ListTestCases() => Ok(await approvalRepository.List<TestCaseRow>(x => x.Customer == "demo"));
     public async Task<ApprovalResult> SaveTestCase(BusinessCase q)
     {
         if (string.IsNullOrWhiteSpace(q.Name) || string.IsNullOrWhiteSpace(q.Suite))
             return BadRequest("Name and suite required");
-        if (await db.Find<SchemaRow>(q.Input.Code, q.Input.SchemaVersion) == null)
+        if (await approvalRepository.Find<SchemaRow>(q.Input.Code, q.Input.SchemaVersion) == null)
             return BadRequest("Unknown schema");
         var row = new TestCaseRow
         {
@@ -181,15 +181,15 @@ public sealed class ApprovalService(IApprovalRepository db)
             Name = q.Name,
             Json = Pack(q)
         };
-        db.Add<TestCaseRow>(row);
-        await db.SaveChangesAsync();
+        approvalRepository.Add<TestCaseRow>(row);
+        await approvalRepository.SaveChangesAsync();
         return Ok(row);
     }
 
-    public async Task<ApprovalResult> ListTestExecutions() => Ok(await db.List<TestExecutionRow>(x => x.Customer == "demo"));
+    public async Task<ApprovalResult> ListTestExecutions() => Ok(await approvalRepository.List<TestExecutionRow>(x => x.Customer == "demo"));
     public async Task<ApprovalResult> RunTests(TestRunRequest q)
     {
-        var cases = await db.List<TestCaseRow>(x => x.Customer == "demo" && (q.CaseId == null || x.Id == q.CaseId) && (q.Suite == null || x.Suite == q.Suite));
+        var cases = await approvalRepository.List<TestCaseRow>(x => x.Customer == "demo" && (q.CaseId == null || x.Id == q.CaseId) && (q.Suite == null || x.Suite == q.Suite));
         if (cases.Count == 0)
             return BadRequest("No test cases");
         var runs = new List<TestExecutionRow>();
@@ -218,8 +218,8 @@ public sealed class ApprovalService(IApprovalRepository db)
             }
         }
 
-        db.AddRange<TestExecutionRow>(runs);
-        await db.SaveChangesAsync();
+        approvalRepository.AddRange<TestExecutionRow>(runs);
+        await approvalRepository.SaveChangesAsync();
         return Ok(runs);
     }
 
