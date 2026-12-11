@@ -15,6 +15,12 @@ public class ArchitectureTests
     }
 
     [Fact]
+    public void FacadeImplementsGeneratedServerInterface()
+    {
+        Assert.True(typeof(IApprovalController).IsAssignableFrom(typeof(ApprovalFacade)));
+    }
+
+    [Fact]
     public void ApplicationDoesNotDependOnTransportOrInfrastructure()
     {
         var refs = typeof(ApprovalService).Assembly.GetReferencedAssemblies().Select(x => x.Name).ToArray();

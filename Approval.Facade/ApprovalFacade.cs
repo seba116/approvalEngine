@@ -1,34 +1,48 @@
 using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
 using App = Approval.Application;
 using Wire = Approval.Contracts;
 
 namespace Approval.Facade;
 
-public sealed record FacadeResult(bool Success, object? Value, string? Error);
-
-public sealed class ApprovalFacade(App.ApprovalService service)
+public sealed class ApprovalFacade(App.ApprovalService service) : Wire.IApprovalController
 {
-    readonly JsonSerializerOptions json = ApprovalJson.CreateOptions();
-    T Map<T>(object value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, json), json)!;
-    async Task<FacadeResult> Adapt<T>(Func<Task<App.ApprovalResult>> operation)
+    readonly JsonSerializerOptions json = ContractJson.CreateOptions();
+    readonly JsonSerializerOptions domainJson = ApprovalJson.CreateOptions();
+    T ToApplication<T>(object value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, json), domainJson)!;
+    T ToContract<T>(object value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, domainJson), json)!;
+
+    async Task<ActionResult<T>> Adapt<T>(Func<Task<App.ApprovalResult>> operation)
     {
         try
         {
             var result = await operation();
-            return new(result.Success, result.Success && result.Value is not null ? Map<T>(result.Value) : null, result.Error);
+            if (!result.Success) return new BadRequestObjectResult(result.Error);
+            return new OkObjectResult(ToContract<T>(result.Value!));
         }
-        catch (JsonException e) { return new(false, null, e.Message); }
+        catch (JsonException e) { return new BadRequestObjectResult(e.Message); }
     }
-    public Task<FacadeResult> ListSchemas() => Adapt<Wire.ApprovalSchema[]>(service.ListSchemas);
-    public Task<FacadeResult> RegisterSchema(Wire.ApprovalSchema body) => Adapt<object>(() => service.RegisterSchema(Map<Schema>(body)));
-    public Task<FacadeResult> ListGroups() => Adapt<Dictionary<string, string[]>>(service.ListGroups);
-    public Task<FacadeResult> SaveGroup(string id, IEnumerable<string> body) => Adapt<object>(() => service.SaveGroup(id, body));
-    public Task<FacadeResult> ListRules() => Adapt<Wire.RuleRow[]>(service.ListRules);
-    public Task<FacadeResult> SaveDraft(Wire.DraftRequest body) => Adapt<Wire.RuleRow>(() => service.SaveDraft(Map<App.DraftRequest>(body)));
-    public Task<FacadeResult> PublishDraft(Guid id, int version, Wire.PublishRequest body) => Adapt<object>(() => service.PublishDraft(id, version, Map<App.PublishRequest>(body)));
-    public Task<FacadeResult> SimulateApproval(Wire.SimulationRequest body) => Adapt<Wire.SimulationResult>(() => service.SimulateApproval(Map<App.SimulationRequest>(body)));
-    public Task<FacadeResult> ListTestCases() => Adapt<Wire.TestCaseRow[]>(service.ListTestCases);
-    public Task<FacadeResult> SaveTestCase(Wire.BusinessCase body) => Adapt<Wire.TestCaseRow>(() => service.SaveTestCase(Map<App.BusinessCase>(body)));
-    public Task<FacadeResult> ListTestExecutions() => Adapt<Wire.TestExecutionRow[]>(service.ListTestExecutions);
-    public Task<FacadeResult> RunTests(Wire.TestRunRequest body) => Adapt<Wire.TestExecutionRow[]>(() => service.RunTests(Map<App.TestRunRequest>(body)));
+
+    async Task<IActionResult> Adapt(Func<Task<App.ApprovalResult>> operation)
+    {
+        try
+        {
+            var result = await operation();
+            return result.Success ? new OkResult() : new BadRequestObjectResult(result.Error);
+        }
+        catch (JsonException e) { return new BadRequestObjectResult(e.Message); }
+    }
+
+    public Task<ActionResult<ICollection<Wire.ApprovalSchema>>> ListSchemas() => Adapt<ICollection<Wire.ApprovalSchema>>(service.ListSchemas);
+    public Task<IActionResult> RegisterSchema(Wire.ApprovalSchema body) => Adapt(() => service.RegisterSchema(ToApplication<Schema>(body)));
+    public Task<ActionResult<IDictionary<string, ICollection<string>>>> ListGroups() => Adapt<IDictionary<string, ICollection<string>>>(service.ListGroups);
+    public Task<IActionResult> SaveGroup(string id, IEnumerable<string> body) => Adapt(() => service.SaveGroup(id, body));
+    public Task<ActionResult<ICollection<Wire.RuleRow>>> ListRules() => Adapt<ICollection<Wire.RuleRow>>(service.ListRules);
+    public Task<ActionResult<Wire.RuleRow>> SaveDraft(Wire.DraftRequest body) => Adapt<Wire.RuleRow>(() => service.SaveDraft(ToApplication<App.DraftRequest>(body)));
+    public Task<IActionResult> PublishDraft(Guid id, int version, Wire.PublishRequest body) => Adapt(() => service.PublishDraft(id, version, ToApplication<App.PublishRequest>(body)));
+    public Task<ActionResult<Wire.SimulationResult>> SimulateApproval(Wire.SimulationRequest body) => Adapt<Wire.SimulationResult>(() => service.SimulateApproval(ToApplication<App.SimulationRequest>(body)));
+    public Task<ActionResult<ICollection<Wire.TestCaseRow>>> ListTestCases() => Adapt<ICollection<Wire.TestCaseRow>>(service.ListTestCases);
+    public Task<ActionResult<Wire.TestCaseRow>> SaveTestCase(Wire.BusinessCase body) => Adapt<Wire.TestCaseRow>(() => service.SaveTestCase(ToApplication<App.BusinessCase>(body)));
+    public Task<ActionResult<ICollection<Wire.TestExecutionRow>>> ListTestExecutions() => Adapt<ICollection<Wire.TestExecutionRow>>(service.ListTestExecutions);
+    public Task<ActionResult<ICollection<Wire.TestExecutionRow>>> RunTests(Wire.TestRunRequest body) => Adapt<ICollection<Wire.TestExecutionRow>>(() => service.RunTests(ToApplication<App.TestRunRequest>(body)));
 }

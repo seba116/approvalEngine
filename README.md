@@ -159,7 +159,7 @@ dotnet tool run nswag run nswag.json
 dotnet build Approval.slnx
 ```
 
-NSwag generates the abstract controller and its routes in [ApprovalControllerBase.g.cs](Approval.Api/Generated/ApprovalControllerBase.g.cs). Implement the actions in [ApprovalController.cs](Approval.Api/ApprovalController.cs) and update the application models when the contract shapes change. Commit the regenerated controller alongside the YAML.
+NSwag generates the server controller, interface and DTOs into Approval.Contracts/obj/Generated/Approval.g.cs during build. The facade implements the generated interface and the API registers it through dependency injection. Generated output is not checked in; the pinned tool and OpenAPI specification are the source of truth.
 
 | Method and path | Request or result |
 | --- | --- |
@@ -283,8 +283,8 @@ Playwright starts the Release build on `127.0.0.1:5187` with a temporary SQLite 
 - Approval.Engine is the pure domain (existing project name retained).
 - Approval.Application owns use cases, persistence ports and application records.
 - Approval.Infrastructure implements persistence using EF Core and SQLite.
-- Approval.Contracts owns transport-only DTOs; NSwag currently generates the controller base, not DTOs.
+- Approval.Contracts owns the NSwag-generated server controller, interface and transport DTOs.
 - Approval.Facade adapts transport models to application models and maps responses back.
 - Approval.Api hosts thin controllers and composes dependencies.
 
-The facade uses the existing JSON converters to preserve polymorphic field values and decimal representations. The OpenAPI document and generated controller remain unchanged. The database table names and persistence records are retained.
+The facade uses the existing JSON converters to preserve polymorphic field values and decimal representations. The OpenAPI document remains unchanged; the generated server stub replaces the handwritten HTTP adapter. The database table names and persistence records are retained.
