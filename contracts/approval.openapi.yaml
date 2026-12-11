@@ -221,16 +221,31 @@ components:
   schemas:
     FieldValue:
       description: "A scalar value. Each field's expected type is supplied by its registered approval schema. Numeric values are read as C# decimals."
-      # Intentionally unconstrained for generator compatibility; domain validates scalar kind.
+      # Generic transport scalar; validated against the registered field kind.
     FieldKind:
       type: "string"
-      description: "Allowed values: string, number, boolean."
+      enum:
+        - "string"
+        - "number"
+        - "boolean"
     CriterionOperator:
       type: "string"
-      description: "Allowed values: EQ, IN, GT, GTE, LT, LTE, BETWEEN."
+      enum:
+        - "EQ"
+        - "IN"
+        - "GT"
+        - "GTE"
+        - "LT"
+        - "LTE"
+        - "BETWEEN"
     SignatureNodeType:
       type: "string"
-      description: "Allowed values: USER, N_OF, ALL_OF, AND, OR."
+      enum:
+        - "USER"
+        - "N_OF"
+        - "ALL_OF"
+        - "AND"
+        - "OR"
     Field:
       type: "object"
       required:
@@ -245,11 +260,11 @@ components:
         label:
           type: "string"
         kind:
-          type: "string"
+          $ref: "#/components/schemas/FieldKind"
         operators:
           type: "array"
           items:
-            type: "string"
+            $ref: "#/components/schemas/CriterionOperator"
         options:
           type: "array"
           items:
@@ -286,7 +301,7 @@ components:
         key:
           type: "string"
         op:
-          type: "string"
+          $ref: "#/components/schemas/CriterionOperator"
         values:
           type: "array"
           minItems: 1
@@ -298,7 +313,7 @@ components:
         - "type"
       properties:
         type:
-          type: "string"
+          $ref: "#/components/schemas/SignatureNodeType"
         target:
           type: "string"
           nullable: true
@@ -362,7 +377,10 @@ components:
           type: "integer"
         status:
           type: "string"
-          description: "Allowed values: Draft, Published, Superseded."
+          enum:
+            - "Draft"
+            - "Published"
+            - "Superseded"
     RuleRow:
       type: "object"
       required:
@@ -389,7 +407,10 @@ components:
           type: "integer"
         status:
           type: "string"
-          description: "Allowed values: Draft, Published, Superseded."
+          enum:
+            - "Draft"
+            - "Published"
+            - "Superseded"
         json:
           type: "string"
           description: "Serialized Policy JSON."

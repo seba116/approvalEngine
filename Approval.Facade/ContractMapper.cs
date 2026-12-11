@@ -6,23 +6,27 @@ namespace Approval.Facade;
 
 internal static class ContractMapper
 {
-    static FieldKind Kind(string value) => value switch
+    // Generated enum members carry their original OpenAPI wire names.
+    static string WireName<T>(T value) where T : struct, Enum
+    {
+        var member = typeof(T).GetField(value.ToString())!;
+        return System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Text.Json.Serialization.JsonStringEnumMemberNameAttribute>(member)?.Name
+            ?? System.Reflection.CustomAttributeExtensions.GetCustomAttribute<System.Runtime.Serialization.EnumMemberAttribute>(member)?.Value
+            ?? value.ToString();
+    }
+    static T ParseWire<T>(string name) where T : struct, Enum =>
+        Enum.GetValues<T>().First(v => string.Equals(WireName(v), name, StringComparison.OrdinalIgnoreCase));
+    static FieldKind Kind(Wire.FieldKind value) => WireName(value).ToLowerInvariant() switch
     {
         "string" => FieldKind.String, "number" => FieldKind.Number, "boolean" => FieldKind.Boolean,
         _ => throw new ArgumentException("Expected a valid FieldKind name.")
     };
-    static CriterionOperator Operator(string value) => value switch
-    {
-        "EQ" => CriterionOperator.Eq, "IN" => CriterionOperator.In, "GT" => CriterionOperator.Gt,
-        "GTE" => CriterionOperator.Gte, "LT" => CriterionOperator.Lt, "LTE" => CriterionOperator.Lte,
-        "BETWEEN" => CriterionOperator.Between, _ => throw new ArgumentException("Expected a valid CriterionOperator name.")
-    };
-    static SignatureNodeType NodeType(string value) => value switch
-    {
-        "USER" => SignatureNodeType.User, "N_OF" => SignatureNodeType.NOf, "ALL_OF" => SignatureNodeType.AllOf,
-        "AND" => SignatureNodeType.And, "OR" => SignatureNodeType.Or,
-        _ => throw new ArgumentException("Expected a valid SignatureNodeType name.")
-    };
+    static CriterionOperator Operator(Wire.CriterionOperator value) =>
+        Enum.TryParse<CriterionOperator>(WireName(value), true, out var op) && Enum.IsDefined(op)
+            ? op : throw new ArgumentException("Expected a valid CriterionOperator name.");
+    static SignatureNodeType NodeType(Wire.SignatureNodeType value) =>
+        Enum.TryParse<SignatureNodeType>(WireName(value).Replace("_", ""), true, out var type) && Enum.IsDefined(type)
+            ? type : throw new ArgumentException("Expected a valid SignatureNodeType name.");
 
     static JsonElement Token(object? value) => value is JsonElement token ? token : JsonSerializer.SerializeToElement(value);
     static FieldValue Scalar(object? value)
@@ -47,11 +51,11 @@ internal static class ContractMapper
         x.Context.ToDictionary(p => p.Key, p => Token(p.Value)), x.Signers.ToArray());
 
     public static Wire.ApprovalSchema ToWire(Schema x) => new() { Code = x.Code, Version = x.Version,
-        Fields = x.Fields.Select(f => new Wire.Field { Key = f.Key, Label = f.Label, Kind = f.Kind.ToString().ToLowerInvariant(),
-            Operators = f.Operators.Select(o => o.ToString().ToUpperInvariant()).ToList(), Options = f.Options.ToList(),
+        Fields = x.Fields.Select(f => new Wire.Field { Key = f.Key, Label = f.Label, Kind = ParseWire<Wire.FieldKind>(f.Kind.ToString()),
+            Operators = f.Operators.Select(o => ParseWire<Wire.CriterionOperator>(o.ToString())).ToList(), Options = f.Options.ToList(),
             RequiredInContext = f.RequiredInContext, RequiredInRule = f.RequiredInRule }).ToList() };
     public static Wire.RuleRow ToWire(App.RuleRow x) => new() { Id = x.Id, Version = x.Version, Customer = x.Customer, Code = x.Code,
-        SchemaVersion = x.SchemaVersion, Status = x.Status, Json = x.Json, Maker = x.Maker, Checker = x.Checker };
+        SchemaVersion = x.SchemaVersion, Status = ParseWire<Wire.RuleRowStatus>(x.Status), Json = x.Json, Maker = x.Maker, Checker = x.Checker };
     public static Wire.TestCaseRow ToWire(App.TestCaseRow x) => new() { Id = x.Id, Customer = x.Customer, Suite = x.Suite, Name = x.Name, Json = x.Json };
     public static Wire.TestExecutionRow ToWire(App.TestExecutionRow x) => new() { Id = x.Id, Customer = x.Customer, CaseId = x.CaseId,
         Passed = x.Passed, Json = x.Json, At = x.At };
@@ -63,6 +67,6 @@ internal static class ContractMapper
     }
     public static Wire.SimulationResult ToWire(App.SimulationResult x) => new() { Approved = x.Approved,
         Selected = x.Selected.Select(r => new Wire.SelectedRule { Id = r.Id, Version = r.Version, Name = r.Name, Priority = r.Priority, Used = r.Used?.ToList() }).ToList(),
-        Configuration = x.Configuration.Select(r => new Wire.RuleVersion { Id = r.Id, Version = r.Version, Status = r.Status }).ToList(),
+        Configuration = x.Configuration.Select(r => new Wire.RuleVersion { Id = r.Id, Version = r.Version, Status = ParseWire<Wire.RuleVersionStatus>(r.Status) }).ToList(),
         Groups = MapGroups(x.Groups) };
 }
