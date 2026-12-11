@@ -62,7 +62,7 @@ internal static class ContractMapper
     static Wire.Groups MapGroups(Dictionary<string,string[]> groups)
     {
         var result = new Wire.Groups();
-        foreach (var pair in groups) result.Add(pair.Key, pair.Value.ToList());
+        foreach (var pair in groups) result.Add(pair.Key, new System.Collections.ObjectModel.Collection<string>(pair.Value.ToList()));
         return result;
     }
     public static Wire.SimulationResult ToWire(App.SimulationResult x) => new() { Approved = x.Approved,
