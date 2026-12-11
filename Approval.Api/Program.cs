@@ -1,10 +1,15 @@
 using Approval;
-using Approval.Api;
+using Approval.Application;
+using Approval.Infrastructure;
+using Approval.Facade;
 using Microsoft.EntityFrameworkCore;
 
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddDbContext<Store>(options =>
     options.UseSqlite(builder.Configuration.GetConnectionString("Approval") ?? "Data Source=approval.db"));
+builder.Services.AddScoped<IApprovalRepository, EfApprovalRepository>();
+builder.Services.AddScoped<ApprovalService>();
+builder.Services.AddScoped<ApprovalFacade>();
 builder.Services.AddControllers().AddJsonOptions(options => ApprovalJson.Configure(options.JsonSerializerOptions));
 
 var app = builder.Build();

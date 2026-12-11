@@ -1,13 +1,10 @@
-global using ApprovalSchema = Approval.Schema;
-
-using System.Text.Json;
-
-namespace Approval.Api;
-
-public record DraftRequest(Guid? Id, string Code, int SchemaVersion, Policy Policy, string Actor);
-public record PublishRequest(string Name);
-public record SimulationRequest(string Code, int SchemaVersion, Dictionary<string, JsonElement> Context, string[] Signers);
-public record RuleVersion(Guid Id, int Version, string Status);
-public record SimulationResult(bool Approved, IReadOnlyList<RuleEvaluation> Selected, RuleVersion[] Configuration, Dictionary<string, string[]> Groups);
-public record BusinessCase(string Name, string Suite, SimulationRequest Input, bool ExpectedApproved);
-public record TestRunRequest(Guid? CaseId, string? Suite, Guid? DraftId, int? DraftVersion);
+global using ApprovalSchema = Approval.Contracts.ApprovalSchema;
+global using DraftRequest = Approval.Contracts.DraftRequest;
+global using PublishRequest = Approval.Contracts.PublishRequest;
+global using SimulationRequest = Approval.Contracts.SimulationRequest;
+global using SimulationResult = Approval.Contracts.SimulationResult;
+global using BusinessCase = Approval.Contracts.BusinessCase;
+global using TestRunRequest = Approval.Contracts.TestRunRequest;
+global using RuleRow = Approval.Contracts.RuleRow;
+global using TestCaseRow = Approval.Contracts.TestCaseRow;
+global using TestExecutionRow = Approval.Contracts.TestExecutionRow;

@@ -1,11 +1,11 @@
 using Microsoft.EntityFrameworkCore;
 using System.Text.Json;
 
-namespace Approval.Api;
+namespace Approval.Infrastructure;
 
-static class DemoData
+public static class DemoData
 {
-    internal static async Task Initialize(Store db, JsonSerializerOptions json)
+    public static async Task Initialize(Store db, JsonSerializerOptions json)
     {
         string Pack<T>(T value) => JsonSerializer.Serialize(value, json);
         await db.Database.EnsureCreatedAsync();

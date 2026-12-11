@@ -277,3 +277,14 @@ Playwright starts the Release build on `127.0.0.1:5187` with a temporary SQLite 
 - The engine evaluates an approval decision. Payment execution and legal electronic signatures are outside the prototype scope.
 - Saved execution details help inspect an individual test run. Versioned membership, immutable production policy snapshots, and a complete audit trail remain open.
 - Database migrations, rule-overlap analysis, and concurrency hardening remain open.
+
+## Architecture boundaries
+
+- Approval.Engine is the pure domain (existing project name retained).
+- Approval.Application owns use cases, persistence ports and application records.
+- Approval.Infrastructure implements persistence using EF Core and SQLite.
+- Approval.Contracts owns transport-only DTOs; NSwag currently generates the controller base, not DTOs.
+- Approval.Facade adapts transport models to application models and maps responses back.
+- Approval.Api hosts thin controllers and composes dependencies.
+
+The facade uses the existing JSON converters to preserve polymorphic field values and decimal representations. The OpenAPI document and generated controller remain unchanged. The database table names and persistence records are retained.

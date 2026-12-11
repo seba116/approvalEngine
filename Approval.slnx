@@ -2,4 +2,8 @@
   <Project Path="Approval.Api/Approval.Api.csproj" />
   <Project Path="Approval.Engine/Approval.Engine.csproj" />
   <Project Path="tests/Approval.Tests.csproj" />
+  <Project Path="Approval.Application/Approval.Application.csproj" />
+  <Project Path="Approval.Infrastructure/Approval.Infrastructure.csproj" />
+  <Project Path="Approval.Contracts/Approval.Contracts.csproj" />
+  <Project Path="Approval.Facade/Approval.Facade.csproj" />
 </Solution>
