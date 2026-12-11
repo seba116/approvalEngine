@@ -1,24 +1,263 @@
 using System.Net;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using Approval;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
-public class ApiTests {
- sealed class Host:WebApplicationFactory<Program>{
- readonly string path=Path.Combine(Path.GetTempPath(),Guid.NewGuid()+".db");
- protected override void ConfigureWebHost(IWebHostBuilder builder)=>builder.ConfigureAppConfiguration((_,c)=>c.AddInMemoryCollection(new Dictionary<string,string?>{{"ConnectionStrings:Approval","Data Source="+path+";Pooling=False"}}));
- protected override void Dispose(bool disposing){base.Dispose(disposing);if(disposing)File.Delete(path);}
- }
- static async Task<JsonElement> Sim(HttpClient c,string code,object context,params string[] signers){var r=await c.PostAsJsonAsync("/api/simulate",new{code,schemaVersion=1,context,signers});r.EnsureSuccessStatusCode();return await r.Content.ReadFromJsonAsync<JsonElement>();}
- [Fact] public async Task HighValuePaymentCannotFallBack(){using var h=new Host();using var c=h.CreateClient();var r=await Sim(c,"PAYMENT_VALIDATION",new{amount=150000,currency="EUR"},"John");Assert.False(r.GetProperty("approved").GetBoolean());Assert.Equal(20,r.GetProperty("selected")[0].GetProperty("priority").GetInt32());}
- [Fact] public async Task HighValueAlternativeWorks(){using var h=new Host();using var c=h.CreateClient();var r=await Sim(c,"PAYMENT_VALIDATION",new{amount=150000,currency="EUR"},"John","Alice","Bob");Assert.True(r.GetProperty("approved").GetBoolean());}
- [Fact] public async Task BoundaryUsesStandardRule(){using var h=new Host();using var c=h.CreateClient();var r=await Sim(c,"PAYMENT_VALIDATION",new{amount=100000,currency="EUR"},"John");Assert.True(r.GetProperty("approved").GetBoolean());Assert.Equal(0,r.GetProperty("selected")[0].GetProperty("priority").GetInt32());}
- [Fact] public async Task UnsupportedCurrencyHasNoRule(){using var h=new Host();using var c=h.CreateClient();var r=await Sim(c,"PAYMENT_VALIDATION",new{amount=150000,currency="USD"},"John","Sarah");Assert.False(r.GetProperty("approved").GetBoolean());Assert.Equal(0,r.GetProperty("selected").GetArrayLength());}
- [Fact] public async Task DocumentRequiresDistinctLegalSigner(){using var h=new Host();using var c=h.CreateClient();var ctx=new{documentType="CONTRACT",contractValue=750000,legalReview=true};Assert.False((await Sim(c,"DOCUMENT_SIGNATURE",ctx,"John","David")).GetProperty("approved").GetBoolean());Assert.True((await Sim(c,"DOCUMENT_SIGNATURE",ctx,"John","David","Emma")).GetProperty("approved").GetBoolean());}
- [Fact] public async Task MissingContextRejected(){using var h=new Host();using var c=h.CreateClient();var r=await c.PostAsJsonAsync("/api/simulate",new{code="PAYMENT_VALIDATION",schemaVersion=1,context=new{currency="EUR"},signers=new[]{"John"}});Assert.Equal(HttpStatusCode.BadRequest,r.StatusCode);}
- [Fact] public async Task DraftPublicationRequiresSeparateCheckerAndSupersedes(){using var h=new Host();using var c=h.CreateClient();var rows=await c.GetFromJsonAsync<JsonElement>("/api/rules");var old=rows.EnumerateArray().First(x=>x.GetProperty("code").GetString()=="PAYMENT_VALIDATION");var id=old.GetProperty("id").GetGuid();var p=JsonSerializer.Deserialize<Policy>(old.GetProperty("json").GetString()!,new JsonSerializerOptions(JsonSerializerDefaults.Web))!;var draft=await c.PostAsJsonAsync("/api/rules",new{id,code="PAYMENT_VALIDATION",schemaVersion=1,policy=p,actor="maker"});draft.EnsureSuccessStatusCode();var row=await draft.Content.ReadFromJsonAsync<JsonElement>();var v=row.GetProperty("version").GetInt32();var url=$"/api/rules/{id}/{v}/publish";Assert.Equal(HttpStatusCode.BadRequest,(await c.PostAsJsonAsync(url,new{name="maker"})).StatusCode);(await c.PostAsJsonAsync(url,new{name="checker"})).EnsureSuccessStatusCode();rows=await c.GetFromJsonAsync<JsonElement>("/api/rules");var versions=rows.EnumerateArray().Where(x=>x.GetProperty("id").GetGuid()==id).ToArray();Assert.Single(versions.Where(x=>x.GetProperty("status").GetString()=="Published"));Assert.Contains(versions,x=>x.GetProperty("status").GetString()=="Superseded");}
- [Fact] public async Task PaymentAmountRequiresBetween(){using var h=new Host();using var c=h.CreateClient();var schemas=await c.GetFromJsonAsync<Schema[]>("/api/schemas");var amount=schemas!.Single(x=>x.Code=="PAYMENT_VALIDATION").Fields.Single(x=>x.Key=="amount");Assert.True(amount.RequiredInContext);Assert.True(amount.RequiredInRule);Assert.Equal(new[]{"BETWEEN"},amount.Operators);foreach(var criteria in new Criterion[][]{[],[new("amount","GT",[JsonSerializer.SerializeToElement(100)])]}){var policy=new Policy("invalid",0,criteria,new("N_OF","CEO"));var r=await c.PostAsJsonAsync("/api/rules",new{code="PAYMENT_VALIDATION",schemaVersion=1,policy,actor="maker"});Assert.Equal(HttpStatusCode.BadRequest,r.StatusCode);}var result=await Sim(c,"PAYMENT_VALIDATION",new{amount=100000.01m,currency="EUR"},"John","Sarah");Assert.True(result.GetProperty("approved").GetBoolean());Assert.Equal(20,result.GetProperty("selected")[0].GetProperty("priority").GetInt32());}
+
+public class ApiTests
+{
+    sealed class Host : WebApplicationFactory<Program>
+    {
+        readonly string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".db");
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Production");
+            builder.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(
+                new Dictionary<string, string?> { { "ConnectionStrings:Approval", "Data Source=" + path + ";Pooling=False" } }));
+        }
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing)
+                File.Delete(path);
+        }
+    }
+
+    static async Task<JsonElement> Sim(HttpClient c, string code, object context, params string[] signers)
+    {
+        var r = await c.PostAsJsonAsync("/api/simulate", new { code, schemaVersion = 1, context, signers });
+        r.EnsureSuccessStatusCode();
+        return await r.Content.ReadFromJsonAsync<JsonElement>();
+    }
+
+    [Fact]
+    public async Task HighValuePaymentCannotFallBack()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        var r = await Sim(c, "PAYMENT_VALIDATION", new { amount = 150000, currency = "EUR" }, "John");
+        Assert.False(r.GetProperty("approved").GetBoolean());
+        Assert.Equal(20, r.GetProperty("selected")[0].GetProperty("priority").GetInt32());
+    }
+
+    [Fact]
+    public async Task HighValueAlternativeWorks()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        var r = await Sim(c, "PAYMENT_VALIDATION", new { amount = 150000, currency = "EUR" }, "John", "Alice", "Bob");
+        Assert.True(r.GetProperty("approved").GetBoolean());
+    }
+
+    [Fact]
+    public async Task BoundaryUsesStandardRule()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        var r = await Sim(c, "PAYMENT_VALIDATION", new { amount = 100000, currency = "EUR" }, "John");
+        Assert.True(r.GetProperty("approved").GetBoolean());
+        Assert.Equal(0, r.GetProperty("selected")[0].GetProperty("priority").GetInt32());
+    }
+
+    [Fact]
+    public async Task UnsupportedCurrencyHasNoRule()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        var r = await Sim(c, "PAYMENT_VALIDATION", new { amount = 150000, currency = "USD" }, "John", "Sarah");
+        Assert.False(r.GetProperty("approved").GetBoolean());
+        Assert.Equal(0, r.GetProperty("selected").GetArrayLength());
+    }
+
+    [Fact]
+    public async Task DocumentRequiresDistinctLegalSigner()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        var ctx = new
+        {
+            documentType = "CONTRACT",
+            contractValue = 750000,
+            legalReview = true
+        };
+        Assert.False((await Sim(c, "DOCUMENT_SIGNATURE", ctx, "John", "David")).GetProperty("approved").GetBoolean());
+        Assert.True((await Sim(c, "DOCUMENT_SIGNATURE", ctx, "John", "David", "Emma")).GetProperty("approved").GetBoolean());
+    }
+
+    [Fact]
+    public async Task MissingContextRejected()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        var r = await c.PostAsJsonAsync("/api/simulate", new { code = "PAYMENT_VALIDATION", schemaVersion = 1, context = new { currency = "EUR" }, signers = new[] { "John" } });
+        Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+    }
+
+    [Fact]
+    public async Task NumericContextRejectsQuotedNumbers()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        var result = await c.PostAsJsonAsync("/api/simulate", new
+        {
+            code = "PAYMENT_VALIDATION",
+            schemaVersion = 1,
+            context = new { amount = "150000", currency = "EUR" },
+            signers = new[] { "John", "Sarah" }
+        });
+
+        Assert.Equal(HttpStatusCode.BadRequest, result.StatusCode);
+        Assert.Contains("Invalid context type: amount", await result.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task OpenApiExposesTheSimulationContextValueSchema()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        var document = await c.GetFromJsonAsync<JsonElement>("/openapi.json");
+        var schemas = document.GetProperty("components").GetProperty("schemas");
+        var context = schemas.GetProperty("SimulationRequest").GetProperty("properties").GetProperty("context");
+
+        Assert.Equal("object", context.GetProperty("type").GetString());
+        Assert.Equal("#/components/schemas/FieldValue", context.GetProperty("additionalProperties").GetProperty("$ref").GetString());
+        Assert.Equal(new[] { "number", "string", "boolean" },
+            schemas.GetProperty("FieldValue").GetProperty("oneOf").EnumerateArray().Select(value => value.GetProperty("type").GetString()));
+    }
+
+    [Fact]
+    public async Task OpenApiServesTheContractAsYaml()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        using var response = await c.GetAsync("/openapi.yaml");
+
+        response.EnsureSuccessStatusCode();
+        Assert.Equal("application/yaml", response.Content.Headers.ContentType?.MediaType);
+        Assert.Contains("openapi: \"3.0.3\"", await response.Content.ReadAsStringAsync());
+    }
+
+    [Fact]
+    public async Task DraftPublicationRequiresSeparateCheckerAndSupersedes()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        var rows = await c.GetFromJsonAsync<JsonElement>("/api/rules");
+        var old = rows.EnumerateArray().First(x => x.GetProperty("code").GetString() == "PAYMENT_VALIDATION");
+        var id = old.GetProperty("id").GetGuid();
+        var p = JsonSerializer.Deserialize<Policy>(old.GetProperty("json").GetString()!, ApprovalJson.CreateOptions())!;
+        var draft = await c.PostAsJsonAsync("/api/rules", new { id, code = "PAYMENT_VALIDATION", schemaVersion = 1, policy = p, actor = "maker" }, ApprovalJson.CreateOptions());
+        draft.EnsureSuccessStatusCode();
+        var row = await draft.Content.ReadFromJsonAsync<JsonElement>();
+        var v = row.GetProperty("version").GetInt32();
+        var url = $"/api/rules/{id}/{v}/publish";
+        Assert.Equal(HttpStatusCode.BadRequest, (await c.PostAsJsonAsync(url, new { name = "maker" })).StatusCode);
+        (await c.PostAsJsonAsync(url, new { name = "checker" })).EnsureSuccessStatusCode();
+        rows = await c.GetFromJsonAsync<JsonElement>("/api/rules");
+        var versions = rows.EnumerateArray().Where(x => x.GetProperty("id").GetGuid() == id).ToArray();
+        Assert.Single(versions.Where(x => x.GetProperty("status").GetString() == "Published"));
+        Assert.Contains(versions, x => x.GetProperty("status").GetString() == "Superseded");
+    }
+
+    [Fact]
+    public async Task PaymentAmountRequiresBetween()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        var schemas = await c.GetFromJsonAsync<Schema[]>("/api/schemas", ApprovalJson.CreateOptions());
+        var amount = schemas!.Single(x => x.Code == "PAYMENT_VALIDATION").Fields.Single(x => x.Key == "amount");
+        Assert.True(amount.RequiredInContext);
+        Assert.True(amount.RequiredInRule);
+        Assert.Equal(new[] { CriterionOperator.Between }, amount.Operators);
+        foreach (var criteria in new Criterion[][]
+        {
+            [],
+            [new("amount", CriterionOperator.Gt, [new FieldValue.Number(100)])]
+        }
+
+        )
+        {
+            var policy = new Policy("invalid", 0, criteria, new(SignatureNodeType.NOf, "CEO"));
+            var r = await c.PostAsJsonAsync("/api/rules", new { code = "PAYMENT_VALIDATION", schemaVersion = 1, policy, actor = "maker" }, ApprovalJson.CreateOptions());
+            Assert.Equal(HttpStatusCode.BadRequest, r.StatusCode);
+        }
+
+        var result = await Sim(c, "PAYMENT_VALIDATION", new { amount = 100000.01m, currency = "EUR" }, "John", "Sarah");
+        Assert.True(result.GetProperty("approved").GetBoolean());
+        Assert.Equal(20, result.GetProperty("selected")[0].GetProperty("priority").GetInt32());
+    }
+
+    [Theory]
+    [InlineData("\"numbr\"", "\"EQ\"")]
+    [InlineData("1", "\"EQ\"")]
+    [InlineData("\"number\"", "\"BETWEN\"")]
+    [InlineData("\"number\"", "0")]
+    [InlineData("\"number\"", "\"EQ, GT\"")]
+    [InlineData("\"string\"", "\"BETWEEN\"")]
+    [InlineData("\"boolean\"", "\"GT\"")]
+    public async Task SchemaRegistrationRejectsInvalidKindsAndOperators(string kind, string op)
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        using var body = new StringContent($$"""
+            {
+              "code": "INVALID_SCHEMA",
+              "version": 1,
+              "fields": [{ "key": "value", "label": "Value", "kind": {{kind}}, "operators": [{{op}}], "options": [] }]
+            }
+            """, Encoding.UTF8, "application/json");
+
+        var response = await c.PostAsync("/api/schemas", body);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task LegacyStringRangeStillEvaluatesFromStoredJson()
+    {
+        using var h = new Host();
+        using var c = h.CreateClient();
+        using (var scope = h.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<Store>();
+            db.Schemas.Add(new()
+            {
+                Code = "LEGACY",
+                Version = 1,
+                Json = """
+                    {
+                      "code": "LEGACY",
+                      "version": 1,
+                      "fields": [{ "key": "band", "label": "Band", "kind": "string", "operators": ["BETWEEN"], "options": [] }]
+                    }
+                    """
+            });
+            db.Rules.Add(new()
+            {
+                Id = Guid.NewGuid(),
+                Version = 1,
+                Customer = "demo",
+                Code = "LEGACY",
+                SchemaVersion = 1,
+                Status = "Published",
+                Json = """
+                    {
+                      "name": "Legacy band",
+                      "priority": 0,
+                      "criteria": [{ "key": "band", "op": "BETWEEN", "values": ["A", "C"] }],
+                      "expression": { "type": "N_OF", "target": "CEO", "n": 1 }
+                    }
+                    """
+            });
+            await db.SaveChangesAsync();
+        }
+
+        Assert.True((await Sim(c, "LEGACY", new { band = "B" }, "John")).GetProperty("approved").GetBoolean());
+        Assert.False((await Sim(c, "LEGACY", new { band = "D" }, "John")).GetProperty("approved").GetBoolean());
+    }
 }

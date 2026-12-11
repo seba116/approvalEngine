@@ -1,4 +1,279 @@
-# Generic Approval Engine — development prototype
-Run with .NET 10 SDK: dotnet run --project Approval.csproj. Open the URL printed by ASP.NET Core. SQLite approval.db is created automatically. This is the standalone approval engine repository.
-Platform schemas, corporate groups, versioned rules, draft/publish and simulation are persisted or exposed through the API. Payment and document examples are seeded. Highest matching priority wins; alternatives at that priority are OR; signatures are consumed once per AND path.
-**Not production ready:** single demo tenant, caller-supplied actor names and simulated signatures, no authentication or actual permission integration. Do not expose publicly. EnsureCreated is used instead of migrations. No actual payment execution or electronic signatures. Overlap analysis, policy snapshots, concurrency hardening, full audit remain to implement. SQLite and plain browser JavaScript were chosen for easy local startup.
+# Generic Approval Engine
+
+The Generic Approval Engine is a standalone .NET 10 prototype for configuring and simulating approval rules. Given a business context and a set of proposed signers, it shows **which rules apply and whether the signers satisfy them**.
+
+## Project context
+
+The **Analyser Finologee BKO** discussion began with a corporate banking project in which customers would aggregate accounts held at other banks. It raised two separate design questions. The first was how to scope a user's permissions to a resource such as an account or card. The second was how to determine whether a group of signers collectively meets an approval rule for a particular operation. This repository implements the collective approval prototype. The host application remains responsible for resource permissions, individual signer eligibility, and execution of the operation.
+
+The configuration model reflects the two levels discussed. **Platform configuration** defines what each approval type can evaluate, such as a payment amount or a document's metadata. **Corporate configuration** defines signatory groups and versioned rules for those types. The seeded payment and document scenarios use demo thresholds, actor names, and groups.
+
+## What you can do
+
+- **Define a use case** by registering a versioned schema with typed context fields, allowed operators, and required fields.
+- **Maintain approval groups** and refer to named groups or individual users in a signature expression.
+- **Version and publish rules** through a maker/checker workflow, with a record of each publication.
+- **Simulate an approval** and inspect the winning rules, the signer allocation that satisfied each rule, and the configuration used.
+- **Save and replay business scenarios** against the published configuration or a draft, with recorded outcomes and execution history.
+
+## Run locally
+
+Install the **.NET 10 SDK**. The repository requests SDK `10.0.100` and allows newer feature bands within .NET 10. The web application serves its own HTML, CSS, and JavaScript. Node.js is needed only for the browser test suite.
+
+Start the application from the repository root.
+
+```sh
+dotnet run --project Approval.Api/Approval.Api.csproj --no-launch-profile -- --urls http://127.0.0.1:5080
+```
+
+Open <http://127.0.0.1:5080>. On first startup, the app creates `approval.db` in the working directory. When the database contains no schemas, it seeds the demo schemas, groups, and published rules. Later runs reuse the stored configuration.
+
+To start with a separate SQLite file, set the `Approval` connection string in PowerShell before running the app.
+
+```powershell
+$env:ConnectionStrings__Approval = 'Data Source=approval-demo.db'
+```
+
+Use an unused filename when you want a fresh set of fixtures. To return to the default file, clear that environment variable before restarting.
+
+## Try the seeded scenarios
+
+1. Select **PAYMENT_VALIDATION v1** in **Signature rule builder**.
+2. In **Approval simulator**, enter amount `100000`, select currency `EUR`, check **John**, and click **Evaluate**. The result is approved under **Standard EUR**.
+3. Change the amount to `150000` and evaluate again with John alone. **High value EUR** is selected and the decision is denied.
+4. Add **Sarah** and evaluate again. John and Sarah satisfy the two-person CEO requirement.
+5. To try the alternative path at `150000`, select **John**, **Alice**, and **Bob**. John fills the CEO requirement, and Alice and Bob fill the two Treasury slots.
+
+To try the document rule, select **DOCUMENT_SIGNATURE v1**, enter type `CONTRACT`, value `750000`, and legal review `true`. Choose **John** and **David** to see a denial, then add **Emma** to see an approval. David belongs to both Directors and Legal. The rule requires two distinct Directors and a third signer from Legal.
+
+### Seeded policies
+
+| Use case | Policy | Priority | Context criteria | Signatures |
+| --- | --- | ---: | --- | --- |
+| `PAYMENT_VALIDATION` v1 | Standard EUR | 0 | EUR and amount from 0 through 100,000, inclusive | 1 CEO |
+| `PAYMENT_VALIDATION` v1 | High value EUR | 20 | EUR and amount from 100,000.01 through the supported decimal maximum, inclusive | 2 CEOs, or 1 CEO and 2 Treasury members |
+| `DOCUMENT_SIGNATURE` v1 | Standard document | 0 | Any valid document context | 1 Director |
+| `DOCUMENT_SIGNATURE` v1 | Legal review | 10 | `legalReview` is true | 1 Director and 1 Legal member |
+| `DOCUMENT_SIGNATURE` v1 | High value contract | 20 | Type `CONTRACT` and value greater than 500,000 | 2 Directors and 1 Legal member |
+
+| Group ID | Demo members |
+| --- | --- |
+| `CEO` | John, Sarah |
+| `Treasury` | John, Alice, Bob |
+| `Directors` | John, Sarah, David |
+| `Legal` | David, Emma |
+
+The seeded payment schema requires `amount` and `currency` in the context. As requested in the design discussion, every payment rule under that schema must include an amount criterion and `BETWEEN` is the only allowed amount operator. The seeded document schema instead requires `documentType`, `contractValue`, and `legalReview` in the context. These requirements belong to their respective schema versions.
+
+## Configure a use case
+
+### Schema and groups
+
+A schema is identified by its `code` and positive integer `version`. Each field has a unique key within that schema, a display label, a kind, an operator allowlist, and an options array. Paste the following schema into **Platform configuration** and click **Register schema version**.
+
+```json
+{
+  "code": "INTERNAL_REVIEW",
+  "version": 1,
+  "fields": [
+    {
+      "key": "category",
+      "label": "Category",
+      "kind": "string",
+      "operators": ["EQ", "IN"],
+      "options": ["STANDARD", "SENSITIVE"],
+      "requiredInContext": true,
+      "requiredInRule": false
+    }
+  ]
+}
+```
+
+- Use `string`, `number`, or `boolean` for field kinds. Supply values as the corresponding JSON types.
+- `requiredInContext` defaults to `true`. `requiredInRule` defaults to `false`. A field required in every rule must also be required in the context.
+- The browser uses the `options` list for choices on string and number fields. Boolean fields offer true and false. A nonempty options list constrains criterion values at draft and publish time. The simulation API checks context presence and type. If a rule evaluates a criterion whose field is missing, evaluation returns an error even when the schema marks that field optional.
+- In **Corporate groups**, create `Reviewers` with members `Alex, Sam`. Saving an existing group ID replaces its membership. Evaluations use the current membership.
+
+### Rule configuration and publication
+
+1. Select **INTERNAL_REVIEW v1**, click **New rule**, and enter a name such as **Sensitive review**.
+2. Add the criterion `category EQ SENSITIVE`. Set the signature expression to `N_OF`, group `Reviewers`, count `2`. Review the generated policy JSON below the builder.
+3. Enter a simulated maker name and click **Save draft**. A new rule begins at version 1. **Load as new version** loads an existing rule into the builder. Saving creates the next version under the same ID.
+4. In **Rule versions**, enter a nonblank checker name different from the maker and click **Publish**. The app revalidates the draft, marks an earlier published version of the same rule as `Superseded`, and records the publication in the audit table. Those updates commit together.
+5. Set the simulator category to **SENSITIVE** and select Alex and Sam. The result should be approved. Try one signer or switch the category to **STANDARD** to see a denial when this is the only rule for the use case.
+
+The rule list retains draft, published, and superseded versions. A SQLite constraint allows one published version per rule ID. Different rule IDs can be published for the same use case.
+
+## How decisions work
+
+The engine validates the request against the specified schema, then evaluates the published rules for that use case. Each rule combines its criteria with logical AND. A rule with an empty criteria array matches any valid context. The engine considers only the highest-priority matching rules. If several rules tie, satisfying any one of their signature expressions approves the input. If none of the top-priority expressions is satisfied, the decision is denied. A valid context with zero matching rules also produces a denial.
+
+Priority addresses the overlap raised in the design discussion. If a general payment rule and a stricter high-value rule both match, assigning the high-value rule a higher priority prevents the general rule from approving that payment. Two matching rules at the same priority are alternatives, so the weaker rule can still approve. Checking that ranges cover the intended inputs and that overlaps reflect the intended policy remains a configuration task.
+
+Field kinds, criterion operators, and signature node types are enums in C#. The API and SQLite JSON use the existing names, including `number`, `BETWEEN`, and `N_OF`.
+
+| Field kind | Operators allowed when registering a schema |
+| --- | --- |
+| `number` | `EQ`, `IN`, `GT`, `GTE`, `LT`, `LTE`, `BETWEEN` |
+| `string` | `EQ`, `IN`, `GT`, `GTE`, `LT`, `LTE`. Ordering uses case-sensitive ordinal comparison. |
+| `boolean` | `EQ`, `IN` |
+
+Each field controls the subset available to its rules. `BETWEEN` takes two inclusive bounds, `IN` takes one or more values, and the remaining operators take one value. Previously registered schemas retain their saved operator lists and comparison behavior.
+
+| Signature node | Requirement |
+| --- | --- |
+| `USER` | The named user signed. |
+| `N_OF` | At least `n` distinct members of the named group signed. |
+| `ALL_OF` | Every member of the named, nonempty group signed. |
+| `AND` | Every child can be satisfied with disjoint signer allocations. |
+| `OR` | At least one child can be satisfied. |
+
+`USER`, `N_OF`, and `ALL_OF` use `target` for a user name or group ID. `AND` and `OR` use `children` and can be nested. Validation permits 1–12 children per composite node and a maximum depth of 8 with the root at depth 0. Validation also checks that the current group memberships make the overall expression satisfiable. During evaluation the resolver backtracks through signer choices so a shared group member can be allocated where needed. Duplicate signer entries and group memberships count once per user.
+
+All rules in an evaluation must use the requested schema version. If published rules for the same use case reference different versions, simulation returns `Mixed schema versions`. Keep active rules for a use case aligned when changing its schema.
+
+## Business regression tests
+
+1. Set the use case, context values, and signer checkboxes in the simulator.
+2. In **Business regression test manager**, enter a **Suite** and **Case name**, choose the **Expected decision**, then click **Save test case**. The saved case captures the current simulator inputs.
+3. Choose **Published** or a draft under **Configuration**. Use **Run case** for one saved case or **Run suite** for the named suite. Use **Refresh cases and history** if a newly saved draft is missing from the selector.
+4. Read the execution results or open **Details** on a history entry. **Load inputs** restores a case to the simulator.
+
+A draft run first evaluates the published baseline. It then evaluates again with the selected draft replacing the published version of the same rule ID, while retaining the other published rules. A new draft with no published version is added for that comparison. The draft must belong to the case’s use case and its version must be compatible with the case and the other active rules. For draft runs, use a suite whose cases share that use case and schema version.
+
+The test passes when the evaluated `approved` value equals the expected decision. Execution history stores the input, outcome, and evaluated configurations, or an error when evaluation fails. The selected draft stays in draft status throughout the run.
+
+## HTTP API
+
+All routes below are served by the same application as the browser UI. Send JSON bodies with `Content-Type: application/json`. Rule, test-case, and execution row responses contain a `json` field that is a serialized JSON string.
+
+The [OpenAPI 3.0.3 YAML contract](contracts/approval.openapi.yaml) is the source of truth. The API serves it at `/openapi.yaml` and derives the JSON representation at `/openapi.json`. Simulation context is an object keyed by field name. Each value is a JSON number, string, or boolean. The registered schema identified by `code` and `schemaVersion` supplies the expected type and requiredness of each named field. Inside the engine, context values and criterion operands use typed C# values. Numeric values use `decimal`.
+
+### Regenerate the controller contract
+
+Edit `contracts/approval.openapi.yaml` first, then run these commands from the repository root.
+
+```sh
+dotnet tool restore
+dotnet tool run nswag run nswag.json
+dotnet build Approval.slnx
+```
+
+NSwag generates the abstract controller and its routes in [ApprovalControllerBase.g.cs](Approval.Api/Generated/ApprovalControllerBase.g.cs). Implement the actions in [ApprovalController.cs](Approval.Api/ApprovalController.cs) and update the application models when the contract shapes change. Commit the regenerated controller alongside the YAML.
+
+| Method and path | Request or result |
+| --- | --- |
+| `GET /api/schemas` | Lists registered schemas. |
+| `POST /api/schemas` | Registers a schema with `code`, `version`, and `fields`. |
+| `GET /api/groups` | Returns a map from group ID to member names. |
+| `PUT /api/groups/{id}` | Creates or replaces a group's membership. The body is a JSON array of names. |
+| `GET /api/rules` | Lists rule rows and their versions and statuses. |
+| `POST /api/rules` | Saves a draft. Send `code`, `schemaVersion`, `policy`, and `actor`. Omit `id` or send `null` to create a rule. Supply its existing ID to create a new version. |
+| `POST /api/rules/{id}/{version}/publish` | Publishes a draft. Send `{"name":"checker"}` with a checker name distinct from the maker. |
+| `POST /api/simulate` | Evaluates the published rules for a request with `code`, `schemaVersion`, `context`, and `signers`. |
+| `GET /api/test-cases` | Lists saved business test cases. |
+| `POST /api/test-cases` | Saves `name`, `suite`, `input` in the simulation request format, and boolean `expectedApproved`. |
+| `GET /api/test-executions` | Lists stored business test executions. |
+| `POST /api/test-executions` | Runs cases filtered by optional `caseId` and `suite`. An empty body object selects all cases. Provide both `draftId` and `draftVersion` for a draft comparison. |
+
+A policy contains `name`, integer `priority`, a `criteria` array of objects with `key`, `op`, and `values`, and an `expression` tree.
+
+### Example simulation request
+
+With the app running locally on port 5080, run this request from PowerShell.
+
+```powershell
+$inputJson = @'
+{
+  "code": "PAYMENT_VALIDATION",
+  "schemaVersion": 1,
+  "context": { "amount": 150000, "currency": "EUR" },
+  "signers": ["John", "Alice", "Bob"]
+}
+'@
+
+$result = Invoke-RestMethod -Method Post `
+  -Uri 'http://127.0.0.1:5080/api/simulate' `
+  -ContentType 'application/json' `
+  -Body $inputJson
+
+$result | ConvertTo-Json -Depth 10
+```
+
+The seeded configuration returns `approved: true` and selects **High value EUR**. Each entry in `selected` includes the rule ID, version, name, priority, and `used`. A null `used` means the signers could not satisfy that selected rule. The response also includes the considered rule versions under `configuration` and the current group membership under `groups`.
+
+## Architecture and storage
+
+```mermaid
+flowchart LR
+    Browser["Browser UI"] --> API["ASP.NET Core API"]
+    Client["HTTP client"] --> API
+    API --> Engine["Approval.Engine class library"]
+    API --> Store["EF Core store"]
+    Store --> DB[("SQLite")]
+```
+
+| Path | Responsibility |
+| --- | --- |
+| [Approval.slnx](Approval.slnx) | Solution containing the API, engine, and test projects. |
+| [Approval.Api/](Approval.Api/) | ASP.NET Core MVC host, generated controller contract, controller actions, JSON adapters, demo data, and SQLite persistence. |
+| [Approval.Engine/](Approval.Engine/) | Standalone .NET 10 library with schema and policy models, context preparation, validation, rule selection, and signature resolution. |
+| [Store.cs](Approval.Api/Store.cs) | EF Core model, row types, keys, and indexes. |
+| [index.html](Approval.Api/wwwroot/index.html) | Browser-based configuration, rule builder, simulation, and business test manager. |
+| [tests/](tests/) | xUnit engine, HTTP API, and SQLite persistence tests. |
+| [ui-tests/](ui-tests/) | Playwright Chromium tests of the browser UI and live API. |
+| [.github/workflows/generic-approval-ci.yml](.github/workflows/generic-approval-ci.yml) | GitHub Actions build and test workflow. |
+
+SQLite stores schema versions, corporate groups, rule versions, audit entries, business test cases, and test executions. Schemas use `(Code, Version)`, rules use `(Id, Version)`, and groups use `(Customer, Id)` as their keys. The service uses the fixed customer identifier `demo`. Startup uses EF Core’s `EnsureCreated` and creates the two business test tables if needed.
+
+### Engine project
+
+The [engine project](Approval.Engine/Approval.Engine.csproj) builds independently with `dotnet build Approval.Engine/Approval.Engine.csproj`. It takes typed inputs and has no ASP.NET Core, EF Core, or JSON dependencies.
+
+| Component | Responsibility |
+| --- | --- |
+| [Schema.cs](Approval.Engine/Schema.cs) | Defines approval types, schema versions, field kinds, and allowed operators. |
+| [SchemaValidator.cs](Approval.Engine/SchemaValidator.cs) | Checks schema definitions before registration. |
+| [Policy.cs](Approval.Engine/Policy.cs) and [PolicyValidator.cs](Approval.Engine/PolicyValidator.cs) | Define rules and signature expressions, and validate them against the schema and group memberships. |
+| [ContextProcessor.cs](Approval.Engine/ContextProcessor.cs) | Prepares a typed context and checks required fields and their types. |
+| [Engine.cs](Approval.Engine/Engine.cs) | Finds matching rules, applies priority, and searches for valid signer allocations. |
+
+A .NET caller can pass a dictionary of typed values to `ContextProcessor.Prepare`, then pass the prepared context, rule versions, signers, and groups to `Engine.Evaluate`. The host supplies configuration from its own storage. The web app supplies it from SQLite and handles maker/checker publication.
+
+## Payment API integration discussed
+
+The discussion explored two ways to embed approval in a payment workflow. These are design options. The current HTTP API exposes configuration, simulation, and business test execution.
+
+| Option | Proposed boundary |
+| --- | --- |
+| Dedicated approval service | The payment service owns the payment order and its execution. A separate service owns the approval request, collected signatures, and decision. The payment service stores the approval request ID and correlates it with the payment ID and exact payment version. HTTP registration and polling can reconcile state while message infrastructure is unavailable. |
+| Embedded .NET SDK | The payment service evaluates synchronously in-process using versioned configuration. It owns the transaction boundary and can persist approval state alongside the payment. The SDK and approval request persistence would need to be implemented. |
+
+Both options require a durable approval request tied to a specific payment version, with a record of the rules, memberships, and inputs used for the decision. The prototype's business test history supports inspecting a simulation and its configuration. A production workflow would also need to track signatures and approval state throughout the payment lifecycle.
+
+## Run the engineering tests
+
+Run the xUnit suite from the repository root.
+
+```sh
+dotnet test tests/Approval.Tests.csproj
+```
+
+Run the browser suite with Node.js and npm installed. CI uses Node.js 22.
+
+```sh
+dotnet build Approval.Api/Approval.Api.csproj --configuration Release
+cd ui-tests
+npm install
+npx playwright install chromium
+npm test
+```
+
+Playwright starts the Release build on `127.0.0.1:5187` with a temporary SQLite database, so leave that port free. GitHub Actions runs the .NET and browser suites in separate jobs. It uploads the .NET TRX results and the Playwright HTML report and failure artifacts when available.
+
+## Prototype scope
+
+- The demo uses a single customer, caller-supplied maker and checker names, and simulated signers. Production use would require authenticated identities, authorization, tenant isolation, and integration with the live approval process.
+- The engine evaluates an approval decision. Payment execution and legal electronic signatures are outside the prototype scope.
+- Saved execution details help inspect an individual test run. Versioned membership, immutable production policy snapshots, and a complete audit trail remain open.
+- Database migrations, rule-overlap analysis, and concurrency hardening remain open.

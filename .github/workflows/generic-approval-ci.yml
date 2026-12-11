@@ -18,9 +18,14 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - name: Restore
-        run: dotnet restore tests/Approval.Tests.csproj
+        run: dotnet restore Approval.slnx
+      - name: Verify generated controller
+        run: |
+          dotnet tool restore
+          dotnet tool run nswag run nswag.json
+          git diff --exit-code -- Approval.Api/Generated/ApprovalControllerBase.g.cs
       - name: Build
-        run: dotnet build tests/Approval.Tests.csproj --configuration Release --no-restore
+        run: dotnet build Approval.slnx --configuration Release --no-restore
       - name: Test
         run: dotnet test tests/Approval.Tests.csproj --configuration Release --no-build --no-restore --logger "trx;LogFileName=approval-tests.trx" --results-directory TestResults
       - name: Upload test results
@@ -42,7 +47,7 @@ jobs:
         with:
           node-version: '22'
       - name: Build application
-        run: dotnet build Approval.csproj --configuration Release
+        run: dotnet build Approval.Api/Approval.Api.csproj --configuration Release
       - name: Install browser test dependencies
         working-directory: ui-tests
         run: npm install

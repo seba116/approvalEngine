@@ -1,0 +1,519 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Generic Approval Engine</title>
+    <style>
+      body {
+        font: 16px system-ui;
+        background: #f3f5f8;
+        color: #182438;
+        max-width: 1100px;
+        margin: 32px auto;
+        padding: 16px;
+      }
+
+      section {
+        background: white;
+        border: 1px solid #dce2ea;
+        border-radius: 12px;
+        padding: 20px;
+        margin: 16px 0;
+      }
+
+      input, select, button, textarea {
+        font: inherit;
+        padding: 8px;
+        margin: 4px;
+        border: 1px solid #aab6c5;
+        border-radius: 5px;
+      }
+
+      button {
+        cursor: pointer;
+        background: #e6edf7;
+      }
+
+      textarea {
+        width: 95%;
+        min-height: 110px;
+      }
+
+      .node {
+        border-left: 3px solid #7694bb;
+        padding: 8px 12px;
+        margin: 8px;
+      }
+
+      pre {
+        white-space: pre-wrap;
+      }
+
+      label {
+        display: block;
+      }
+
+      h1, h2 {
+        margin-top: 0;
+      }
+    </style>
+  </head>
+  <body>
+    <h1>Generic Approval Engine</h1>
+    <p>Local demonstration · simulated identities only</p>
+    <section>
+      <h2>Platform configuration</h2>
+      <textarea id="schema"></textarea>
+      <button id="saveSchema">Register schema version</button>
+    </section>
+    <section>
+      <h2>Corporate groups</h2>
+      <div id="groups"></div>
+      <input id="groupName" placeholder="Group ID">
+      <input id="members" placeholder="Members, comma separated">
+      <button id="saveGroup">Save group</button>
+    </section>
+    <section>
+      <h2>Signature rule builder</h2>
+      <select id="type"></select>
+      <label>Name <input id="name"></label>
+      <label>Priority <input id="priority" type="number" value="0"></label>
+      <label>Maker <input id="maker" value="maker"></label>
+      <h3>Matching criteria (AND)</h3>
+      <div id="criteria"></div>
+      <button id="addCriterion">Add criterion</button>
+      <h3>Signature expression</h3>
+      <div id="tree"></div>
+      <button id="saveRule">Save draft</button>
+      <button id="newRule">New rule</button>
+      <pre id="preview"></pre>
+    </section>
+    <section>
+      <h2>Rule versions</h2>
+      <label>Checker <input id="checker" value="checker"></label>
+      <div id="rules"></div>
+    </section>
+    <section>
+      <h2>Approval simulator</h2>
+      <div id="context"></div>
+      <div id="signers"></div>
+      <button id="simulate">Evaluate</button>
+      <pre id="result"></pre>
+    </section>
+    <section>
+      <h2>Business regression test manager</h2>
+      <p>Encode context and signatories in the simulator above, then save an expected decision. Tests never execute real transactions.</p>
+      <label>Suite <input id="testSuite" value="Regression"></label>
+      <label>Case name <input id="testName"></label>
+      <label>Expected decision <select id="testExpected"><option value="true">Approved</option><option value="false">Not approved</option></select></label>
+      <button id="saveTest">Save test case</button>
+      <button id="refreshTests">Refresh cases and history</button>
+      <label>Configuration <select id="testDraft"><option value="">Published</option></select></label>
+      <button id="runSuite">Run suite</button>
+      <div id="testCases"></div>
+      <h3>Execution results</h3>
+      <pre id="testResults"></pre>
+      <h3>Execution history</h3>
+      <div id="testHistory"></div>
+    </section>
+    <pre id="message" role="status"></pre>
+    <script>
+      const $ = id => document.getElementById(id);
+      let schemas = [], groups = {}, criteria = [], root = {
+        type: 'N_OF',
+        target: 'CEO',
+        n: 1
+      }, editing = null;
+
+      function el(tag, text, parent) {
+        let e = document.createElement(tag);
+        if (text != null) e.textContent = text;
+        if (parent) parent.append(e);
+        return e
+      }
+
+      function select(parent, values, current, change) {
+        let e = el('select', null, parent);
+        for (let v of values) {
+          let o = el('option', v, e);
+          o.value = v
+        }
+        e.value = current;
+        e.onchange = () => change(e.value);
+        return e
+      }
+
+      function input(parent, value, change, type = 'text') {
+        let e = el('input', null, parent);
+        e.type = type;
+        e.value = value ?? '';
+        e.oninput = () => change(e.value);
+        return e
+      }
+
+      function button(parent, label, fn) {
+        let e = el('button', label, parent);
+        e.onclick = fn;
+        return e
+      }
+
+      async function api(path, method = 'GET', body) {
+        let r = await fetch('/api/' + path, {
+          method,
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: body === undefined ? undefined : JSON.stringify(body)
+        });
+        let t = await r.text();
+        if (!r.ok) throw Error(t);
+        return t ? JSON.parse(t) : null
+      }
+
+      function current() {
+        return schemas[Number($('type').value)]
+      }
+
+      function policy() {
+        return {
+          name: $('name').value,
+          priority: Number($('priority').value),
+          criteria: criteria.map(c => ({
+            key: c.key,
+            op: c.op,
+            values: c.values
+          })),
+          expression: root
+        }
+      }
+
+      function preview() {
+        $('preview').textContent = JSON.stringify(policy(), null, 2)
+      }
+
+      function typed(f, v) {
+        return f.kind === 'number' ? Number(v) : f.kind === 'boolean' ? v === 'true' : v
+      }
+
+      function renderCriteria() {
+        for (let f of current().fields.filter(f => f.requiredInRule)) if (!criteria.some(c => c.key === f.key)) criteria.push({
+          key: f.key,
+          op: f.operators.includes('BETWEEN') ? 'BETWEEN' : f.operators[0],
+          values: []
+        });
+        let host = $('criteria');
+        host.replaceChildren();
+        for (let c of criteria) {
+          let row = el('div', null, host), f = current().fields.find(x => x.key === c.key);
+          let keyControl = select(row, current().fields.map(x => x.key), c.key, v => {
+            let d = current().fields.find(x => x.key === v);
+            Object.assign(c, {
+              key: v,
+              op: d.operators[0],
+              values: []
+            });
+            renderCriteria()
+          });
+          keyControl.disabled = !!f.requiredInRule;
+          if (f.requiredInRule) el('span', 'Required criterion', row);
+          select(row, f.operators, c.op, v => {
+            c.op = v;
+            c.values = [];
+            renderCriteria()
+          });
+          let count = c.op === 'BETWEEN' ? 2 : 1;
+          for (let i = 0; i < count; i++) {
+            if (c.op === 'IN') {
+              input(row, c.values.join(','), v => {
+                c.values = v.split(',').map(x => typed(f, x.trim()));
+                preview()
+              });
+              break
+            }
+            let opts = f.kind === 'boolean' ? ['true', 'false'] : f.options;
+            if (opts.length) {
+              let chosen = String(c.values[i] ?? opts[0]);
+              c.values[i] = typed(f, chosen);
+              select(row, opts, chosen, v => {
+                c.values[i] = typed(f, v);
+                preview()
+              })
+            } else input(row, c.values[i], v => {
+              c.values[i] = typed(f, v);
+              preview()
+            }, f.kind === 'number' ? 'number' : 'text')
+          }
+          if (!f.requiredInRule) button(row, 'Remove', () => {
+            criteria = criteria.filter(x => x !== c);
+            renderCriteria()
+          })
+        }
+        preview()
+      }
+
+      function renderTree() {
+        let host = $('tree');
+        host.replaceChildren();
+        function draw(n, parent, remove) {
+          let row = el('div', null, parent);
+          row.className = 'node';
+          select(row, ['AND', 'OR', 'USER', 'N_OF', 'ALL_OF'], n.type, v => {
+            n.type = v;
+            n.children = ['AND', 'OR'].includes(v) ? [{
+              type: 'N_OF',
+              target: Object.keys(groups)[0],
+              n: 1
+            }] : undefined;
+            n.target = v === 'USER' ? Object.values(groups).flat()[0] : Object.keys(groups)[0];
+            renderTree()
+          });
+          if (remove) button(row, 'Remove', remove);
+          if (['AND', 'OR'].includes(n.type)) {
+            n.children ??=[];
+            for (let child of n.children) draw(child, row, () => {
+              n.children = n.children.filter(x => x !== child);
+              renderTree()
+            });
+            button(row, 'Add child', () => {
+              n.children.push({
+                type: 'N_OF',
+                target: Object.keys(groups)[0],
+                n: 1
+              });
+              renderTree()
+            })
+          } else {
+            let opts = n.type === 'USER' ? [...new Set(Object.values(groups).flat())] : Object.keys(groups);
+            if (!opts.includes(n.target)) n.target = opts[0];
+            select(row, opts, n.target, v => {
+              n.target = v;
+              preview()
+            });
+            if (n.type === 'N_OF') input(row, n.n, v => {
+              n.n = Number(v);
+              preview()
+            }, 'number')
+          }
+        }
+        draw(root, host);
+        preview()
+      }
+
+      function renderContext() {
+        let host = $('context');
+        host.replaceChildren();
+        for (let f of current().fields) {
+          let row = el('label', f.label +(f.requiredInContext ? ' (required) ' : ' (optional) '), host);
+          let opts = f.kind === 'boolean' ? ['true', 'false'] : f.options;
+          let e = opts.length ? select(row, opts, opts[0], () => {}) : input(row, '', () => {}, f.kind === 'number' ? 'number' : 'text');
+          e.dataset.key = f.key;
+          e.required = !!f.requiredInContext
+        }
+        let s = $('signers');
+        s.replaceChildren();
+        for (let u of new Set(Object.values(groups).flat())) {
+          let l = el('label', null, s), i = el('input', null, l);
+          i.type = 'checkbox';
+          i.value = u;
+          el('span', u, l)
+        }
+      }
+
+      async function refresh() {
+        schemas = await api('schemas');
+        groups = await api('groups');
+        let old = $('type').value;
+        $('type').replaceChildren();
+        schemas.forEach((s, i) => {
+          let o = el('option', s.code + ' v' + s.version, $('type'));
+          o.value = i
+        });
+        $('type').value = old && schemas[Number(old)] ? old : '0';
+        $('groups').textContent = JSON.stringify(groups);
+        let rows = await api('rules');
+        $('rules').replaceChildren();
+        for (let r of rows) {
+          let p = JSON.parse(r.json), line = el('div', p.name + ' v' + r.version + ' — ' + r.status + ' ', $('rules'));
+          button(line, 'Load as new version', () => {
+            editing = r.id;
+            $('type').value = schemas.findIndex(s => s.code === r.code && s.version === r.schemaVersion);
+            $('name').value = p.name;
+            $('priority').value = p.priority;
+            criteria = p.criteria;
+            root = p.expression;
+            renderCriteria();
+            renderTree();
+            renderContext()
+          });
+          if (r.status === 'Draft') button(line, 'Publish', () => run(async() => {
+            await api('rules/' + r.id + '/' + r.version + '/publish', 'POST', {
+              name: $('checker').value
+            });
+            await refresh()
+          }))
+        }
+        renderCriteria();
+        renderTree();
+        renderContext()
+      }
+
+      async function run(fn) {
+        try {
+          await fn();
+          $('message').textContent = 'OK'
+        } catch (e) {
+          $('message').textContent = e.message
+        }
+      }
+      $('schema').value = JSON.stringify({
+        code: 'NEW_USE_CASE',
+        version: 1,
+        fields: [{
+          key: 'category',
+          label: 'Category',
+          kind: 'string',
+          operators: ['EQ', 'IN'],
+          options: ['A', 'B'],
+          requiredInContext: true,
+          requiredInRule: false
+        }]
+      }, null, 2);
+      $('saveSchema').onclick = () => run(async() => {
+        await api('schemas', 'POST', JSON.parse($('schema').value));
+        await refresh()
+      });
+      $('saveGroup').onclick = () => run(async() => {
+        await api('groups/' + encodeURIComponent($('groupName').value), 'PUT', $('members').value.split(',').map(x => x.trim()).filter(Boolean));
+        await refresh()
+      });
+      $('type').onchange = () => {
+        editing = null;
+        criteria = [];
+        renderCriteria();
+        renderContext()
+      };
+      $('addCriterion').onclick = () => {
+        let f = current().fields.find(f => !f.requiredInRule);
+        if (!f) return;
+        criteria.push({
+          key: f.key,
+          op: f.operators[0],
+          values: []
+        });
+        renderCriteria()
+      };
+      $('saveRule').onclick = () => run(async() => {
+        await api('rules', 'POST', {
+          id: editing,
+          code: current().code,
+          schemaVersion: current().version,
+          policy: policy(),
+          actor: $('maker').value
+        });
+        await refresh()
+      });
+      $('newRule').onclick = () => {
+        editing = null;
+        criteria = [];
+        root = {
+          type: 'N_OF',
+          target: Object.keys(groups)[0],
+          n: 1
+        };
+        $('name').value = '';
+        renderCriteria();
+        renderTree()
+      };
+      $('simulate').onclick = () => run(async() => {
+        let context = {};
+        for (let e of $('context').querySelectorAll('[data-key]')) if (e.value !== '') context[e.dataset.key] = typed(current().fields.find(f => f.key === e.dataset.key), e.value);
+        let signers = [...$('signers').querySelectorAll('input:checked')].map(e => e.value);
+        $('result').textContent = JSON.stringify(await api('simulate', 'POST', {
+          code: current().code,
+          schemaVersion: current().version,
+          context,
+          signers
+        }), null, 2)
+      });
+
+      function testInput() {
+        let context = {};
+        for (let e of $('context').querySelectorAll('[data-key]')) if (e.value !== '') context[e.dataset.key] = typed(current().fields.find(f => f.key === e.dataset.key), e.value);
+        return {
+          code: current().code,
+          schemaVersion: current().version,
+          context,
+          signers: [...$('signers').querySelectorAll('input:checked')].map(e => e.value)
+        }
+      }
+
+      async function refreshTests() {
+        let cases = await api('test-cases'), rows = await api('rules'), history = await api('test-executions');
+        let draft = $('testDraft'), old = draft.value;
+        draft.replaceChildren();
+        let base = el('option', 'Published', draft);
+        base.value = '';
+        for (let r of rows.filter(x => x.status === 'Draft')) {
+          let o = el('option', JSON.parse(r.json).name + ' v' + r.version + ' (' + r.code + ')', draft);
+          o.value = r.id + '/' + r.version
+        }
+        draft.value = old;
+        if (draft.selectedIndex < 0) draft.value = '';
+        $('testCases').replaceChildren();
+        for (let t of cases) {
+          let q = JSON.parse(t.json), line = el('div', t.suite + ' / ' + t.name + ' — expected ' +(q.expectedApproved ? 'Approved' : 'Not approved') + ' ', $('testCases'));
+          button(line, 'Run case', () => run(() => executeTests(t.id, null)));
+          button(line, 'Load inputs', () => {
+            let idx = schemas.findIndex(s => s.code === q.input.code && s.version === q.input.schemaVersion);
+            if (idx < 0) return;
+            $('type').value = idx;
+            $('type').onchange();
+            for (let e of $('context').querySelectorAll('[data-key]')) e.value = String(q.input.context[e.dataset.key] ?? '');
+            for (let e of $('signers').querySelectorAll('input')) e.checked = q.input.signers.includes(e.value);
+            $('testName').value = t.name;
+            $('testSuite').value = t.suite;
+            $('testExpected').value = String(q.expectedApproved)
+          })
+        }
+        $('testHistory').replaceChildren();
+        for (let h of history.reverse()) {
+          let line = el('div', (h.passed ? 'PASS' : 'FAIL') + ' · ' + h.at + ' · ' +(cases.find(t => t.id === h.caseId)?.name ?? h.caseId) + ' ', $('testHistory'));
+          button(line, 'Details', () => {
+            $('testResults').textContent = JSON.stringify(JSON.parse(h.json), null, 2)
+          })
+        }
+      }
+
+      async function executeTests(caseId, suite) {
+        let[draftId, draftVersion] = $('testDraft').value.split('/');
+        let rows = await api('test-executions', 'POST', {
+          caseId,
+          suite,
+          draftId: draftId || null,
+          draftVersion: draftVersion ? Number(draftVersion) : null
+        });
+        $('testResults').textContent = rows.filter(x => x.passed).length + '/' + rows.length + ' passed\n' + JSON.stringify(rows.map(x => ({
+          passed: x.passed,
+          ...JSON.parse(x.json)
+        })), null, 2);
+        await refreshTests()
+      }
+      $('saveTest').onclick = () => run(async() => {
+        await api('test-cases', 'POST', {
+          name: $('testName').value,
+          suite: $('testSuite').value,
+          input: testInput(),
+          expectedApproved: $('testExpected').value === 'true'
+        });
+        await refreshTests()
+      });
+      $('refreshTests').onclick = () => run(refreshTests);
+      $('runSuite').onclick = () => run(() => executeTests(null, $('testSuite').value));
+      $('name').oninput = $('priority').oninput = preview;
+      run(async() => {
+        await refresh();
+        await refreshTests()
+      });
+    </script>
+  </body>
+</html>
