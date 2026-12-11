@@ -7,7 +7,7 @@ namespace Approval.Facade;
 
 public sealed class ApprovalFacade(App.ApprovalService service) : Wire.IApprovalController
 {
-    readonly JsonSerializerOptions json = ContractJson.CreateOptions();
+    readonly JsonSerializerOptions json = Wire.ContractJson.CreateOptions();
     readonly JsonSerializerOptions domainJson = ApprovalJson.CreateOptions();
     T ToApplication<T>(object value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, json), domainJson)!;
     T ToContract<T>(object value) => JsonSerializer.Deserialize<T>(JsonSerializer.Serialize(value, domainJson), json)!;
