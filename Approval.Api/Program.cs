@@ -12,7 +12,7 @@ builder.Services.AddScoped<ApprovalService>();
 builder.Services.AddScoped<Approval.Contracts.IApprovalController, ApprovalFacade>();
 builder.Services.AddControllers(options => options.Filters.Add(new Approval.Api.ContractValidationFilter())).AddApplicationPart(typeof(Approval.Contracts.IApprovalController).Assembly)
     .AddJsonOptions(options => options.JsonSerializerOptions.Converters.Add(
-        new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false)));
+        new Approval.Api.StrictContractEnumConverter()));
 
 var app = builder.Build();
 using (var scope = app.Services.CreateScope())

@@ -33,6 +33,7 @@ jobs:
           path: TestResults/*.trx
           if-no-files-found: warn
   browser-tests:
+    needs: build-and-test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:

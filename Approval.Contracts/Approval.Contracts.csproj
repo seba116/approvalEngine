@@ -19,7 +19,7 @@
       <Using Namespace="System.Text.RegularExpressions" />
       <Code Type="Fragment" Language="cs"><![CDATA[
         var source = File.ReadAllText(FilePath);
-        source = Regex.Replace(source, @"(?m)^\s*\[(?:global::)?System\.Text\.Json\.Serialization\.JsonConverter(?:Attribute)?\(typeof\((?:global::)?System\.Text\.Json\.Serialization\.JsonStringEnumConverter(?:<[^>]+>)?\)\)\]\s*\r?\n", "");
+        source = Regex.Replace(source, @"\[(?:global::)?System\.Text\.Json\.Serialization\.JsonConverter(?:Attribute)?\(typeof\((?:global::)?System\.Text\.Json\.Serialization\.JsonStringEnumConverter(?:<[^>]+>)?\)\)\]", "");
         source = Regex.Replace(source, @"\[(?:global::)?System\.Runtime\.Serialization\.EnumMember(?:Attribute)?\(Value\s*=\s*(""[^""]*"")\)\]", "[System.Text.Json.Serialization.JsonStringEnumMemberName($1)]");
         File.WriteAllText(FilePath, source);
       ]]></Code>
