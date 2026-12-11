@@ -48,15 +48,21 @@ internal static class ContractMapper
 
     public static Wire.ApprovalSchema ToWire(Schema x) => new() { Code = x.Code, Version = x.Version,
         Fields = x.Fields.Select(f => new Wire.Field { Key = f.Key, Label = f.Label, Kind = f.Kind.ToString().ToLowerInvariant(),
-            Operators = f.Operators.Select(o => o.ToString().ToUpperInvariant()).ToArray(), Options = f.Options,
-            RequiredInContext = f.RequiredInContext, RequiredInRule = f.RequiredInRule }).ToArray() };
+            Operators = f.Operators.Select(o => o.ToString().ToUpperInvariant()).ToList(), Options = f.Options.ToList(),
+            RequiredInContext = f.RequiredInContext, RequiredInRule = f.RequiredInRule }).ToList() };
     public static Wire.RuleRow ToWire(App.RuleRow x) => new() { Id = x.Id, Version = x.Version, Customer = x.Customer, Code = x.Code,
         SchemaVersion = x.SchemaVersion, Status = x.Status, Json = x.Json, Maker = x.Maker, Checker = x.Checker };
     public static Wire.TestCaseRow ToWire(App.TestCaseRow x) => new() { Id = x.Id, Customer = x.Customer, Suite = x.Suite, Name = x.Name, Json = x.Json };
     public static Wire.TestExecutionRow ToWire(App.TestExecutionRow x) => new() { Id = x.Id, Customer = x.Customer, CaseId = x.CaseId,
         Passed = x.Passed, Json = x.Json, At = x.At };
+    static Wire.Groups MapGroups(Dictionary<string,string[]> groups)
+    {
+        var result = new Wire.Groups();
+        foreach (var pair in groups) result.Add(pair.Key, pair.Value.ToList());
+        return result;
+    }
     public static Wire.SimulationResult ToWire(App.SimulationResult x) => new() { Approved = x.Approved,
-        Selected = x.Selected.Select(r => new Wire.SelectedRule { Id = r.Id, Version = r.Version, Name = r.Name, Priority = r.Priority, Used = r.Used?.ToArray() }).ToArray(),
-        Configuration = x.Configuration.Select(r => new Wire.RuleVersion { Id = r.Id, Version = r.Version, Status = r.Status }).ToArray(),
-        Groups = x.Groups.ToDictionary(p => p.Key, p => (ICollection<string>)p.Value) };
+        Selected = x.Selected.Select(r => new Wire.SelectedRule { Id = r.Id, Version = r.Version, Name = r.Name, Priority = r.Priority, Used = r.Used?.ToList() }).ToList(),
+        Configuration = x.Configuration.Select(r => new Wire.RuleVersion { Id = r.Id, Version = r.Version, Status = r.Status }).ToList(),
+        Groups = MapGroups(x.Groups) };
 }
