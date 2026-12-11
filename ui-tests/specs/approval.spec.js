@@ -12,6 +12,7 @@ async function type(p, code) {
 
 async function evaluate(p, approved) {
   await id(p, 'simulate').click();
+  await expect(id(p, 'decision')).toHaveText(approved ? 'Approved (true)' : 'Denied (false)');
   await expect(id(p, 'result')).toContainText('"approved": ' + approved);
 }
 
@@ -28,7 +29,7 @@ test.beforeEach(async({
   await page.goto('/');
   await expect(id(page, 'message')).toHaveText('OK');
 });
-test('seeded schemas and rules are displayed', async({
+test('approval flow controls the rule list and simulator fields', async({
   page: p
 }) => {
   await expect(id(p, 'type').locator('option')).toHaveCount(2);
@@ -38,8 +39,20 @@ test('seeded schemas and rules are displayed', async({
   await expect(id(p, 'type').locator('option').filter({
     hasText: 'DOCUMENT_SIGNATURE v1'
   })).toHaveCount(1);
+  await p.getByLabel('Approval flow').selectOption({ label: 'PAYMENT_VALIDATION v1' });
   await expect(id(p, 'rules')).toContainText('High value EUR');
+  await expect(id(p, 'rules')).not.toContainText('High value contract');
+  await expect(p.locator('[data-key=amount]')).toBeVisible();
+  await p.locator('[data-key=amount]').fill('100000');
+  await sign(p, 'John');
+  await evaluate(p, true);
+
+  await p.getByLabel('Approval flow').selectOption({ label: 'DOCUMENT_SIGNATURE v1' });
   await expect(id(p, 'rules')).toContainText('High value contract');
+  await expect(id(p, 'rules')).not.toContainText('High value EUR');
+  await expect(p.locator('[data-key=contractValue]')).toBeVisible();
+  await expect(id(p, 'decision')).toHaveText('');
+  await expect(id(p, 'resultDetails')).toBeHidden();
 });
 test('payment boundary and high priority cannot fall back', async({
   page: p

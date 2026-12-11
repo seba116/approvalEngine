@@ -62,20 +62,29 @@
     <h1>Generic Approval Engine</h1>
     <p>Local demonstration · simulated identities only</p>
     <section>
-      <h2>Platform configuration</h2>
-      <textarea id="schema"></textarea>
-      <button id="saveSchema">Register schema version</button>
+      <label for="type"><strong>Approval flow</strong></label>
+      <select id="type"></select>
     </section>
     <section>
-      <h2>Corporate groups</h2>
-      <div id="groups"></div>
-      <input id="groupName" placeholder="Group ID">
-      <input id="members" placeholder="Members, comma separated">
-      <button id="saveGroup">Save group</button>
+      <h2>Rule versions</h2>
+      <p id="rulesScope"></p>
+      <label>Checker <input id="checker" value="checker"></label>
+      <div id="rules"></div>
+    </section>
+    <section>
+      <h2>Approval simulator</h2>
+      <p id="simulationScope"></p>
+      <div id="context"></div>
+      <div id="signers"></div>
+      <button id="simulate">Evaluate</button>
+      <p><output id="decision" aria-live="polite"></output></p>
+      <details id="resultDetails" hidden>
+        <summary>Result details</summary>
+        <pre id="result"></pre>
+      </details>
     </section>
     <section>
       <h2>Signature rule builder</h2>
-      <select id="type"></select>
       <label>Name <input id="name"></label>
       <label>Priority <input id="priority" type="number" value="0"></label>
       <label>Maker <input id="maker" value="maker"></label>
@@ -89,16 +98,16 @@
       <pre id="preview"></pre>
     </section>
     <section>
-      <h2>Rule versions</h2>
-      <label>Checker <input id="checker" value="checker"></label>
-      <div id="rules"></div>
+      <h2>Platform configuration</h2>
+      <textarea id="schema"></textarea>
+      <button id="saveSchema">Register schema version</button>
     </section>
     <section>
-      <h2>Approval simulator</h2>
-      <div id="context"></div>
-      <div id="signers"></div>
-      <button id="simulate">Evaluate</button>
-      <pre id="result"></pre>
+      <h2>Corporate groups</h2>
+      <div id="groups"></div>
+      <input id="groupName" placeholder="Group ID">
+      <input id="members" placeholder="Members, comma separated">
+      <button id="saveGroup">Save group</button>
     </section>
     <section>
       <h2>Business regression test manager</h2>
@@ -119,11 +128,12 @@
     <pre id="message" role="status"></pre>
     <script>
       const $ = id => document.getElementById(id);
-      let schemas = [], groups = {}, criteria = [], root = {
+      let schemas = [], groups = {}, ruleRows = [], criteria = [], root = {
         type: 'N_OF',
         target: 'CEO',
         n: 1
       }, editing = null;
+      let simulationRequest = 0;
 
       function el(tag, text, parent) {
         let e = document.createElement(tag);
@@ -300,9 +310,13 @@
       }
 
       function renderContext() {
+        const schema = current();
+        $('simulationScope').textContent = 'Published rules for ' + schema.code + ' v' + schema.version;
+        simulationRequest++;
+        clearDecision();
         let host = $('context');
         host.replaceChildren();
-        for (let f of current().fields) {
+        for (let f of schema.fields) {
           let row = el('label', f.label +(f.requiredInContext ? ' (required) ' : ' (optional) '), host);
           let opts = f.kind === 'boolean' ? ['true', 'false'] : f.options;
           let e = opts.length ? select(row, opts, opts[0], () => {}) : input(row, '', () => {}, f.kind === 'number' ? 'number' : 'text');
@@ -319,21 +333,16 @@
         }
       }
 
-      async function refresh() {
-        schemas = await api('schemas');
-        groups = await api('groups');
-        let old = $('type').value;
-        $('type').replaceChildren();
-        schemas.forEach((s, i) => {
-          let o = el('option', s.code + ' v' + s.version, $('type'));
-          o.value = i
-        });
-        $('type').value = old && schemas[Number(old)] ? old : '0';
-        $('groups').textContent = JSON.stringify(groups);
-        let rows = await api('rules');
-        $('rules').replaceChildren();
-        for (let r of rows) {
-          let p = JSON.parse(r.json), line = el('div', p.name + ' v' + r.version + ' — ' + r.status + ' ', $('rules'));
+      function renderRules() {
+        const code = current().code;
+        const host = $('rules');
+        const rows = ruleRows.filter(rule => rule.code === code);
+        $('rulesScope').textContent = code + ' · all schema versions';
+        host.replaceChildren();
+        if (!rows.length) el('p', 'No rules for this flow.', host);
+        for (const r of rows) {
+          const p = JSON.parse(r.json);
+          const line = el('div', p.name + ' v' + r.version + ' — ' + r.status + ' · schema v' + r.schemaVersion + ' ', host);
           button(line, 'Load as new version', () => {
             editing = r.id;
             $('type').value = schemas.findIndex(s => s.code === r.code && s.version === r.schemaVersion);
@@ -343,7 +352,8 @@
             root = p.expression;
             renderCriteria();
             renderTree();
-            renderContext()
+            renderContext();
+            $('name').focus();
           });
           if (r.status === 'Draft') button(line, 'Publish', () => run(async() => {
             await api('rules/' + r.id + '/' + r.version + '/publish', 'POST', {
@@ -352,6 +362,20 @@
             await refresh()
           }))
         }
+      }
+
+      async function refresh() {
+        const previous = current();
+        [schemas, groups, ruleRows] = await Promise.all([api('schemas'), api('groups'), api('rules')]);
+        $('type').replaceChildren();
+        schemas.forEach((schema, index) => {
+          const option = el('option', schema.code + ' v' + schema.version, $('type'));
+          option.value = index;
+        });
+        const selected = schemas.findIndex(schema => schema.code === previous?.code && schema.version === previous.version);
+        $('type').value = Math.max(selected, 0);
+        $('groups').textContent = JSON.stringify(groups);
+        renderRules();
         renderCriteria();
         renderTree();
         renderContext()
@@ -389,6 +413,7 @@
       $('type').onchange = () => {
         editing = null;
         criteria = [];
+        renderRules();
         renderCriteria();
         renderContext()
       };
@@ -424,16 +449,27 @@
         renderCriteria();
         renderTree()
       };
-      $('simulate').onclick = () => run(async() => {
-        let context = {};
-        for (let e of $('context').querySelectorAll('[data-key]')) if (e.value !== '') context[e.dataset.key] = typed(current().fields.find(f => f.key === e.dataset.key), e.value);
-        let signers = [...$('signers').querySelectorAll('input:checked')].map(e => e.value);
-        $('result').textContent = JSON.stringify(await api('simulate', 'POST', {
-          code: current().code,
-          schemaVersion: current().version,
-          context,
-          signers
-        }), null, 2)
+      function clearDecision(message = '') {
+        $('decision').textContent = message;
+        $('result').textContent = '';
+        $('resultDetails').open = false;
+        $('resultDetails').hidden = true;
+      }
+
+      $('simulate').onclick = () => run(async () => {
+        const request = ++simulationRequest;
+        clearDecision('Evaluating…');
+        try {
+          const result = await api('simulate', 'POST', testInput());
+          if (request !== simulationRequest) return;
+          $('decision').textContent = result.approved ? 'Approved (true)' : 'Denied (false)';
+          $('result').textContent = JSON.stringify(result, null, 2);
+          $('resultDetails').hidden = false;
+        } catch (error) {
+          if (request !== simulationRequest) return;
+          clearDecision('Evaluation failed. ' + error.message);
+          throw error;
+        }
       });
 
       function testInput() {

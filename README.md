@@ -36,10 +36,27 @@ $env:ConnectionStrings__Approval = 'Data Source=approval-demo.db'
 
 Use an unused filename when you want a fresh set of fixtures. To return to the default file, clear that environment variable before restarting.
 
+### Run with Podman
+
+With the Podman machine running, build and start the stack from the repository root.
+
+```sh
+podman build -t localhost/generic-approval-engine:local .
+podman run -d --name approval-engine -p 127.0.0.1:5080:8080 -v approval-engine-data:/data localhost/generic-approval-engine:local
+```
+
+Open the UI at <http://127.0.0.1:5080> and the contract at <http://127.0.0.1:5080/openapi.yaml>. The container serves the UI and API together. SQLite writes to the named `approval-engine-data` volume, which keeps the database across container restarts and replacements.
+
+On Windows, if the mapped port is reachable only inside the Podman VM, forward it through the VM's SSH connection. Use the user, host, port, and identity path shown by `podman system connection list`.
+
+```sh
+ssh -N -L 127.0.0.1:5080:127.0.0.1:5080 -i "<identity-path>" -p <ssh-port> <user>@<host>
+```
+
 ## Try the seeded scenarios
 
-1. Select **PAYMENT_VALIDATION v1** in **Signature rule builder**.
-2. In **Approval simulator**, enter amount `100000`, select currency `EUR`, check **John**, and click **Evaluate**. The result is approved under **Standard EUR**.
+1. Select **PAYMENT_VALIDATION v1** in **Approval flow** at the top. **Rule versions** lists payment rules across their schema versions and shows each rule's status.
+2. In **Approval simulator**, enter amount `100000`, select currency `EUR`, check **John**, and click **Evaluate**. The simulator shows **Approved (true)**. Open **Result details** to see that **Standard EUR** approved the payment.
 3. Change the amount to `150000` and evaluate again with John alone. **High value EUR** is selected and the decision is denied.
 4. Add **Sarah** and evaluate again. John and Sarah satisfy the two-person CEO requirement.
 5. To try the alternative path at `150000`, select **John**, **Alice**, and **Bob**. John fills the CEO requirement, and Alice and Bob fill the two Treasury slots.
