@@ -128,6 +128,8 @@ public class ApiTests
         Assert.Equal("object", context.GetProperty("type").GetString());
         Assert.Equal(JsonValueKind.Object, context.GetProperty("additionalProperties").ValueKind);
         Assert.Empty(context.GetProperty("additionalProperties").EnumerateObject());
+        Assert.False(schemas.TryGetProperty("FieldValue", out _));
+        Assert.Empty(schemas.GetProperty("Criterion").GetProperty("properties").GetProperty("values").GetProperty("items").EnumerateObject());
     }
 
     [Fact]

@@ -219,9 +219,6 @@ paths:
           description: "No matching cases or invalid run request."
 components:
   schemas:
-    FieldValue:
-      description: "A scalar value. Each field's expected type is supplied by its registered approval schema. Numeric values are read as C# decimals."
-      # Generic transport scalar; validated against the registered field kind.
     FieldKind:
       type: "string"
       enum:
@@ -306,7 +303,7 @@ components:
           type: "array"
           minItems: 1
           items: {}
-          description: "BETWEEN requires two inclusive bounds. IN takes one or more values. Other operators require one value."
+          description: "Value types are defined by the registered schema field identified by key. BETWEEN requires two inclusive bounds. IN takes one or more values. Other operators require one value."
     SignatureNode:
       type: "object"
       required:
