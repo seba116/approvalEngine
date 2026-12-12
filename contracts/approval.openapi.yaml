@@ -217,6 +217,97 @@ paths:
                   $ref: "#/components/schemas/TestExecutionRow"
         "400":
           description: "No matching cases or invalid run request."
+  /api/approval-requests:
+    post:
+      operationId: startApprovalRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartApprovalRequest'
+      responses:
+        '201':
+          description: Request created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestView'
+        '400':
+          description: Invalid context or no matching policy
+        '409':
+          description: Conflict
+  '/api/approval-requests/{id}':
+    get:
+      operationId: getApprovalRequest
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Current request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestView'
+        '404':
+          description: Unknown request
+  '/api/approval-requests/{id}/commands':
+    post:
+      operationId: applyApprovalCommand
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequestCommand'
+      responses:
+        '200':
+          description: Updated request or idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestView'
+        '400':
+          description: Invalid command or inactive step
+        '404':
+          description: Unknown request
+        '409':
+          description: Stale version, terminal request or infeasible signature
+  '/api/approval-requests/workflows/{ruleId}/{version}':
+    post:
+      operationId: configureApprovalWorkflow
+      parameters:
+        - name: ruleId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: version
+          in: path
+          required: true
+          schema: {type: integer}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/WorkflowDefinitionNode'
+      responses:
+        '204':
+          description: Workflow attached to draft policy version
+        '400':
+          description: Invalid workflow or policy is not a draft
+        '409':
+          description: Workflow already configured
 components:
   schemas:
     FieldKind:
@@ -572,3 +663,111 @@ components:
       properties:
         name:
           type: "string"
+
+    WorkflowNodeType:
+      type: string
+      enum: [Approval, Sequence, Parallel, Alternative]
+    WorkflowDefinitionNode:
+      type: object
+      required: [id, position, type]
+      properties:
+        id: {type: string}
+        parentId: {type: string, nullable: true}
+        position: {type: integer, minimum: 0}
+        type:
+          $ref: '#/components/schemas/WorkflowNodeType'
+        expressionPath:
+          type: string
+          nullable: true
+          description: Slash-separated zero-based child indices into the policy expression; empty means root.
+    WorkflowExecutionNode:
+      type: object
+      required: [id, type]
+      properties:
+        id: {type: string}
+        type:
+          $ref: '#/components/schemas/WorkflowNodeType'
+        requirement:
+          $ref: '#/components/schemas/SignatureNode'
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowExecutionNode'
+    StartApprovalRequest:
+      type: object
+      required: [code, schemaVersion, context, resourceId, resourceVersion, actor]
+      properties:
+        code: {type: string}
+        schemaVersion: {type: integer}
+        context:
+          type: object
+          additionalProperties: {}
+        resourceId: {type: string}
+        resourceVersion: {type: string}
+        actor: {type: string, description: Demo actor; production requires authenticated identity.}
+    ApprovalRequestCommand:
+      type: object
+      required: [commandId, expectedVersion, action, actor]
+      properties:
+        commandId: {type: string, format: uuid}
+        expectedVersion: {type: integer, minimum: 1}
+        action: {type: string, enum: [sign, reject, cancel, expire]}
+        actor: {type: string}
+        stepId: {type: string, nullable: true}
+    ApprovalRequestEvent:
+      type: object
+      required: [commandId, action, actor, at]
+      properties:
+        commandId: {type: string, format: uuid}
+        action: {type: string}
+        actor: {type: string}
+        at: {type: string, format: date-time}
+        stepId: {type: string, nullable: true}
+    ApprovalRequestPolicy:
+      type: object
+      required: [id, version, code, schemaVersion, policy]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: integer}
+        code: {type: string}
+        schemaVersion: {type: integer}
+        policy:
+          $ref: '#/components/schemas/Policy'
+    ApprovalRequestSnapshot:
+      type: object
+      required: [code, schemaVersion, context, rules, groups]
+      properties:
+        code: {type: string}
+        schemaVersion: {type: integer}
+        context:
+          type: object
+          additionalProperties: {}
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalRequestPolicy'
+        groups:
+          $ref: '#/components/schemas/Groups'
+    ApprovalRequestStatus:
+      type: string
+      enum: [Pending, InProgress, Approved, Rejected, Cancelled, Expired]
+    ApprovalRequestView:
+      type: object
+      required: [id, resourceId, resourceVersion, version, status, snapshot, events, workflows]
+      properties:
+        id: {type: string, format: uuid}
+        resourceId: {type: string}
+        resourceVersion: {type: string}
+        version: {type: integer}
+        status:
+          $ref: '#/components/schemas/ApprovalRequestStatus'
+        snapshot:
+          $ref: '#/components/schemas/ApprovalRequestSnapshot'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalRequestEvent'
+        workflows:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowExecutionNode'
