@@ -37,3 +37,40 @@ test('studio renders nested combination rules inside approval steps',async({page
   await expect(canvas.locator('.combination')).toBeVisible();
   await page.screenshot({path:test.info().outputPath('studio-workflow.png'),fullPage:true});
 });
+
+test('studio captures complex sequence parallel alternative workflow',async({page,request})=>{
+  const response=await request.post('/api/rules',{data:{
+    code:'PAYMENT_VALIDATION',schemaVersion:1,actor:'studio-maker',
+    policy:{name:'Complex payment workflow',priority:0,
+      criteria:[{key:'amount',op:'BETWEEN',values:[500000,1000000]}],
+      expression:{type:'AND',children:[
+        {type:'N_OF',target:'Treasury',n:2},
+        {type:'AND',children:[{type:'USER',target:'Alice'},{type:'USER',target:'Bob'}]},
+        {type:'OR',children:[{type:'N_OF',target:'CEO',n:2},{type:'USER',target:'Emma'}]},
+        {type:'OR',children:[{type:'N_OF',target:'CEO',n:2},{type:'AND',children:[{type:'USER',target:'Sarah'},{type:'N_OF',target:'Treasury',n:2}]}]}
+      ]}}
+  }});
+  expect(response.ok()).toBeTruthy();
+  const draft=await response.json();
+  await page.setViewportSize({width:1920,height:1200});
+  await page.goto('/studio.html');
+  await page.locator('#workflowDraft').selectOption(draft.id+'/'+draft.version);
+  const canvas=page.locator('#workflowTree'), props=page.locator('#studioProperties'), palette=page.locator('#studioPalette');
+  const selectNode=async(id)=>canvas.getByRole('button',{name:new RegExp(' · '+id+'$')}).click();
+  const add=async(parent,kind)=>{await selectNode(parent);await palette.getByRole('button',{name:new RegExp('^'+kind)}).click();};
+  const leaf=async(parent,path)=>{await add(parent,'Approval');await props.locator('select').nth(1).selectOption(path);};
+  await props.locator('select').first().selectOption('Sequence');
+  await leaf('root','0');
+  await add('root','Parallel');
+  await leaf('step-2','1');
+  await leaf('step-2','2');
+  await add('root','Alternative');
+  await leaf('step-5','3/0');
+  await leaf('step-5','3/1');
+  await selectNode('root');
+  await expect(canvas.locator('[data-kind="Approval"]')).toHaveCount(5);
+  await expect(canvas.locator('[data-kind="Parallel"]')).toHaveCount(1);
+  await expect(canvas.locator('[data-kind="Alternative"]')).toHaveCount(1);
+  await expect(canvas).toContainText('2 OF Treasury');
+  await page.screenshot({path:test.info().outputPath('studio-complex-workflow.png'),fullPage:true});
+});
