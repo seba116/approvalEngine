@@ -17,6 +17,12 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        var requests = b.Entity<ApprovalRequestRow>();
+        requests.ToTable("ApprovalRequests");
+        requests.HasKey(x => x.Id);
+        requests.Property(x => x.Version).IsConcurrencyToken();
+        requests.HasIndex(x => new { x.Customer, x.ResourceId, x.ResourceVersion });
+
         var schemas = b.Entity<SchemaRow>();
         schemas.HasKey(x => new { x.Code, x.Version });
         schemas.Property(x => x.Version).ValueGeneratedNever();
