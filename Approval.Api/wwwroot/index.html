@@ -643,7 +643,9 @@
           const row=el('div',n.type+' · '+n.id,parent); row.className='node';
           if(n.type==='Approval') {
             el('pre',JSON.stringify(n.requirement,null,2),row);
-            const o=el('option',n.id,picker);o.value=n.id;
+            const active=(view.activeStepIds||[]).includes(n.id);
+            el('strong',active?'Open for signature':'Not currently open',row);
+            const o=el('option',n.id,picker);o.value=n.id;o.disabled=!active;
           }
           (n.children||[]).forEach(c=>draw(c,row));
         }
