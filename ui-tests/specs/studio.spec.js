@@ -79,3 +79,60 @@ test('studio captures complex sequence parallel alternative workflow',async({pag
   await expect(canvas).toContainText('2 OF CEO');
   await page.screenshot({path:test.info().outputPath('studio-complex-workflow.png'),fullPage:true});
 });
+
+test('studio execution captures ordered progress', async ({ page, request }) => {
+  const draft = await request.post('/api/rules', {data:{
+    code:'PAYMENT_VALIDATION', schemaVersion:1, actor:'maker',
+    policy:{name:'Studio execution workflow',priority:1001,
+      criteria:[{key:'amount',op:'BETWEEN',values:[0,100000]}],
+      expression:{type:'AND',children:[{type:'USER',target:'Alice'},{type:'USER',target:'Bob'}]}}
+  }});
+  expect(draft.ok()).toBeTruthy();
+  const rule=await draft.json();
+  await page.goto('/studio.html');
+  await page.locator('#workflowDraft').selectOption(rule.id+'/'+rule.version);
+  const props=page.locator('#studioProperties');
+  await props.locator('select').first().selectOption('Sequence');
+  await page.getByRole('button',{name:'Add approval step',exact:true}).click();
+  await props.locator('select').nth(1).selectOption('0');
+  await page.locator('#workflowTree').getByRole('button',{name:/ · root$/}).click();
+  await page.getByRole('button',{name:'Add approval step',exact:true}).click();
+  await props.locator('select').nth(1).selectOption('1');
+  const attached=page.waitForResponse(r=>r.url().includes('/api/approval-requests/workflows/')&&r.request().method()==='POST');
+  await page.locator('#saveWorkflow').click();
+  expect((await attached).status()).toBe(204);
+  const published=await request.post('/api/rules/'+rule.id+'/'+rule.version+'/publish',{data:{name:'checker'}});
+  expect(published.ok()).toBeTruthy();
+  await page.getByRole('button',{name:'Approval requests',exact:true}).click();
+  await page.locator('#type').selectOption({label:'PAYMENT_VALIDATION v1'});
+  await page.locator('#context [data-key="amount"]').fill('100');
+  await page.locator('#context [data-key="currency"]').selectOption('EUR');
+  await page.locator('#startRequest').click();
+  await expect(page.locator('#requestStatus')).toContainText('Pending');
+  const id=await page.locator('#requestId').inputValue();
+  await page.locator('#requestActor').fill('Bob');
+  const early=page.locator('#requestStep option').nth(2);
+  await expect(early).toHaveAttribute('disabled','');
+  const rejected=await request.post('/api/approval-requests/'+id+'/commands',{data:{
+    commandId:require('node:crypto').randomUUID(),expectedVersion:1,action:'sign',actor:'Bob',stepId:await early.getAttribute('value')
+  }});
+  expect(rejected.status()).toBe(400);
+  await page.locator('#requestActor').fill('Alice');
+  await page.locator('#requestStep').selectOption({index:1});
+  await page.locator('#applyRequest').click();
+  await expect(page.locator('#requestStatus')).toContainText('InProgress');
+  await page.setViewportSize({width:1920,height:1200});
+  await page.screenshot({path:test.info().outputPath('studio-execution-progress.png'),fullPage:true});
+  await page.reload();
+  await page.getByRole('button',{name:'Approval requests',exact:true}).click();
+  await page.locator('#requestId').fill(id);
+  await page.locator('#loadRequest').click();
+  await expect(page.locator('#requestStatus')).toContainText('InProgress');
+  await page.locator('#requestActor').fill('Bob');
+  await page.locator('#requestStep').selectOption({index:2});
+  await page.locator('#applyRequest').click();
+  await expect(page.locator('#requestStatus')).toContainText('Approved');
+  await expect(page.locator('#requestHistory')).toContainText('Alice');
+  await expect(page.locator('#requestHistory')).toContainText('Bob');
+  await page.screenshot({path:test.info().outputPath('studio-execution-approved.png'),fullPage:true});
+});
