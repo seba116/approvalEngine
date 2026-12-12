@@ -31,6 +31,8 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
             rows.WithOwner().HasForeignKey("RequestId");
             rows.HasKey("RequestId", nameof(RequestRuleRow.RuleId), nameof(RequestRuleRow.RuleVersion));
             rows.HasOne<RuleRow>().WithMany().HasForeignKey(x => new { Id = x.RuleId, Version = x.RuleVersion }).OnDelete(DeleteBehavior.Restrict);
+            rows.OwnsMany(x => x.WorkflowNodes, nodes =>
+                Rows(nodes, "RequestWorkflowNodes", "Id", "RequestId", "RuleId", "RuleVersion"));
         });
         requests.OwnsMany(x => x.Groups, rows =>
         {
