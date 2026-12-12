@@ -109,6 +109,42 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
                 new RequestEvent(x.CommandId, x.Action, x.Actor, x.At, x.StepId)).ToArray(), workflows.ToArray());
     }
 
+    // Configuration is attached once to an unpublished policy version, then frozen by publication.
+    public async Task ConfigureWorkflow(Guid ruleId, int version, RequestWorkflowNodeRow[] nodes)
+    {
+        await using var tx = await repository.BeginTransactionAsync();
+        var rule = await repository.Find<RuleRow>(ruleId, version);
+        if (rule is null || rule.Customer != "demo" || rule.Status != "Draft")
+            throw new ArgumentException("Workflow configuration requires a draft policy");
+        if (await repository.Find<PublishedWorkflowRow>(ruleId, version) is not null)
+            throw new InvalidOperationException("Workflow already configured for this version");
+        if (nodes.Length is < 1 or > 100 || nodes.Select(n => n.Id).Distinct().Count() != nodes.Length)
+            throw new ArgumentException("Invalid workflow nodes");
+        var visited = new HashSet<string>();
+        void Visit(RequestWorkflowNodeRow node, int depth)
+        {
+            if (depth > 8 || !visited.Add(node.Id)) throw new ArgumentException("Invalid workflow tree");
+            foreach (var child in nodes.Where(n => n.ParentId == node.Id)) Visit(child, depth + 1);
+        }
+        var roots = nodes.Where(n => n.ParentId == null).ToArray();
+        if (roots.Length != 1) throw new ArgumentException("One workflow root required");
+        Visit(roots[0], 0);
+        if (visited.Count != nodes.Length) throw new ArgumentException("Disconnected workflow nodes");
+        foreach (var n in nodes)
+        {
+            if (n.Type == WorkflowNodeType.Approval && nodes.Any(c => c.ParentId == n.Id))
+                throw new ArgumentException("Approval cannot contain workflow children");
+            if (n.Type != WorkflowNodeType.Approval && n.ExpressionPath != null)
+                throw new ArgumentException("Composite cannot reference signature expression");
+        }
+        try { Workflow.Validate(BuildWorkflow(nodes.ToList(), rule.ToPolicy().Expression)); }
+        catch (Exception e) when (e is IndexOutOfRangeException or NullReferenceException or FormatException or OverflowException)
+        { throw new ArgumentException("Invalid signature expression path", e); }
+        repository.Add(new PublishedWorkflowRow { RuleId = ruleId, RuleVersion = version, Nodes = nodes.ToList() });
+        await repository.SaveChangesAsync();
+        await tx.CommitAsync();
+    }
+
     public async Task<RequestView> Start(StartApprovalRequest input)
     {
         if (string.IsNullOrWhiteSpace(input.ResourceId) ||
