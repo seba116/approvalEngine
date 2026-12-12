@@ -1,5 +1,3 @@
-using System.Text.Json;
-
 namespace Approval.Application;
 
 public enum RequestStatus { Pending, InProgress, Approved, Rejected, Cancelled, Expired }
@@ -20,17 +18,82 @@ public sealed class ApprovalRequestRow
     public string ResourceVersion { get; set; } = "";
     public int Version { get; set; }
     public RequestStatus Status { get; set; }
-    public string SnapshotJson { get; set; } = "";
-    public string EventsJson { get; set; } = "[]";
+    public string Code { get; set; } = "";
+    public int SchemaVersion { get; set; }
+    public List<RequestContextRow> Context { get; set; } = [];
+    public List<RequestRuleRow> Rules { get; set; } = [];
+    public List<RequestGroupRow> Groups { get; set; } = [];
+    public List<RequestEventRow> Events { get; set; } = [];
+}
+
+public sealed class RequestContextRow
+{
+    public string Key { get; set; } = "";
+    public FieldKind Kind { get; set; }
+    public string Value { get; set; } = "";
+    public static RequestContextRow From(string key, FieldValue value) => new()
+    {
+        Key = key, Kind = value.Kind, Value = value switch
+        {
+            FieldValue.Number n => n.SourceText ?? n.Value.ToString(System.Globalization.CultureInfo.InvariantCulture),
+            FieldValue.Text t => t.Value,
+            FieldValue.Boolean b => b.Value ? "true" : "false",
+            _ => throw new ArgumentException("Unknown field type")
+        }
+    };
+    public FieldValue ToValue() => Kind switch
+    {
+        FieldKind.Number => FieldValue.Number.Parse(Value),
+        FieldKind.String => new FieldValue.Text(Value),
+        FieldKind.Boolean => new FieldValue.Boolean(bool.Parse(Value)),
+        _ => throw new InvalidOperationException("Unknown field type")
+    };
+}
+
+public sealed class RequestRuleRow
+{
+    public Guid RuleId { get; set; }
+    public int RuleVersion { get; set; }
+}
+
+public sealed class RequestGroupRow
+{
+    public string Name { get; set; } = "";
+    public List<RequestMemberRow> Members { get; set; } = [];
+}
+public sealed class RequestMemberRow
+{
+    public string Name { get; set; } = "";
+}
+public sealed class RequestEventRow
+{
+    public int Position { get; set; }
+    public Guid CommandId { get; set; }
+    public string Action { get; set; } = "";
+    public string Actor { get; set; } = "";
+    public DateTimeOffset At { get; set; }
+    public string? StepId { get; set; }
+
 }
 
 public sealed class ApprovalRequestService(IApprovalRepository repository)
 {
-    private readonly JsonSerializerOptions json = ApprovalJson.CreateOptions();
-    private T Read<T>(string value) => JsonSerializer.Deserialize<T>(value, json)!;
-    private RequestView View(ApprovalRequestRow row) => new(row.Id, row.ResourceId,
-        row.ResourceVersion, row.Version, row.Status, Read<RequestSnapshot>(row.SnapshotJson),
-        Read<RequestEvent[]>(row.EventsJson));
+    private async Task<RequestView> View(ApprovalRequestRow row)
+    {
+        var rules = new List<RuleCandidate>();
+        foreach (var reference in row.Rules)
+        {
+            var rule = await repository.Find<RuleRow>(reference.RuleId, reference.RuleVersion)
+                ?? throw new InvalidOperationException("Missing referenced policy version");
+            rules.Add(new RuleCandidate(rule.Id, rule.Version, rule.Code, rule.SchemaVersion, rule.ToPolicy()));
+        }
+        return new(row.Id, row.ResourceId, row.ResourceVersion, row.Version, row.Status,
+            new RequestSnapshot(row.Code, row.SchemaVersion,
+                row.Context.ToDictionary(x => x.Key, x => x.ToValue()), rules.ToArray(),
+                row.Groups.ToDictionary(x => x.Name, x => x.Members.Select(m => m.Name).ToArray())),
+            row.Events.OrderBy(x => x.Position).Select(x =>
+                new RequestEvent(x.CommandId, x.Action, x.Actor, x.At)).ToArray());
+    }
 
     public async Task<RequestView> Start(StartApprovalRequest input)
     {
@@ -48,20 +111,22 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         if (selected.Length == 0) throw new ArgumentException("No matching policy");
         var groups = (await repository.List<GroupRow>(g => g.Customer == "demo"))
             .ToDictionary(g => g.Id, g => g.GetMembers());
-        var snapshot = new RequestSnapshot(context.Code, context.SchemaVersion,
-            context.Values.ToDictionary(x => x.Key, x => x.Value), selected, groups);
         var row = new ApprovalRequestRow
         {
             Id = Guid.NewGuid(), ResourceId = input.ResourceId, ResourceVersion = input.ResourceVersion,
             Version = 1, Status = RequestStatus.Pending,
-            SnapshotJson = JsonSerializer.Serialize(snapshot, json),
-            EventsJson = JsonSerializer.Serialize(new[] {
-                new RequestEvent(Guid.NewGuid(), "start", input.Actor, DateTimeOffset.UtcNow) }, json)
+            Code = context.Code, SchemaVersion = context.SchemaVersion,
+            Context = context.Values.Select(x => RequestContextRow.From(x.Key, x.Value)).ToList(),
+            Rules = selected.Select(x => new RequestRuleRow { RuleId = x.Id, RuleVersion = x.Version }).ToList(),
+            Groups = groups.Select(x => new RequestGroupRow { Name = x.Key,
+                Members = x.Value.Distinct().Select(m => new RequestMemberRow { Name = m }).ToList() }).ToList(),
+            Events = [new RequestEventRow { Position = 0, CommandId = Guid.NewGuid(),
+                Action = "start", Actor = input.Actor, At = DateTimeOffset.UtcNow }]
         };
         repository.Add(row);
         await repository.SaveChangesAsync();
         await tx.CommitAsync();
-        return View(row);
+        return await View(row);
     }
 
     private async Task<ApprovalRequestRow> Find(Guid id)
@@ -71,7 +136,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             throw new KeyNotFoundException("Unknown approval request");
     }
 
-    public async Task<RequestView> Get(Guid id) => View(await Find(id));
+    public async Task<RequestView> Get(Guid id) => await View(await Find(id));
 
     public async Task<RequestView> Apply(Guid id, RequestCommand command)
     {
@@ -79,7 +144,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             throw new ArgumentException("Command ID and actor required");
         await using var tx = await repository.BeginTransactionAsync();
         var row = await Find(id);
-        var view = View(row);
+        var view = await View(row);
         var previous = view.Events.FirstOrDefault(e => e.CommandId == command.CommandId);
         if (previous is not null)
         {
@@ -111,11 +176,12 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             "expire" => RequestStatus.Expired,
             _ => throw new ArgumentException("Unknown command")
         };
-        row.EventsJson = JsonSerializer.Serialize(events, json);
+        row.Events.Add(new RequestEventRow { Position = row.Version, CommandId = command.CommandId,
+            Action = command.Action, Actor = command.Actor, At = events[^1].At });
         row.Version++;
         await repository.SaveChangesAsync();
         await tx.CommitAsync();
-        return View(row);
+        return await View(row);
     }
 
     private static bool Eligible(Node node, string actor, Dictionary<string, string[]> groups) =>
