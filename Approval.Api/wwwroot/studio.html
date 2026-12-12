@@ -69,7 +69,7 @@
       #requestStatus{display:inline-block;background:#e4edff;color:#174bb5;padding:9px 14px;border-radius:20px;font-weight:600}
       #requestHistory p{border-left:3px solid #8da7d9;padding:12px;margin:0 0 0 12px;background:#f8fafc}
       #workflowPreview,#preview{background:#f5f7fb;padding:12px;border-radius:8px;font-size:13px}
-      #message{position:sticky;bottom:0;background:#fff;padding:12px;border-radius:8px;box-shadow:0 -2px 10px #0001}
+      #message{position:static;background:#fff;padding:12px;border-radius:8px;box-shadow:0 -2px 10px #0001}
       @media(max-width:750px){.studio-nav{position:static;width:auto}.studio-main{margin:0;padding:12px}.studio-nav button{display:inline-block;width:auto}}
     
       .workflow-workspace{display:grid;grid-template-columns:minmax(155px, .75fr) minmax(270px,2fr) minmax(190px,1fr);gap:14px;margin:18px 0;align-items:start}
@@ -743,11 +743,12 @@
         steps.replaceChildren(); picker.replaceChildren(); history.replaceChildren();
         const legacy=el('option','Unordered policy / no step',picker); legacy.value='';
         function draw(n,parent) {
-          const row=el('div',n.type+' · '+n.id,parent); row.className='workflow-block';row.dataset.kind=n.type;
+          const row=el('div',null,parent); row.className='workflow-block';row.dataset.kind=n.type;
+          el('div',n.type==='Approval'?expressionLabel(n.requirement):n.type,row).className='workflow-heading';
+          el('div',n.id,row).className='muted';
           if(n.type==='Approval') {
             const signatures=view.events.filter(e=>e.action==='sign'&&e.stepId===n.id);
             const signers=new Set(signatures.map(e=>e.actor));
-            el('strong',expressionLabel(n.requirement),row);
             signatureDiagram(n.requirement,row,view.snapshot.groups,signers);
             el('p',signers.size+' distinct signers recorded · eligibility counts are not allocated signatures',row).className='muted';
             const active=(view.activeStepIds||[]).includes(n.id);
@@ -758,6 +759,7 @@
           if(n.children?.length){const children=el('div',null,row);children.className='workflow-children';n.children.forEach((c,i)=>{if(i&&n.type==='Sequence')el('div','↓',children).className='workflow-arrow';draw(c,children);});}
         }
         (view.workflows||[]).forEach(w=>draw(w,steps));
+        if(view.activeStepIds?.length===1)picker.value=view.activeStepIds[0];
         for(const e of view.events) el('p',e.at+' · '+e.action+' · '+e.actor+(e.stepId?' · '+e.stepId:''),history);
         $('applyRequest').disabled=!['Pending','InProgress'].includes(view.status);
       }
