@@ -17,6 +17,41 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        var workflows = b.Entity<PublishedWorkflowRow>();
+        workflows.ToTable("PublishedWorkflows");
+        workflows.HasKey(x => new { x.RuleId, x.RuleVersion });
+        workflows.HasOne<RuleRow>().WithMany().HasForeignKey(x => new { Id = x.RuleId, Version = x.RuleVersion }).OnDelete(DeleteBehavior.Restrict);
+        workflows.OwnsMany(x => x.Nodes, nodes =>
+            Rows(nodes, "PublishedWorkflowNodes", "Id", "RuleId", "RuleVersion"));
+
+        var requests = b.Entity<ApprovalRequestRow>();
+        requests.ToTable("ApprovalRequests");
+        requests.HasKey(x => x.Id);
+        requests.Property(x => x.Version).IsConcurrencyToken();
+        requests.HasIndex(x => new { x.Customer, x.ResourceId, x.ResourceVersion });
+
+        requests.HasOne<SchemaRow>().WithMany().HasForeignKey(x => new { x.Code, Version = x.SchemaVersion }).OnDelete(DeleteBehavior.Restrict);
+        requests.OwnsMany(x => x.Context, rows => Rows(rows, "RequestContext", "Key", "RequestId"));
+        requests.OwnsMany(x => x.Rules, rows =>
+        {
+            rows.ToTable("RequestRules");
+            rows.WithOwner().HasForeignKey("RequestId");
+            rows.HasKey("RequestId", nameof(RequestRuleRow.RuleId), nameof(RequestRuleRow.RuleVersion));
+            rows.HasOne<RuleRow>().WithMany().HasForeignKey(x => new { Id = x.RuleId, Version = x.RuleVersion }).OnDelete(DeleteBehavior.Restrict);
+            rows.OwnsMany(x => x.WorkflowNodes, nodes =>
+                Rows(nodes, "RequestWorkflowNodes", "Id", "RequestId", "RuleId", "RuleVersion"));
+        });
+        requests.OwnsMany(x => x.Groups, rows =>
+        {
+            Rows(rows, "RequestGroups", "Name", "RequestId");
+            rows.OwnsMany(x => x.Members, members => Rows(members, "RequestGroupMembers", "Name", "RequestId", "GroupName"));
+        });
+        requests.OwnsMany(x => x.Events, rows =>
+        {
+            Rows(rows, "RequestEvents", "Position", "RequestId");
+            rows.HasIndex("RequestId", nameof(RequestEventRow.CommandId)).IsUnique();
+        });
+
         var schemas = b.Entity<SchemaRow>();
         schemas.HasKey(x => new { x.Code, x.Version });
         schemas.Property(x => x.Version).ValueGeneratedNever();

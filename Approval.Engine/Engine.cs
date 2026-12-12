@@ -18,24 +18,27 @@ public static class Engine
         IEnumerable<string> signers,
         IReadOnlyDictionary<string, string[]> groups)
     {
-        if (rules.Any(rule => rule.Code != context.Code))
-            throw new ArgumentException("Rule use case does not match context");
-        if (rules.Any(rule => rule.SchemaVersion != context.SchemaVersion))
-            throw new ArgumentException("Mixed schema versions");
-
-        var matches = rules.Where(rule => Match(rule.Policy, context.Values)).ToArray();
-        if (matches.Length == 0)
-            return new ApprovalDecision([]);
-
-        // Only the highest-priority matching rules can approve. Tied rules are independent alternatives.
-        var priority = matches.Max(rule => rule.Policy.Priority);
+        var matches = SelectPolicies(context, rules);
         var available = signers.ToHashSet();
-        var selected = matches.Where(rule => rule.Policy.Priority == priority)
-            .Select(rule => new RuleEvaluation(rule.Id, rule.Version, rule.Policy.Name, priority,
+        var selected = matches
+            .Select(rule => new RuleEvaluation(rule.Id, rule.Version, rule.Policy.Name, rule.Policy.Priority,
                 Resolve(rule.Policy.Expression, available, groups).FirstOrDefault()))
             .ToArray();
 
         return new ApprovalDecision(selected);
+    }
+
+    public static IReadOnlyList<RuleCandidate> SelectPolicies(
+        ApprovalContext context, IReadOnlyList<RuleCandidate> rules)
+    {
+        if (rules.Any(rule => rule.Code != context.Code))
+            throw new ArgumentException("Rule use case does not match context");
+        if (rules.Any(rule => rule.SchemaVersion != context.SchemaVersion))
+            throw new ArgumentException("Mixed schema versions");
+        var matches = rules.Where(rule => Match(rule.Policy, context.Values)).ToArray();
+        if (matches.Length == 0) return [];
+        var priority = matches.Max(rule => rule.Policy.Priority);
+        return matches.Where(rule => rule.Policy.Priority == priority).ToArray();
     }
 
     /// <summary>Matches a rule when all its criteria pass. An empty criteria list matches any validated context.</summary>

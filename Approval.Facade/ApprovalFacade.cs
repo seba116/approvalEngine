@@ -5,7 +5,7 @@ using Wire = Approval.Contracts;
 
 namespace Approval.Facade;
 
-public sealed class ApprovalFacade(App.ApprovalService service) : Wire.IApprovalController
+public sealed class ApprovalFacade(App.ApprovalService service, App.ApprovalRequestService requests) : Wire.IApprovalController
 {
     async Task<ActionResult<T>> Adapt<T>(Func<Task<App.ApprovalResult>> operation, Func<object,T> map)
     {
@@ -41,4 +41,32 @@ public sealed class ApprovalFacade(App.ApprovalService service) : Wire.IApproval
     public Task<ActionResult<Wire.TestCaseRow>> SaveTestCaseAsync(Wire.BusinessCase body) => Adapt(() => service.SaveTestCase(new(body.Name, body.Suite, ContractMapper.ToApplication(body.Input), body.ExpectedApproved)), x => ContractMapper.ToWire((App.TestCaseRow)x));
     public Task<ActionResult<ICollection<Wire.TestExecutionRow>>> ListTestExecutionsAsync() => Adapt<ICollection<Wire.TestExecutionRow>>(service.ListTestExecutions, x => ((IEnumerable<App.TestExecutionRow>)x).Select(ContractMapper.ToWire).ToArray());
     public Task<ActionResult<ICollection<Wire.TestExecutionRow>>> RunTestsAsync(Wire.TestRunRequest body) => Adapt<ICollection<Wire.TestExecutionRow>>(() => service.RunTests(new(body.CaseId, body.Suite, body.DraftId, body.DraftVersion)), x => ((IEnumerable<App.TestExecutionRow>)x).Select(ContractMapper.ToWire).ToArray());
+    async Task<ActionResult<Wire.ApprovalRequestView>> AdaptRequest(Func<Task<App.RequestView>> operation, bool created = false)
+    {
+        try
+        {
+            var result = ContractMapper.ToWire(await operation());
+            return created ? new CreatedResult($"/api/approval-requests/{result.Id}", result) : new OkObjectResult(result);
+        }
+        catch (KeyNotFoundException e) { return new NotFoundObjectResult(e.Message); }
+        catch (InvalidOperationException e) { return new ConflictObjectResult(e.Message); }
+        catch (ArgumentException e) { return new BadRequestObjectResult(e.Message); }
+        catch (OverflowException e) { return new BadRequestObjectResult(e.Message); }
+    }
+    public Task<ActionResult<Wire.ApprovalRequestView>> StartApprovalRequestAsync(Wire.StartApprovalRequest body) =>
+        AdaptRequest(() => requests.Start(ContractMapper.ToApplication(body)), true);
+    public Task<ActionResult<Wire.ApprovalRequestView>> GetApprovalRequestAsync(Guid id) =>
+        AdaptRequest(() => requests.Get(id));
+    public Task<ActionResult<Wire.ApprovalRequestView>> ApplyApprovalCommandAsync(Guid id, Wire.ApprovalRequestCommand body) =>
+        AdaptRequest(() => requests.Apply(id, ContractMapper.ToApplication(body)));
+    public async Task<IActionResult> ConfigureApprovalWorkflowAsync(Guid ruleId, int version, IEnumerable<Wire.WorkflowDefinitionNode> body)
+    {
+        try
+        {
+            await requests.ConfigureWorkflow(ruleId, version, body.Select(ContractMapper.ToApplication).ToArray());
+            return new NoContentResult();
+        }
+        catch (ArgumentException e) { return new BadRequestObjectResult(e.Message); }
+        catch (InvalidOperationException e) { return new ConflictObjectResult(e.Message); }
+    }
 }
