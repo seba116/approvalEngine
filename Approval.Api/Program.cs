@@ -17,6 +17,7 @@ builder.Services.AddDbContext<Store>(options =>
 });
 builder.Services.AddScoped<IApprovalRepository, EfApprovalRepository>();
 builder.Services.AddScoped<ApprovalService>();
+builder.Services.AddScoped<ApprovalRequestService>();
 builder.Services.AddScoped<Approval.Contracts.IApprovalController, ApprovalFacade>();
 builder.Services.AddControllers(options => options.Filters.Add(new Approval.Api.ContractValidationFilter())).AddApplicationPart(typeof(Approval.Contracts.IApprovalController).Assembly)
     .AddJsonOptions(options =>
