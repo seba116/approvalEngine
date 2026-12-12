@@ -4,6 +4,19 @@ using Xunit;
 public class WorkflowAdmissionTests
 {
     [Fact]
+    public void FeasibilityRejectsAllocationThatWouldBlockLaterStep()
+    {
+        var root = new WorkflowNode("root", WorkflowNodeType.Sequence, Children: [
+            new("first", WorkflowNodeType.Approval, new Node(SignatureNodeType.NOf, "Treasury")),
+            new("last", WorkflowNodeType.Approval, new Node(SignatureNodeType.User, "John"))
+        ]);
+        var groups = new Dictionary<string, string[]> { ["Treasury"] = ["John", "Alice"] };
+        Assert.True(Workflow.CanComplete(root, [], groups));
+        Assert.False(Workflow.CanComplete(root, [new("first", "John")], groups));
+        Assert.True(Workflow.CanComplete(root, [new("first", "Alice")], groups));
+    }
+
+    [Fact]
     public void TreasuryUnlocksCeoOnlyAfterTwoSignatures()
     {
         var root = new WorkflowNode("root", WorkflowNodeType.Sequence, Children: [
