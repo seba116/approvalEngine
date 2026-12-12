@@ -137,7 +137,17 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             if (n.Type != WorkflowNodeType.Approval && n.ExpressionPath != null)
                 throw new ArgumentException("Composite cannot reference signature expression");
         }
-        try { Workflow.Validate(BuildWorkflow(nodes.ToList(), rule.ToPolicy().Expression)); }
+        if (nodes.Any(n => n.Position < 0) || nodes.GroupBy(n => (n.ParentId, n.Position)).Any(g => g.Count() > 1))
+            throw new ArgumentException("Workflow sibling positions must be unique and nonnegative");
+        try
+        {
+            var expression = rule.ToPolicy().Expression;
+            var workflow = BuildWorkflow(nodes.ToList(), expression);
+            var groups = (await repository.List<GroupRow>(g => g.Customer == "demo"))
+                .ToDictionary(g => g.Id, g => g.GetMembers());
+            if (!Workflow.CanComplete(workflow, [], groups, expression))
+                throw new ArgumentException("Workflow cannot satisfy the policy");
+        }
         catch (Exception e) when (e is IndexOutOfRangeException or NullReferenceException or FormatException or OverflowException)
         { throw new ArgumentException("Invalid signature expression path", e); }
         repository.Add(new PublishedWorkflowRow { RuleId = ruleId, RuleVersion = version, Nodes = nodes.ToList() });
@@ -162,6 +172,12 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         var groups = (await repository.List<GroupRow>(g => g.Customer == "demo"))
             .ToDictionary(g => g.Id, g => g.GetMembers());
         var definitions = await repository.List<PublishedWorkflowRow>();
+        if (!selected.Any(rule => {
+            var definition = definitions.SingleOrDefault(d => d.RuleId == rule.Id && d.RuleVersion == rule.Version);
+            return definition is null
+                ? Engine.Resolve(rule.Policy.Expression, groups.Values.SelectMany(x => x).ToHashSet(), groups).Any()
+                : Workflow.CanComplete(BuildWorkflow(definition.Nodes, rule.Policy.Expression), [], groups, rule.Policy.Expression);
+        })) throw new InvalidOperationException("No selected policy has a feasible approval path");
         var row = new ApprovalRequestRow
         {
             Id = Guid.NewGuid(), ResourceId = input.ResourceId, ResourceVersion = input.ResourceVersion,
