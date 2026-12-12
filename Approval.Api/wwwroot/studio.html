@@ -737,6 +737,15 @@
       });
       function showRequest(view) {
         requestView=view;
+        const snapshot=view.snapshot;
+        const schemaIndex=schemas.findIndex(s=>s.code===snapshot.code&&s.version===snapshot.schemaVersion);
+        if(schemaIndex>=0){
+          $('type').value=String(schemaIndex);
+          renderContext();
+          for(const e of $('context').querySelectorAll('[data-key]')) e.value=String(snapshot.context[e.dataset.key]??'');
+        }
+        $('requestResource').value=view.resourceId;
+        $('requestResourceVersion').value=view.resourceVersion;
         $('requestId').value=view.id;
         $('requestStatus').textContent=view.status+' · version '+view.version;
         const steps=$('requestSteps'), picker=$('requestStep'), history=$('requestHistory');
