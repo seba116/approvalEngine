@@ -1,0 +1,706 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <title>Generic Approval Engine</title>
+    <style>
+      body {
+        font: 16px system-ui;
+        background: #f3f5f8;
+        color: #182438;
+        max-width: 1100px;
+        margin: 32px auto;
+        padding: 16px;
+      }
+
+      section {
+        background: white;
+        border: 1px solid #dce2ea;
+        border-radius: 12px;
+        padding: 20px;
+        margin: 16px 0;
+      }
+
+      input, select, button, textarea {
+        font: inherit;
+        padding: 8px;
+        margin: 4px;
+        border: 1px solid #aab6c5;
+        border-radius: 5px;
+      }
+
+      button {
+        cursor: pointer;
+        background: #e6edf7;
+      }
+
+      textarea {
+        width: 95%;
+        min-height: 110px;
+      }
+
+      .node {
+        border-left: 3px solid #7694bb;
+        padding: 8px 12px;
+        margin: 8px;
+      }
+
+      pre {
+        white-space: pre-wrap;
+      }
+
+      label {
+        display: block;
+      }
+
+      h1, h2 {
+        margin-top: 0;
+      }
+    
+      body{max-width:none;margin:0;padding:0;background:#f4f6fa;color:#17243b}
+      .studio-nav{position:fixed;inset:0 auto 0 0;width:230px;background:#172740;color:white;padding:24px 12px;box-sizing:border-box;overflow:auto}
+      .studio-nav h2{font-size:20px;padding:8px}.studio-nav button,.studio-nav a{display:block;width:100%;box-sizing:border-box;text-align:left;background:transparent;color:#dce7fa;border:0;padding:13px;margin:4px 0;text-decoration:none;border-radius:8px}
+      .studio-nav button.active{background:#285fd2;color:white}.studio-main{margin-left:230px;padding:28px;max-width:1500px}
+      .studio-main section{box-shadow:0 2px 8px #17274008;margin:12px 0;padding:24px}.studio-main h1{font-size:28px}.studio-main h2{font-size:22px}
+      button{background:#fff;border-color:#cbd5e1;color:#203858}button:hover{background:#e8efff}button:disabled{opacity:.5;cursor:not-allowed}
+      #saveWorkflow,#startRequest,#applyRequest,#saveRule{background:#245bd0;color:white;border-color:#245bd0}
+      .studio-main .node{border:1px solid #c9d6ef;border-left:4px solid #4976d5;border-radius:9px;background:#f7f9ff;padding:14px}
+      #workflowTree,#requestSteps{background:#eef2f8;border-radius:12px;padding:24px;min-height:120px}
+      #requestStatus{display:inline-block;background:#e4edff;color:#174bb5;padding:9px 14px;border-radius:20px;font-weight:600}
+      #requestHistory p{border-left:3px solid #8da7d9;padding:12px;margin:0 0 0 12px;background:#f8fafc}
+      #workflowPreview,#preview{background:#f5f7fb;padding:12px;border-radius:8px;font-size:13px}
+      #message{position:sticky;bottom:0;background:#fff;padding:12px;border-radius:8px;box-shadow:0 -2px 10px #0001}
+      @media(max-width:750px){.studio-nav{position:static;width:auto}.studio-main{margin:0;padding:12px}.studio-nav button{display:inline-block;width:auto}}
+    </style>
+  </head>
+  <body><nav class='studio-nav' aria-label='Studio navigation'><h2>◇ Approval Studio</h2><div id='studioNav'></div><a href='/'>← Classic interface</a></nav><main class='studio-main'>
+    <h1 id='studioTitle'>Approval Studio</h1>
+    <p>Local demonstration · simulated identities only</p>
+    <section>
+      <label for="type"><strong>Approval flow</strong></label>
+      <select id="type"></select>
+    </section>
+    <section>
+      <h2>Rule versions</h2>
+      <p id="rulesScope"></p>
+      <label>Checker <input id="checker" value="checker"></label>
+      <div id="rules"></div>
+    </section>
+    <section>
+      <h2>Approval simulator</h2>
+      <p id="simulationScope"></p>
+      <div id="context"></div>
+      <div id="signers"></div>
+      <button id="simulate">Evaluate</button>
+      <p><output id="decision" aria-live="polite"></output></p>
+      <details id="resultDetails" hidden>
+        <summary>Result details</summary>
+        <pre id="result"></pre>
+      </details>
+    </section>
+    <section>
+      <h2>Signature rule builder</h2>
+      <label>Name <input id="name"></label>
+      <label>Priority <input id="priority" type="number" value="0"></label>
+      <label>Maker <input id="maker" value="maker"></label>
+      <h3>Matching criteria (AND)</h3>
+      <div id="criteria"></div>
+      <button id="addCriterion">Add criterion</button>
+      <h3>Signature expression</h3>
+      <div id="tree"></div>
+      <button id="saveRule">Save draft</button>
+      <button id="newRule">New rule</button>
+      <pre id="preview"></pre>
+    </section>
+    <section>
+      <h2>Workflow builder</h2>
+      <p>Attach an ordered workflow to an existing draft before publishing. Each approval step references a node in that policy's signature expression.</p>
+      <label>Draft policy <select id="workflowDraft"></select></label>
+      <div id="workflowTree"></div>
+      <button id="saveWorkflow">Attach workflow to draft</button>
+      <pre id="workflowPreview"></pre>
+    </section>
+    <section>
+      <h2>Approval request simulator</h2>
+      <p>Uses the context above and published policies. Requests are persisted in the demo database; no real transaction is executed.</p>
+      <label>Resource ID <input id="requestResource" value="demo-payment"></label>
+      <label>Resource version <input id="requestResourceVersion" value="1"></label>
+      <label>Actor <input id="requestActor" value="John"></label>
+      <button id="startRequest">Start approval request</button>
+      <label>Request ID <input id="requestId"></label>
+      <button id="loadRequest">Reload request</button>
+      <p><output id="requestStatus" aria-live="polite"></output></p>
+      <div id="requestSteps"></div>
+      <label>Action <select id="requestAction"><option>sign</option><option>reject</option><option>cancel</option><option>expire</option></select></label>
+      <label>Step <select id="requestStep"></select></label>
+      <button id="applyRequest">Submit command</button>
+      <h3>Audit history</h3>
+      <div id="requestHistory"></div>
+    </section>
+    <section>
+      <h2>Platform configuration</h2>
+      <textarea id="schema"></textarea>
+      <button id="saveSchema">Register schema version</button>
+    </section>
+    <section>
+      <h2>Corporate groups</h2>
+      <div id="groups"></div>
+      <input id="groupName" placeholder="Group ID">
+      <input id="members" placeholder="Members, comma separated">
+      <button id="saveGroup">Save group</button>
+    </section>
+    <section>
+      <h2>Business regression test manager</h2>
+      <p>Encode context and signatories in the simulator above, then save an expected decision. Tests never execute real transactions.</p>
+      <label>Suite <input id="testSuite" value="Regression"></label>
+      <label>Case name <input id="testName"></label>
+      <label>Expected decision <select id="testExpected"><option value="true">Approved</option><option value="false">Not approved</option></select></label>
+      <button id="saveTest">Save test case</button>
+      <button id="refreshTests">Refresh cases and history</button>
+      <label>Configuration <select id="testDraft"><option value="">Published</option></select></label>
+      <button id="runSuite">Run suite</button>
+      <div id="testCases"></div>
+      <h3>Execution results</h3>
+      <pre id="testResults"></pre>
+      <h3>Execution history</h3>
+      <div id="testHistory"></div>
+    </section>
+    <pre id="message" role="status"></pre>
+    <script>
+      const $ = id => document.getElementById(id);
+      let schemas = [], groups = {}, ruleRows = [], criteria = [], root = {
+        type: 'N_OF',
+        target: 'CEO',
+        n: 1
+      }, editing = null;
+      let simulationRequest = 0;
+
+      function el(tag, text, parent) {
+        let e = document.createElement(tag);
+        if (text != null) e.textContent = text;
+        if (parent) parent.append(e);
+        return e
+      }
+
+      function select(parent, values, current, change) {
+        let e = el('select', null, parent);
+        for (let v of values) {
+          let o = el('option', v, e);
+          o.value = v
+        }
+        e.value = current;
+        e.onchange = () => change(e.value);
+        return e
+      }
+
+      function input(parent, value, change, type = 'text') {
+        let e = el('input', null, parent);
+        e.type = type;
+        e.value = value ?? '';
+        e.oninput = () => change(e.value);
+        return e
+      }
+
+      function button(parent, label, fn) {
+        let e = el('button', label, parent);
+        e.onclick = fn;
+        return e
+      }
+
+      async function api(path, method = 'GET', body) {
+        let r = await fetch('/api/' + path, {
+          method,
+          headers: {
+            'Content-Type': 'application/json'
+          },
+          body: body === undefined ? undefined : JSON.stringify(body)
+        });
+        let t = await r.text();
+        if (!r.ok) throw Error(t);
+        return t ? JSON.parse(t) : null
+      }
+
+      function current() {
+        return schemas[Number($('type').value)]
+      }
+
+      function policy() {
+        return {
+          name: $('name').value,
+          priority: Number($('priority').value),
+          criteria: criteria.map(c => ({
+            key: c.key,
+            op: c.op,
+            values: c.values
+          })),
+          expression: root
+        }
+      }
+
+      function preview() {
+        $('preview').textContent = JSON.stringify(policy(), null, 2)
+      }
+
+      function typed(f, v) {
+        return f.kind === 'number' ? Number(v) : f.kind === 'boolean' ? v === 'true' : v
+      }
+
+      function renderCriteria() {
+        for (let f of current().fields.filter(f => f.requiredInRule)) if (!criteria.some(c => c.key === f.key)) criteria.push({
+          key: f.key,
+          op: f.operators.includes('BETWEEN') ? 'BETWEEN' : f.operators[0],
+          values: []
+        });
+        let host = $('criteria');
+        host.replaceChildren();
+        for (let c of criteria) {
+          let row = el('div', null, host), f = current().fields.find(x => x.key === c.key);
+          let keyControl = select(row, current().fields.map(x => x.key), c.key, v => {
+            let d = current().fields.find(x => x.key === v);
+            Object.assign(c, {
+              key: v,
+              op: d.operators[0],
+              values: []
+            });
+            renderCriteria()
+          });
+          keyControl.disabled = !!f.requiredInRule;
+          if (f.requiredInRule) el('span', 'Required criterion', row);
+          select(row, f.operators, c.op, v => {
+            c.op = v;
+            c.values = [];
+            renderCriteria()
+          });
+          let count = c.op === 'BETWEEN' ? 2 : 1;
+          for (let i = 0; i < count; i++) {
+            if (c.op === 'IN') {
+              input(row, c.values.join(','), v => {
+                c.values = v.split(',').map(x => typed(f, x.trim()));
+                preview()
+              });
+              break
+            }
+            let opts = f.kind === 'boolean' ? ['true', 'false'] : f.options;
+            if (opts.length) {
+              let chosen = String(c.values[i] ?? opts[0]);
+              c.values[i] = typed(f, chosen);
+              select(row, opts, chosen, v => {
+                c.values[i] = typed(f, v);
+                preview()
+              })
+            } else input(row, c.values[i], v => {
+              c.values[i] = typed(f, v);
+              preview()
+            }, f.kind === 'number' ? 'number' : 'text')
+          }
+          if (!f.requiredInRule) button(row, 'Remove', () => {
+            criteria = criteria.filter(x => x !== c);
+            renderCriteria()
+          })
+        }
+        preview()
+      }
+
+      function renderTree() {
+        let host = $('tree');
+        host.replaceChildren();
+        function draw(n, parent, remove) {
+          let row = el('div', null, parent);
+          row.className = 'node';
+          select(row, ['AND', 'OR', 'USER', 'N_OF', 'ALL_OF'], n.type, v => {
+            n.type = v;
+            n.children = ['AND', 'OR'].includes(v) ? [{
+              type: 'N_OF',
+              target: Object.keys(groups)[0],
+              n: 1
+            }] : undefined;
+            n.target = v === 'USER' ? Object.values(groups).flat()[0] : Object.keys(groups)[0];
+            renderTree()
+          });
+          if (remove) button(row, 'Remove', remove);
+          if (['AND', 'OR'].includes(n.type)) {
+            n.children ??=[];
+            for (let child of n.children) draw(child, row, () => {
+              n.children = n.children.filter(x => x !== child);
+              renderTree()
+            });
+            button(row, 'Add child', () => {
+              n.children.push({
+                type: 'N_OF',
+                target: Object.keys(groups)[0],
+                n: 1
+              });
+              renderTree()
+            })
+          } else {
+            let opts = n.type === 'USER' ? [...new Set(Object.values(groups).flat())] : Object.keys(groups);
+            if (!opts.includes(n.target)) n.target = opts[0];
+            select(row, opts, n.target, v => {
+              n.target = v;
+              preview()
+            });
+            if (n.type === 'N_OF') input(row, n.n, v => {
+              n.n = Number(v);
+              preview()
+            }, 'number')
+          }
+        }
+        draw(root, host);
+        preview()
+      }
+
+      function renderContext() {
+        const schema = current();
+        $('simulationScope').textContent = 'Published rules for ' + schema.code + ' v' + schema.version;
+        simulationRequest++;
+        clearDecision();
+        let host = $('context');
+        host.replaceChildren();
+        for (let f of schema.fields) {
+          let row = el('label', f.label +(f.requiredInContext ? ' (required) ' : ' (optional) '), host);
+          let opts = f.kind === 'boolean' ? ['true', 'false'] : f.options;
+          let e = opts.length ? select(row, opts, opts[0], () => {}) : input(row, '', () => {}, f.kind === 'number' ? 'number' : 'text');
+          e.dataset.key = f.key;
+          e.required = !!f.requiredInContext
+        }
+        let s = $('signers');
+        s.replaceChildren();
+        for (let u of new Set(Object.values(groups).flat())) {
+          let l = el('label', null, s), i = el('input', null, l);
+          i.type = 'checkbox';
+          i.value = u;
+          el('span', u, l)
+        }
+      }
+
+      function renderRules() {
+        const code = current().code;
+        const host = $('rules');
+        const rows = ruleRows.filter(rule => rule.code === code);
+        $('rulesScope').textContent = code + ' · all schema versions';
+        host.replaceChildren();
+        if (!rows.length) el('p', 'No rules for this flow.', host);
+        for (const r of rows) {
+          const p = JSON.parse(r.json);
+          const line = el('div', p.name + ' v' + r.version + ' — ' + r.status + ' · schema v' + r.schemaVersion + ' ', host);
+          button(line, 'Load as new version', () => {
+            editing = r.id;
+            $('type').value = schemas.findIndex(s => s.code === r.code && s.version === r.schemaVersion);
+            $('name').value = p.name;
+            $('priority').value = p.priority;
+            criteria = p.criteria;
+            root = p.expression;
+            renderCriteria();
+            renderTree();
+            renderContext();
+            $('name').focus();
+          });
+          if (r.status === 'Draft') button(line, 'Publish', () => run(async() => {
+            await api('rules/' + r.id + '/' + r.version + '/publish', 'POST', {
+              name: $('checker').value
+            });
+            await refresh()
+          }))
+        }
+      }
+
+      async function refresh() {
+        const previous = current();
+        [schemas, groups, ruleRows] = await Promise.all([api('schemas'), api('groups'), api('rules')]);
+        $('type').replaceChildren();
+        schemas.forEach((schema, index) => {
+          const option = el('option', schema.code + ' v' + schema.version, $('type'));
+          option.value = index;
+        });
+        const selected = schemas.findIndex(schema => schema.code === previous?.code && schema.version === previous.version);
+        $('type').value = Math.max(selected, 0);
+        $('groups').textContent = JSON.stringify(groups);
+        renderRules();
+        refreshWorkflowDrafts();
+        renderCriteria();
+        renderTree();
+        renderContext()
+      }
+
+      async function run(fn) {
+        try {
+          await fn();
+          $('message').textContent = 'OK'
+        } catch (e) {
+          $('message').textContent = e.message
+        }
+      }
+      $('schema').value = JSON.stringify({
+        code: 'NEW_USE_CASE',
+        version: 1,
+        fields: [{
+          key: 'category',
+          label: 'Category',
+          kind: 'string',
+          operators: ['EQ', 'IN'],
+          options: ['A', 'B'],
+          requiredInContext: true,
+          requiredInRule: false
+        }]
+      }, null, 2);
+      $('saveSchema').onclick = () => run(async() => {
+        await api('schemas', 'POST', JSON.parse($('schema').value));
+        await refresh()
+      });
+      $('saveGroup').onclick = () => run(async() => {
+        await api('groups/' + encodeURIComponent($('groupName').value), 'PUT', $('members').value.split(',').map(x => x.trim()).filter(Boolean));
+        await refresh()
+      });
+      $('type').onchange = () => {
+        editing = null;
+        criteria = [];
+        renderRules();
+        renderCriteria();
+        renderContext()
+      };
+      $('addCriterion').onclick = () => {
+        let f = current().fields.find(f => !f.requiredInRule);
+        if (!f) return;
+        criteria.push({
+          key: f.key,
+          op: f.operators[0],
+          values: []
+        });
+        renderCriteria()
+      };
+      $('saveRule').onclick = () => run(async() => {
+        await api('rules', 'POST', {
+          id: editing,
+          code: current().code,
+          schemaVersion: current().version,
+          policy: policy(),
+          actor: $('maker').value
+        });
+        await refresh()
+      });
+      $('newRule').onclick = () => {
+        editing = null;
+        criteria = [];
+        root = {
+          type: 'N_OF',
+          target: Object.keys(groups)[0],
+          n: 1
+        };
+        $('name').value = '';
+        renderCriteria();
+        renderTree()
+      };
+      function clearDecision(message = '') {
+        $('decision').textContent = message;
+        $('result').textContent = '';
+        $('resultDetails').open = false;
+        $('resultDetails').hidden = true;
+      }
+
+      $('simulate').onclick = () => run(async () => {
+        const request = ++simulationRequest;
+        clearDecision('Evaluating…');
+        try {
+          const result = await api('simulate', 'POST', testInput());
+          if (request !== simulationRequest) return;
+          $('decision').textContent = result.approved ? 'Approved (true)' : 'Denied (false)';
+          $('result').textContent = JSON.stringify(result, null, 2);
+          $('resultDetails').hidden = false;
+        } catch (error) {
+          if (request !== simulationRequest) return;
+          clearDecision('Evaluation failed. ' + error.message);
+          throw error;
+        }
+      });
+
+      function testInput() {
+        let context = {};
+        for (let e of $('context').querySelectorAll('[data-key]')) if (e.value !== '') context[e.dataset.key] = typed(current().fields.find(f => f.key === e.dataset.key), e.value);
+        return {
+          code: current().code,
+          schemaVersion: current().version,
+          context,
+          signers: [...$('signers').querySelectorAll('input:checked')].map(e => e.value)
+        }
+      }
+
+      async function refreshTests() {
+        let cases = await api('test-cases'), rows = await api('rules'), history = await api('test-executions');
+        let draft = $('testDraft'), old = draft.value;
+        draft.replaceChildren();
+        let base = el('option', 'Published', draft);
+        base.value = '';
+        for (let r of rows.filter(x => x.status === 'Draft')) {
+          let o = el('option', JSON.parse(r.json).name + ' v' + r.version + ' (' + r.code + ')', draft);
+          o.value = r.id + '/' + r.version
+        }
+        draft.value = old;
+        if (draft.selectedIndex < 0) draft.value = '';
+        $('testCases').replaceChildren();
+        for (let t of cases) {
+          let q = JSON.parse(t.json), line = el('div', t.suite + ' / ' + t.name + ' — expected ' +(q.expectedApproved ? 'Approved' : 'Not approved') + ' ', $('testCases'));
+          button(line, 'Run case', () => run(() => executeTests(t.id, null)));
+          button(line, 'Load inputs', () => {
+            let idx = schemas.findIndex(s => s.code === q.input.code && s.version === q.input.schemaVersion);
+            if (idx < 0) return;
+            $('type').value = idx;
+            $('type').onchange();
+            for (let e of $('context').querySelectorAll('[data-key]')) e.value = String(q.input.context[e.dataset.key] ?? '');
+            for (let e of $('signers').querySelectorAll('input')) e.checked = q.input.signers.includes(e.value);
+            $('testName').value = t.name;
+            $('testSuite').value = t.suite;
+            $('testExpected').value = String(q.expectedApproved)
+          })
+        }
+        $('testHistory').replaceChildren();
+        for (let h of history.reverse()) {
+          let line = el('div', (h.passed ? 'PASS' : 'FAIL') + ' · ' + h.at + ' · ' +(cases.find(t => t.id === h.caseId)?.name ?? h.caseId) + ' ', $('testHistory'));
+          button(line, 'Details', () => {
+            $('testResults').textContent = JSON.stringify(JSON.parse(h.json), null, 2)
+          })
+        }
+      }
+
+      async function executeTests(caseId, suite) {
+        let[draftId, draftVersion] = $('testDraft').value.split('/');
+        let rows = await api('test-executions', 'POST', {
+          caseId,
+          suite,
+          draftId: draftId || null,
+          draftVersion: draftVersion ? Number(draftVersion) : null
+        });
+        $('testResults').textContent = rows.filter(x => x.passed).length + '/' + rows.length + ' passed\n' + JSON.stringify(rows.map(x => ({
+          passed: x.passed,
+          ...JSON.parse(x.json)
+        })), null, 2);
+        await refreshTests()
+      }
+      $('saveTest').onclick = () => run(async() => {
+        await api('test-cases', 'POST', {
+          name: $('testName').value,
+          suite: $('testSuite').value,
+          input: testInput(),
+          expectedApproved: $('testExpected').value === 'true'
+        });
+        await refreshTests()
+      });
+      $('refreshTests').onclick = () => run(refreshTests);
+      $('runSuite').onclick = () => run(() => executeTests(null, $('testSuite').value));
+      let workflowRoot = {id: 'root', type: 'Approval', expressionPath: ''};
+      let workflowCounter = 0, requestView = null;
+      function refreshWorkflowDrafts() {
+        const control = $('workflowDraft'), previous = control.value;
+        control.replaceChildren();
+        for (const r of ruleRows.filter(r => r.status === 'Draft')) {
+          const option = el('option', JSON.parse(r.json).name + ' v' + r.version, control);
+          option.value = r.id + '/' + r.version;
+        }
+        if ([...control.options].some(o => o.value === previous)) control.value = previous;
+        renderWorkflow();
+      }
+      function workflowRows() {
+        const rows = [];
+        function visit(n, parentId, position) {
+          rows.push({id:n.id, parentId, position, type:n.type,
+            expressionPath:n.type === 'Approval' ? n.expressionPath : null});
+          (n.children || []).forEach((c,i) => visit(c,n.id,i));
+        }
+        visit(workflowRoot,null,0);
+        return rows;
+      }
+      function renderWorkflow() {
+        const host = $('workflowTree');
+        host.replaceChildren();
+        const draft = ruleRows.find(r => r.id + '/' + r.version === $('workflowDraft').value);
+        $('saveWorkflow').disabled = !draft;
+        if (!draft) { $('workflowPreview').textContent = ''; return; }
+        const paths = [];
+        function collect(n,path) {
+          paths.push({path, label:(path || 'root') + ' — ' + n.type + ' ' + (n.target || '')});
+          (n.children || []).forEach((c,i) => collect(c,path ? path+'/'+i : String(i)));
+        }
+        collect(JSON.parse(draft.json).expression,'');
+        function draw(n,parent,remove) {
+          const row = el('div',null,parent); row.className = 'node';
+          el('span',n.id+' ',row);
+          select(row,['Approval','Sequence','Parallel','Alternative'],n.type,v=>{
+            n.type=v;
+            n.children=v==='Approval'?undefined:[{id:'step-'+(++workflowCounter),type:'Approval',expressionPath:''}];
+            renderWorkflow();
+          });
+          if(remove) button(row,'Remove step',remove);
+          if(n.type==='Approval') {
+            const c=el('select',null,row);
+            for(const p of paths) { const o=el('option',p.label,c); o.value=p.path; }
+            c.value=n.expressionPath || '';
+            c.onchange=()=>{n.expressionPath=c.value; $('workflowPreview').textContent=JSON.stringify(workflowRows(),null,2);};
+          } else {
+            n.children ||= [];
+            n.children.forEach(c=>draw(c,row,()=>{n.children=n.children.filter(x=>x!==c);renderWorkflow();}));
+            button(row,'Add workflow step',()=>{n.children.push({id:'step-'+(++workflowCounter),type:'Approval',expressionPath:''});renderWorkflow();});
+          }
+        }
+        draw(workflowRoot,host);
+        $('workflowPreview').textContent=JSON.stringify(workflowRows(),null,2);
+      }
+      $('workflowDraft').onchange=()=>{workflowRoot={id:'root',type:'Approval',expressionPath:''};renderWorkflow();};
+      $('saveWorkflow').onclick=()=>run(async()=>{
+        await api('approval-requests/workflows/'+$('workflowDraft').value,'POST',workflowRows());
+      });
+      function showRequest(view) {
+        requestView=view;
+        $('requestId').value=view.id;
+        $('requestStatus').textContent=view.status+' · version '+view.version;
+        const steps=$('requestSteps'), picker=$('requestStep'), history=$('requestHistory');
+        steps.replaceChildren(); picker.replaceChildren(); history.replaceChildren();
+        const legacy=el('option','Unordered policy / no step',picker); legacy.value='';
+        function draw(n,parent) {
+          const row=el('div',n.type+' · '+n.id,parent); row.className='node';
+          if(n.type==='Approval') {
+            el('pre',JSON.stringify(n.requirement,null,2),row);
+            const active=(view.activeStepIds||[]).includes(n.id);
+            el('strong',active?'Open for signature':'Not currently open',row);
+            const o=el('option',n.id,picker);o.value=n.id;o.disabled=!active;
+          }
+          (n.children||[]).forEach(c=>draw(c,row));
+        }
+        (view.workflows||[]).forEach(w=>draw(w,steps));
+        for(const e of view.events) el('p',e.at+' · '+e.action+' · '+e.actor+(e.stepId?' · '+e.stepId:''),history);
+        $('applyRequest').disabled=!['Pending','InProgress'].includes(view.status);
+      }
+      $('startRequest').onclick=()=>run(async()=>{
+        const {code,schemaVersion,context}=testInput();
+        showRequest(await api('approval-requests','POST',{code,schemaVersion,context,
+          resourceId:$('requestResource').value,resourceVersion:$('requestResourceVersion').value,actor:$('requestActor').value}));
+      });
+      $('loadRequest').onclick=()=>run(async()=>showRequest(await api('approval-requests/'+encodeURIComponent($('requestId').value))));
+      $('applyRequest').onclick=()=>run(async()=>{
+        if(!requestView) throw Error('Start or load a request first');
+        const action=$('requestAction').value;
+        showRequest(await api('approval-requests/'+requestView.id+'/commands','POST',{
+          commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor:$('requestActor').value,
+          stepId:action==='sign'?$('requestStep').value||null:null
+        }));
+      });
+      $('name').oninput = $('priority').oninput = preview;
+      run(async() => {
+        await refresh();
+        await refreshTests()
+      });
+    
+      const studioSections=[...document.querySelectorAll('.studio-main > section')];
+      const studioPages=[
+        ['Policies',[0,1,3]],['Workflow builder',[0,4]],['Approval requests',[0,5]],
+        ['Signature simulator',[0,2]],['Administration',[6,7]],['Regression tests',[0,2,8]]
+      ];
+      function studioPage(index){
+        const [name,visible]=studioPages[index];
+        studioSections.forEach((s,i)=>s.hidden=!visible.includes(i));
+        $('studioTitle').textContent=name;
+        [...$('studioNav').children].forEach((b,i)=>{b.classList.toggle('active',i===index);b.setAttribute('aria-current',i===index?'page':'false');});
+      }
+      studioPages.forEach(([name],i)=>button($('studioNav'),name,()=>studioPage(i)));
+      studioPage(1);
+    </script>
+  </main></body>
+</html>
