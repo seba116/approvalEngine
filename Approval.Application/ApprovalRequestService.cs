@@ -99,7 +99,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             var policy = rule.ToPolicy();
             rules.Add(new RuleCandidate(rule.Id, rule.Version, rule.Code, rule.SchemaVersion, policy));
             if (reference.WorkflowNodes.Count > 0)
-                workflows.Add(BuildWorkflow(reference.WorkflowNodes, policy.Expression));
+                workflows.Add(Qualify(BuildWorkflow(reference.WorkflowNodes, policy.Expression), rule.Id, rule.Version));
         }
         return new(row.Id, row.ResourceId, row.ResourceVersion, row.Version, row.Status,
             new RequestSnapshot(row.Code, row.SchemaVersion,
@@ -162,8 +162,6 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         var groups = (await repository.List<GroupRow>(g => g.Customer == "demo"))
             .ToDictionary(g => g.Id, g => g.GetMembers());
         var definitions = await repository.List<PublishedWorkflowRow>();
-        if (selected.Length > 1 && selected.Any(x => definitions.Any(d => d.RuleId == x.Id && d.RuleVersion == x.Version)))
-            throw new ArgumentException("Workflow requests currently require one selected policy");
         var row = new ApprovalRequestRow
         {
             Id = Guid.NewGuid(), ResourceId = input.ResourceId, ResourceVersion = input.ResourceVersion,
@@ -218,33 +216,36 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             command.Actor, DateTimeOffset.UtcNow, command.StepId)).ToArray();
         if (command.Action == "sign")
         {
-            if (view.Workflows is { Length: > 0 })
+            var explicitRules = row.Rules.Where(r => r.WorkflowNodes.Count > 0)
+                .Select(r => (r.RuleId, r.RuleVersion)).ToHashSet();
+            var legacy = snapshot.Rules.Where(r => !explicitRules.Contains((r.Id, r.Version))).ToArray();
+            var workflows = view.Workflows ?? [];
+            Node Final(WorkflowNode w) => snapshot.Rules.Single(r =>
+                w.Id.StartsWith(Prefix(r.Id, r.Version), StringComparison.Ordinal)).Policy.Expression;
+            var history = view.Events.Where(e => e.Action == "sign" && e.StepId != null)
+                .Select(e => new WorkflowSignature(e.StepId!, e.Actor)).ToArray();
+            var signers = view.Events.Where(e => e.Action == "sign" && e.StepId == null)
+                .Select(e => e.Actor).ToHashSet();
+            if (command.StepId is null)
             {
-                if (command.StepId is null) throw new ArgumentException("Workflow step required");
-                var history = view.Events.Where(e => e.Action == "sign" && e.StepId != null)
-                    .Select(e => new WorkflowSignature(e.StepId!, e.Actor)).ToArray();
-                var active = view.Workflows.SelectMany(w => Workflow.ActiveSteps(w, history, snapshot.Groups)).ToArray();
-                if (!active.Any(n => n.Id == command.StepId && Eligible(n.Requirement!, command.Actor, snapshot.Groups)))
-                    throw new ArgumentException("Step is not active or actor is ineligible");
-                if (history.Any(e => e.StepId == command.StepId && e.Signer == command.Actor))
-                    throw new InvalidOperationException("Actor already signed this step");
-                var next = history.Append(new WorkflowSignature(command.StepId, command.Actor)).ToArray();
-                if (!view.Workflows.Any(w => Workflow.CanComplete(w, next, snapshot.Groups, snapshot.Rules.Single().Policy.Expression)))
-                    throw new InvalidOperationException("Signature would leave no feasible completion");
-                row.Status = view.Workflows.Any(w => Workflow.IsComplete(w, next, snapshot.Groups, snapshot.Rules.Single().Policy.Expression))
-                    ? RequestStatus.Approved : RequestStatus.InProgress;
+                if (!legacy.Any(r => Eligible(r.Policy.Expression, command.Actor, snapshot.Groups)))
+                    throw new ArgumentException("Actor is not eligible for an unordered policy");
+                if (!signers.Add(command.Actor)) throw new InvalidOperationException("Actor already signed");
             }
             else
             {
-            if (command.StepId is not null) throw new ArgumentException("Unexpected workflow step");
-            var eligible = snapshot.Rules.Any(r => Eligible(r.Policy.Expression, command.Actor, snapshot.Groups));
-            if (!eligible) throw new ArgumentException("Actor is not a candidate signer");
-            if (view.Events.Any(e => e.Action == "sign" && e.Actor == command.Actor))
-                throw new InvalidOperationException("Actor already signed");
-            var signers = events.Where(e => e.Action == "sign").Select(e => e.Actor).ToHashSet();
-            row.Status = snapshot.Rules.Any(r => Engine.Resolve(r.Policy.Expression, signers, snapshot.Groups).Any())
-                ? RequestStatus.Approved : RequestStatus.InProgress;
+                var branch = workflows.SingleOrDefault(w => Workflow.ActiveSteps(w, history, snapshot.Groups)
+                    .Any(n => n.Id == command.StepId && Eligible(n.Requirement!, command.Actor, snapshot.Groups)));
+                if (branch is null) throw new ArgumentException("Step is not active or actor is ineligible");
+                if (history.Any(e => e.StepId == command.StepId && e.Signer == command.Actor))
+                    throw new InvalidOperationException("Actor already signed this step");
+                history = history.Append(new WorkflowSignature(command.StepId, command.Actor)).ToArray();
+                if (!Workflow.CanComplete(branch, history, snapshot.Groups, Final(branch)))
+                    throw new InvalidOperationException("Signature would leave no feasible completion in this policy");
             }
+            row.Status = legacy.Any(r => Engine.Resolve(r.Policy.Expression, signers, snapshot.Groups).Any()) ||
+                workflows.Any(w => Workflow.IsComplete(w, history, snapshot.Groups, Final(w)))
+                ? RequestStatus.Approved : RequestStatus.InProgress;
         }
         else row.Status = command.Action switch
         {
@@ -260,6 +261,13 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         await tx.CommitAsync();
         return await View(row);
     }
+
+    private static string Prefix(Guid id, int version) => $"{id:N}/{version}/";
+    private static WorkflowNode Qualify(WorkflowNode node, Guid id, int version) => node with
+    {
+        Id = Prefix(id, version) + node.Id,
+        Children = node.Children?.Select(child => Qualify(child, id, version)).ToArray()
+    };
 
     internal static WorkflowNode BuildWorkflow(List<RequestWorkflowNodeRow> rows, Node expression)
     {
