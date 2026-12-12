@@ -128,6 +128,9 @@ test('studio execution captures ordered progress', async ({ page, request }) => 
   await page.locator('#requestId').fill(id);
   await page.locator('#loadRequest').click();
   await expect(page.locator('#requestStatus')).toContainText('InProgress');
+  await expect(page.locator('#type option:checked')).toHaveText('PAYMENT_VALIDATION v1');
+  await expect(page.locator('#context [data-key="amount"]')).toHaveValue('100');
+  await expect(page.locator('#context [data-key="currency"]')).toHaveValue('EUR');
   await page.locator('#requestActor').fill('Bob');
   await page.locator('#requestStep').selectOption({index:2});
   await page.locator('#applyRequest').click();
