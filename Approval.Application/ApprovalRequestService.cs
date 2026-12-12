@@ -3,10 +3,10 @@ namespace Approval.Application;
 public enum RequestStatus { Pending, InProgress, Approved, Rejected, Cancelled, Expired }
 public sealed record StartApprovalRequest(string Code, int SchemaVersion,
     Dictionary<string, FieldValue> Context, string ResourceId, string ResourceVersion, string Actor);
-public sealed record RequestEvent(Guid CommandId, string Action, string Actor, DateTimeOffset At);
+public sealed record RequestEvent(Guid CommandId, string Action, string Actor, DateTimeOffset At, string? StepId = null);
 public sealed record RequestSnapshot(string Code, int SchemaVersion,
     Dictionary<string, FieldValue> Context, RuleCandidate[] Rules, Dictionary<string, string[]> Groups);
-public sealed record RequestCommand(Guid CommandId, int ExpectedVersion, string Action, string Actor);
+public sealed record RequestCommand(Guid CommandId, int ExpectedVersion, string Action, string Actor, string? StepId = null);
 public sealed record RequestView(Guid Id, string ResourceId, string ResourceVersion,
     int Version, RequestStatus Status, RequestSnapshot Snapshot, RequestEvent[] Events);
 
@@ -54,6 +54,16 @@ public sealed class RequestRuleRow
 {
     public Guid RuleId { get; set; }
     public int RuleVersion { get; set; }
+    public List<RequestWorkflowNodeRow> WorkflowNodes { get; set; } = [];
+}
+
+public sealed class RequestWorkflowNodeRow
+{
+    public string Id { get; set; } = "";
+    public string? ParentId { get; set; }
+    public int Position { get; set; }
+    public WorkflowNodeType Type { get; set; }
+    public string? ExpressionPath { get; set; }
 }
 
 public sealed class RequestGroupRow
@@ -92,7 +102,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
                 row.Context.ToDictionary(x => x.Key, x => x.ToValue()), rules.ToArray(),
                 row.Groups.ToDictionary(x => x.Name, x => x.Members.Select(m => m.Name).ToArray())),
             row.Events.OrderBy(x => x.Position).Select(x =>
-                new RequestEvent(x.CommandId, x.Action, x.Actor, x.At)).ToArray());
+                new RequestEvent(x.CommandId, x.Action, x.Actor, x.At, x.StepId)).ToArray());
     }
 
     public async Task<RequestView> Start(StartApprovalRequest input)
@@ -148,7 +158,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         var previous = view.Events.FirstOrDefault(e => e.CommandId == command.CommandId);
         if (previous is not null)
         {
-            if (previous.Actor != command.Actor || previous.Action != command.Action)
+            if (previous.Actor != command.Actor || previous.Action != command.Action || previous.StepId != command.StepId)
                 throw new InvalidOperationException("Command ID reused with different payload");
             return view;
         }
@@ -158,9 +168,11 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             throw new InvalidOperationException("Request is terminal");
         var snapshot = view.Snapshot;
         var events = view.Events.Append(new RequestEvent(command.CommandId, command.Action,
-            command.Actor, DateTimeOffset.UtcNow)).ToArray();
+            command.Actor, DateTimeOffset.UtcNow, command.StepId)).ToArray();
         if (command.Action == "sign")
         {
+            if (command.StepId is not null)
+                throw new ArgumentException("Explicit workflow steps are not configured yet");
             var eligible = snapshot.Rules.Any(r => Eligible(r.Policy.Expression, command.Actor, snapshot.Groups));
             if (!eligible) throw new ArgumentException("Actor is not a candidate signer");
             if (view.Events.Any(e => e.Action == "sign" && e.Actor == command.Actor))
@@ -177,7 +189,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             _ => throw new ArgumentException("Unknown command")
         };
         row.Events.Add(new RequestEventRow { Position = row.Version, CommandId = command.CommandId,
-            Action = command.Action, Actor = command.Actor, At = events[^1].At });
+            Action = command.Action, Actor = command.Actor, At = events[^1].At, StepId = command.StepId });
         row.Version++;
         await repository.SaveChangesAsync();
         await tx.CommitAsync();
