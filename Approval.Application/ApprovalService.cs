@@ -92,7 +92,16 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         var s = await approvalRepository.Find<SchemaRow>(r.Code, r.SchemaVersion);
         try
         {
-            PolicyValidator.Validate(r.ToPolicy(), s!.ToSchema(), await Groups());
+            var groups = await Groups();
+            var policy = r.ToPolicy();
+            PolicyValidator.Validate(policy, s!.ToSchema(), groups);
+            var definition = await approvalRepository.Find<PublishedWorkflowRow>(id, version);
+            if (definition is not null)
+            {
+                var workflow = ApprovalRequestService.BuildWorkflow(definition.Nodes, policy.Expression);
+                if (!Workflow.CanComplete(workflow, [], groups, policy.Expression))
+                    return BadRequest("Workflow cannot satisfy the policy with current group memberships");
+            }
         }
         catch (Exception e)
         {
