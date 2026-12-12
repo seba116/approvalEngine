@@ -72,4 +72,50 @@ internal static class ContractMapper
         Selected = x.Selected.Select(r => new Wire.SelectedRule { Id = r.Id, Version = r.Version, Name = r.Name, Priority = r.Priority, Used = r.Used?.ToList() }).ToList(),
         Configuration = x.Configuration.Select(r => new Wire.RuleVersion { Id = r.Id, Version = r.Version, Status = ParseWire<Wire.RuleVersionStatus>(r.Status) }).ToList(),
         Groups = MapGroups(x.Groups) };
+    public static App.StartApprovalRequest ToApplication(Wire.StartApprovalRequest x) => new(
+        x.Code, x.SchemaVersion, x.Context.ToDictionary(p => p.Key, p => Scalar(p.Value)),
+        x.ResourceId, x.ResourceVersion, x.Actor);
+    public static App.RequestCommand ToApplication(Wire.ApprovalRequestCommand x) => new(
+        x.CommandId, x.ExpectedVersion, WireName(x.Action), x.Actor, x.StepId);
+    public static App.RequestWorkflowNodeRow ToApplication(Wire.WorkflowDefinitionNode x) => new()
+    {
+        Id = x.Id, ParentId = x.ParentId, Position = x.Position,
+        Type = Enum.Parse<WorkflowNodeType>(WireName(x.Type), true), ExpressionPath = x.ExpressionPath
+    };
+    static object ScalarWire(FieldValue x) => JsonSerializer.SerializeToElement(x, payloadOptions);
+    static Wire.SignatureNode ToWire(Node x) => new()
+    {
+        Type = ParseWire<Wire.SignatureNodeType>(x.Type switch {
+            SignatureNodeType.NOf => "N_OF", SignatureNodeType.AllOf => "ALL_OF", _ => x.Type.ToString() }),
+        Target = x.Target, N = x.N, Children = x.Children?.Select(ToWire).ToList()
+    };
+    static Wire.Policy ToWire(Policy x) => new()
+    {
+        Name = x.Name, Priority = x.Priority, Expression = ToWire(x.Expression),
+        Criteria = x.Criteria.Select(c => new Wire.Criterion { Key = c.Key,
+            Op = ParseWire<Wire.CriterionOperator>(c.Op.ToString()), Values = c.Values.Select(ScalarWire).ToList() }).ToList()
+    };
+    static Wire.WorkflowExecutionNode ToWire(WorkflowNode x) => new()
+    {
+        Id = x.Id, Type = ParseWire<Wire.WorkflowNodeType>(x.Type.ToString()),
+        Requirement = x.Requirement is null ? null : ToWire(x.Requirement),
+        Children = x.Children?.Select(ToWire).ToList()
+    };
+    public static Wire.ApprovalRequestView ToWire(App.RequestView x) => new()
+    {
+        Id = x.Id, ResourceId = x.ResourceId, ResourceVersion = x.ResourceVersion, Version = x.Version,
+        Status = ParseWire<Wire.ApprovalRequestStatus>(x.Status.ToString()),
+        Snapshot = new Wire.ApprovalRequestSnapshot {
+            Code = x.Snapshot.Code, SchemaVersion = x.Snapshot.SchemaVersion,
+            Context = x.Snapshot.Context.ToDictionary(p => p.Key, p => ScalarWire(p.Value)),
+            Groups = MapGroups(x.Snapshot.Groups),
+            Rules = x.Snapshot.Rules.Select(r => new Wire.ApprovalRequestPolicy {
+                Id = r.Id, Version = r.Version, Code = r.Code, SchemaVersion = r.SchemaVersion, Policy = ToWire(r.Policy)
+            }).ToList()
+        },
+        Events = x.Events.Select(e => new Wire.ApprovalRequestEvent {
+            CommandId = e.CommandId, Action = e.Action, Actor = e.Actor, At = e.At, StepId = e.StepId
+        }).ToList(),
+        Workflows = (x.Workflows ?? []).Select(ToWire).ToList()
+    };
 }
