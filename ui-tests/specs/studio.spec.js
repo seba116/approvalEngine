@@ -39,6 +39,11 @@ test('studio renders nested combination rules inside approval steps',async({page
 });
 
 test('studio captures complex sequence parallel alternative workflow',async({page,request})=>{
+  await page.goto('/');
+  await page.locator('#groupName').fill('StudioDemoSigners');
+  await page.locator('#members').fill('TreasuryDemo, RiskDemo, ComplianceDemo, LegalDemo, LegalBackupDemo, DirectorDemo, ExecutiveDemo');
+  await page.locator('#saveGroup').click();
+  await expect(page.locator('#groups')).toContainText('TreasuryDemo');
   const response=await request.post('/api/rules',{data:{
     code:'PAYMENT_VALIDATION',schemaVersion:1,actor:'studio-maker',
     policy:{name:'Complex payment workflow',priority:0,
