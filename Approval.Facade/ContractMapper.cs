@@ -116,6 +116,11 @@ internal static class ContractMapper
         Events = x.Events.Select(e => new Wire.ApprovalRequestEvent {
             CommandId = e.CommandId, Action = e.Action, Actor = e.Actor, At = e.At, StepId = e.StepId
         }).ToList(),
+        ActiveStepIds = x.Status is App.RequestStatus.Pending or App.RequestStatus.InProgress
+            ? (x.Workflows ?? []).SelectMany(w => Workflow.ActiveSteps(w,
+                x.Events.Where(e => e.Action == "sign" && e.StepId != null)
+                    .Select(e => new WorkflowSignature(e.StepId!, e.Actor)).ToArray(), x.Snapshot.Groups))
+                .Select(n => n.Id).ToList() : [],
         Workflows = (x.Workflows ?? []).Select(ToWire).ToList()
     };
 }
