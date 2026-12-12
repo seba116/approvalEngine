@@ -44,13 +44,13 @@ test('studio captures complex sequence parallel alternative workflow',async({pag
     policy:{name:'Complex payment workflow',priority:0,
       criteria:[{key:'amount',op:'BETWEEN',values:[500000,1000000]}],
       expression:{type:'AND',children:[
-        {type:'N_OF',target:'Treasury',n:2},
+        {type:'N_OF',target:'CEO',n:2},
         {type:'AND',children:[{type:'USER',target:'Alice'},{type:'USER',target:'Bob'}]},
-        {type:'OR',children:[{type:'N_OF',target:'CEO',n:2},{type:'USER',target:'Emma'}]},
-        {type:'OR',children:[{type:'N_OF',target:'CEO',n:2},{type:'AND',children:[{type:'USER',target:'Sarah'},{type:'N_OF',target:'Treasury',n:2}]}]}
+        {type:'OR',children:[{type:'N_OF',target:'CEO',n:2},{type:'USER',target:'Alice'}]},
+        {type:'OR',children:[{type:'N_OF',target:'CEO',n:2},{type:'AND',children:[{type:'USER',target:'Bob'},{type:'N_OF',target:'CEO',n:2}]}]}
       ]}}
   }});
-  expect(response.ok()).toBeTruthy();
+  expect(response.ok(),await response.text()).toBeTruthy();
   const draft=await response.json();
   await page.setViewportSize({width:1920,height:1200});
   await page.goto('/studio.html');
@@ -71,6 +71,6 @@ test('studio captures complex sequence parallel alternative workflow',async({pag
   await expect(canvas.locator('[data-kind="Approval"]')).toHaveCount(5);
   await expect(canvas.locator('[data-kind="Parallel"]')).toHaveCount(1);
   await expect(canvas.locator('[data-kind="Alternative"]')).toHaveCount(1);
-  await expect(canvas).toContainText('2 OF Treasury');
+  await expect(canvas).toContainText('2 OF CEO');
   await page.screenshot({path:test.info().outputPath('studio-complex-workflow.png'),fullPage:true});
 });
