@@ -25,6 +25,19 @@ public static class Workflow
             Engine.Resolve(finalRequirement, a.Users, groups).Any());
     }
 
+    public static IEnumerable<WorkflowNode> ActiveSteps(WorkflowNode root,
+        IReadOnlyList<WorkflowSignature> history, IReadOnlyDictionary<string, string[]> groups)
+    {
+        if (IsComplete(root, history, groups)) yield break;
+        if (root.Type == WorkflowNodeType.Approval) { yield return root; yield break; }
+        foreach (var child in root.Children!)
+        {
+            if (IsComplete(child, history, groups)) continue;
+            foreach (var step in ActiveSteps(child, history, groups)) yield return step;
+            if (root.Type == WorkflowNodeType.Sequence) yield break;
+        }
+    }
+
     public static void Validate(WorkflowNode root)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
