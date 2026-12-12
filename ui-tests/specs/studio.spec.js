@@ -35,4 +35,5 @@ test('studio renders nested combination rules inside approval steps',async({page
   await page.getByRole('button',{name:'Add approval step',exact:true}).click();
   await expect(canvas.locator('.workflow-block')).toHaveCount(2);
   await expect(canvas.locator('.combination')).toBeVisible();
+  await page.screenshot({path:test.info().outputPath('studio-workflow.png'),fullPage:true});
 });
