@@ -18,7 +18,7 @@ public class ApprovalRequestPersistenceTests
         var repository = new EfApprovalRepository(db);
         var configuration = new ApprovalService(repository);
         var service = new ApprovalRequestService(repository);
-        var policy = new Policy("Ordered alternative", 0, [],
+        var policy = new Policy("Ordered alternative", 0, [new Criterion("amount", CriterionOperator.Between, [new FieldValue.Number(0), new FieldValue.Number(100000)])],
             new Node(SignatureNodeType.And, Children: [
                 new Node(SignatureNodeType.User, "Alice"), new Node(SignatureNodeType.User, "Bob")]));
         var draft = await configuration.SaveDraft(new DraftRequest(null, "PAYMENT_VALIDATION", 1, policy, "Maker"));
