@@ -83,4 +83,38 @@ public class ApprovalRequestPersistenceTests
             Assert.Contains("John", result.Snapshot.Groups["CEO"]);
         }
     }
+
+    [Fact]
+    public async Task ExistingRelationalDatabaseGainsRequestTablesWithoutLosingPolicies()
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<Store>().UseSqlite(connection).Options;
+        await using (var db = new Store(options))
+        {
+            await DemoData.Initialize(db, ApprovalJson.CreateOptions());
+            await db.Database.ExecuteSqlRawAsync("""
+                DROP TABLE RequestWorkflowNodes;
+                DROP TABLE RequestGroupMembers;
+                DROP TABLE RequestEvents;
+                DROP TABLE RequestContext;
+                DROP TABLE RequestGroups;
+                DROP TABLE RequestRules;
+                DROP TABLE ApprovalRequests;
+                DROP TABLE PublishedWorkflowNodes;
+                DROP TABLE PublishedWorkflows;
+                """);
+        }
+        await using (var db = new Store(options))
+        {
+            await DemoData.Initialize(db, ApprovalJson.CreateOptions());
+            var service = new ApprovalRequestService(new EfApprovalRepository(db));
+            var request = await service.Start(new("PAYMENT_VALIDATION", 1,
+                new Dictionary<string, FieldValue> { ["amount"] = new FieldValue.Number(100),
+                    ["currency"] = new FieldValue.Text("EUR") }, "migration-payment", "1", "Maker"));
+            Assert.Equal(RequestStatus.Pending, request.Status);
+            Assert.Equal(RequestStatus.Approved, (await service.Apply(request.Id,
+                new(Guid.NewGuid(), 1, "sign", "John"))).Status);
+        }
+    }
 }
