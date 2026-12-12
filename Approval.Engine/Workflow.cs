@@ -38,6 +38,44 @@ public static class Workflow
         }
     }
 
+    // Check whether a prefix can still be extended using the frozen membership.
+    // Append potential signatures only to currently active steps; preserve real history.
+    public static bool CanComplete(WorkflowNode root, IReadOnlyList<WorkflowSignature> history,
+        IReadOnlyDictionary<string, string[]> groups, Node? finalRequirement = null)
+    {
+        Validate(root);
+        var users = groups.Values.SelectMany(x => x).ToHashSet();
+        void Collect(Node n)
+        {
+            if (n.Type == SignatureNodeType.User && n.Target != null) users.Add(n.Target);
+            foreach (var child in n.Children ?? []) Collect(child);
+        }
+        void Visit(WorkflowNode n)
+        {
+            if (n.Requirement != null) Collect(n.Requirement);
+            foreach (var child in n.Children ?? []) Visit(child);
+        }
+        Visit(root);
+        // A bounded search fails closed rather than allowing an unverified transition.
+        int budget = 10000;
+        bool Search(IReadOnlyList<WorkflowSignature> prefix)
+        {
+            if (--budget < 0) throw new InvalidOperationException("Workflow feasibility search limit exceeded");
+            if (IsComplete(root, prefix, groups, finalRequirement)) return true;
+            foreach (var step in ActiveSteps(root, prefix, groups))
+            {
+                foreach (var allocation in Engine.Resolve(step.Requirement!, users, groups))
+                {
+                    var additions = allocation.Where(user => !prefix.Any(e => e.StepId == step.Id && e.Signer == user))
+                        .Select(user => new WorkflowSignature(step.Id, user)).ToArray();
+                    if (additions.Length > 0 && Search(prefix.Concat(additions).ToArray())) return true;
+                }
+            }
+            return false;
+        }
+        return Search(history);
+    }
+
     public static void Validate(WorkflowNode root)
     {
         var ids = new HashSet<string>(StringComparer.Ordinal);
