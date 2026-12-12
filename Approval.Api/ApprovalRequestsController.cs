@@ -11,6 +11,10 @@ namespace Approval.Api;
 [Route("api/approval-requests")]
 public sealed class ApprovalRequestsController(ApprovalRequestService service) : ControllerBase
 {
+    [HttpPost("workflows/{ruleId:guid}/{version:int}")]
+    public Task<IActionResult> Configure(Guid ruleId, int version, RequestWorkflowNodeRow[] nodes) =>
+        Execute(async () => { await service.ConfigureWorkflow(ruleId, version, nodes); return NoContent(); });
+
     [HttpPost]
     public Task<IActionResult> Start([FromBody] JsonElement body) => Execute(async () =>
     {
