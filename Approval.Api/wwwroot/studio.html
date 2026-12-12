@@ -91,6 +91,11 @@
       .signature-branches>div{flex:1 1 100px;min-width:0}.signature-members{display:flex;flex-wrap:wrap;gap:4px;justify-content:center;margin-top:8px}
       .signature-member{font-size:12px;border:1px solid #cbd9ee;border-radius:12px;padding:3px 8px;background:white}
       .workflow-arrow{text-align:center;color:#7185a5;margin:5px}.step-state{font-size:12px;font-weight:600;color:#64748b}.step-open{color:#17643c}.step-closed{opacity:.8}
+      .workflow-block[data-kind="Parallel"]>.workflow-children,.workflow-block[data-kind="Alternative"]>.workflow-children{display:flex;flex-wrap:wrap;gap:8px;border-left:0;border-top:2px solid #aebed8;padding:8px 0 0;margin:8px 0}
+      .workflow-children>.workflow-block{min-width:0;flex:1 1 150px}
+      .workflow-heading{font-weight:650;text-align:left;max-width:100%;overflow-wrap:anywhere}
+      .workflow-feedback{color:#a12727;font-size:14px}
+      .signature-member.signed{background:#e5f6ea;border-color:#78bba5;color:#17643c}
     </style>
   </head>
   <body><nav class='studio-nav' aria-label='Studio navigation'><h2>◇ Approval Studio</h2><div id='studioNav'></div><a href='/'>← Classic interface</a></nav><main class='studio-main'>
@@ -141,7 +146,7 @@
         <div class="studio-canvas"><div class="endpoint">Start</div><div class="connector">↓</div><div id="workflowTree"></div><div class="connector">↓</div><div class="endpoint">Approve</div></div>
         <aside class="studio-panel"><h3>Properties</h3><div id="studioProperties"><p class="muted">Select a draft policy to configure its workflow.</p></div></aside>
       </div>
-      <button id="saveWorkflow">Attach workflow to draft</button>
+      <p id="workflowFeedback" class="workflow-feedback" role="status"></p><button id="saveWorkflow">Attach workflow to draft</button>
       <details><summary>Definition preview</summary><pre id="workflowPreview"></pre></details>
     </section>
     <section>
@@ -631,7 +636,13 @@
         visit(workflowRoot,null,0);
         return rows;
       }
-      function signatureDiagram(node,host,membership){
+      function expressionLabel(n){
+        if(!n)return 'Unselected requirement';
+        const t=String(n.type).replaceAll('_','').toUpperCase();
+        if(t==='AND'||t==='OR')return (n.children||[]).map(expressionLabel).join(t==='AND'?' + ':' or ');
+        return t==='NOF'?n.n+' of '+n.target:t==='ALLOF'?'All of '+n.target:n.target||t;
+      }
+      function signatureDiagram(node,host,membership,signers=null){
         const panel=el('div',null,host);panel.className='combination';
         el('div','Combination rule',panel).className='combination-title';
         function draw(n,parent){
@@ -646,7 +657,8 @@
             el('strong',type==='NOF'?n.n+' OF '+n.target:type==='ALLOF'?'ALL OF '+n.target:n.target||type,leaf);
             const members=type==='USER'?[n.target]:(membership[n.target]||[]);
             const chips=el('div',null,leaf);chips.className='signature-members';
-            members.forEach(u=>el('span',u,chips).className='signature-member');
+            members.forEach(u=>el('span',u,chips).className='signature-member'+(signers?.has(u)?' signed':''));
+            if(signers){const count=[...new Set(members)].filter(u=>signers.has(u)).length;el('div',count+' / '+(type==='NOF'?n.n:new Set(members).size)+' eligible signatures recorded',leaf).className='muted';}
             if(type==='NOF')el('div','Distinct signatures required',leaf).className='muted';
           }
         }
@@ -681,7 +693,8 @@
         });
         function draw(n,parent){
           const row=el('div',null,parent);row.className='workflow-block'+(n===selected?' selected':'');row.dataset.kind=n.type;
-          const heading=el('button',n.type+' · '+n.id,row);heading.onclick=()=>{studioSelected=n.id;renderWorkflow();};
+          const heading=el('button',n.type+' · '+n.id,row);heading.className='workflow-heading';
+          el('div',n.type==='Approval'?expressionLabel(paths.find(p=>p.path===(n.expressionPath||''))?.node):descriptions[kinds.indexOf(n.type)],row).className='muted';heading.onclick=()=>{studioSelected=n.id;renderWorkflow();};
           if(n.type==='Approval')signatureDiagram(paths.find(p=>p.path===(n.expressionPath||''))?.node,row,groups);
           else{
             row.ondragover=e=>{e.preventDefault();e.stopPropagation();};
@@ -713,9 +726,12 @@
           button(props,'Move down',()=>move(1)).disabled=index===parent.children.length-1;
           button(props,'Remove step',()=>{parent.children=parent.children.filter(c=>c!==selected);studioSelected=parent.id;renderWorkflow();});
         }
+        const issues=[];
+        function validate(n){if(n.type==='Approval'){if(!paths.some(p=>p.path===(n.expressionPath||'')))issues.push(n.id+': select a valid requirement.');}else if(!(n.children||[]).length)issues.push(n.id+': add at least one child.');(n.children||[]).forEach(validate);}
+        validate(workflowRoot);$('workflowFeedback').textContent=issues.join(' ');$('saveWorkflow').disabled=issues.length>0;
         $('workflowPreview').textContent=JSON.stringify(workflowRows(),null,2);
       }
-      $('workflowDraft').onchange=()=>{workflowRoot={id:'root',type:'Approval',expressionPath:''};renderWorkflow();};
+      $('workflowDraft').onchange=()=>{workflowRoot={id:'root',type:'Approval',expressionPath:''};workflowCounter=0;studioSelected='root';renderWorkflow();};
       $('saveWorkflow').onclick=()=>run(async()=>{
         await api('approval-requests/workflows/'+$('workflowDraft').value,'POST',workflowRows());
       });
@@ -727,16 +743,19 @@
         steps.replaceChildren(); picker.replaceChildren(); history.replaceChildren();
         const legacy=el('option','Unordered policy / no step',picker); legacy.value='';
         function draw(n,parent) {
-          const row=el('div',n.type+' · '+n.id,parent); row.className='node';
+          const row=el('div',n.type+' · '+n.id,parent); row.className='workflow-block';row.dataset.kind=n.type;
           if(n.type==='Approval') {
-            signatureDiagram(n.requirement,row,view.snapshot.groups);
+            const signatures=view.events.filter(e=>e.action==='sign'&&e.stepId===n.id);
+            const signers=new Set(signatures.map(e=>e.actor));
+            el('strong',expressionLabel(n.requirement),row);
+            signatureDiagram(n.requirement,row,view.snapshot.groups,signers);
+            el('p',signers.size+' distinct signers recorded · eligibility counts are not allocated signatures',row).className='muted';
             const active=(view.activeStepIds||[]).includes(n.id);
             el('strong',active?'Open for signature':'Not currently open',row).className='step-state '+(active?'step-open':'step-closed');
-            const signatures=view.events.filter(e=>e.action==='sign'&&e.stepId===n.id);
             if(signatures.length)el('p','Collected: '+signatures.map(e=>e.actor).join(', '),row);
-            const o=el('option',n.id,picker);o.value=n.id;o.disabled=!active;
+            const o=el('option',n.id+' · '+expressionLabel(n.requirement),picker);o.value=n.id;o.disabled=!active;
           }
-          (n.children||[]).forEach(c=>draw(c,row));
+          if(n.children?.length){const children=el('div',null,row);children.className='workflow-children';n.children.forEach((c,i)=>{if(i&&n.type==='Sequence')el('div','↓',children).className='workflow-arrow';draw(c,children);});}
         }
         (view.workflows||[]).forEach(w=>draw(w,steps));
         for(const e of view.events) el('p',e.at+' · '+e.action+' · '+e.actor+(e.stepId?' · '+e.stepId:''),history);
