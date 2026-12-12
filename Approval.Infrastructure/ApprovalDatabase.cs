@@ -24,20 +24,32 @@ static class ApprovalDatabase
                     await MigrateLegacyRows(db, json, tables);
             }
 
-            await db.Database.ExecuteSqlRawAsync("""
-                CREATE TABLE IF NOT EXISTS ApprovalRequests (
-                    Id TEXT NOT NULL PRIMARY KEY,
-                    Customer TEXT NOT NULL,
-                    ResourceId TEXT NOT NULL,
-                    ResourceVersion TEXT NOT NULL,
-                    Version INTEGER NOT NULL,
-                    Status INTEGER NOT NULL,
-                    SnapshotJson TEXT NOT NULL,
-                    EventsJson TEXT NOT NULL
-                );
-                CREATE INDEX IF NOT EXISTS IX_ApprovalRequests_Customer_ResourceId_ResourceVersion
-                    ON ApprovalRequests(Customer, ResourceId, ResourceVersion);
-                """);
+            // Add only the new request tables and indexes to existing relational databases.
+            // Use the EF model's generated DDL to keep composite keys and mappings aligned.
+            var requestTables = new HashSet<string> { "ApprovalRequests", "RequestContext",
+                "RequestRules", "RequestGroups", "RequestGroupMembers", "RequestEvents" };
+            var requestColumns = await db.Database.SqlQueryRaw<string>(
+                "SELECT name AS Value FROM pragma_table_info('ApprovalRequests')").ToListAsync();
+            if (requestColumns.Contains("SnapshotJson"))
+            {
+                // Earlier draft schema was never released. Do not silently discard its data.
+                var count = await db.Database.SqlQueryRaw<int>(
+                    "SELECT COUNT(*) AS Value FROM ApprovalRequests").SingleAsync();
+                if (count != 0) throw new InvalidOperationException("Draft JSON requests require explicit migration");
+                await db.Database.ExecuteSqlRawAsync("DROP TABLE ApprovalRequests");
+            }
+            var existing = (await db.Database.SqlQueryRaw<string>(
+                "SELECT name AS Value FROM sqlite_master WHERE type = 'table'").ToListAsync()).ToHashSet();
+            foreach (var statement in db.Database.GenerateCreateScript().Split(';', StringSplitOptions.RemoveEmptyEntries))
+            {
+                var sql = statement.Trim();
+                if (requestTables.Any(t => sql.StartsWith($"CREATE TABLE \"{t}\"", StringComparison.Ordinal) && !existing.Contains(t)))
+                    await db.Database.ExecuteSqlRawAsync(sql);
+                else if ((sql.StartsWith("CREATE INDEX ") || sql.StartsWith("CREATE UNIQUE INDEX ")) &&
+                    requestTables.Any(t => sql.Contains($" ON \"{t}\"(") || sql.Contains($" ON \"{t}\" (")))
+                    await db.Database.ExecuteSqlRawAsync(sql.Replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ")
+                        .Replace("CREATE UNIQUE INDEX ", "CREATE UNIQUE INDEX IF NOT EXISTS "));
+            }
             await tx.CommitAsync();
         }
         finally
