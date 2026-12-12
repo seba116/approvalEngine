@@ -27,7 +27,7 @@ static class ApprovalDatabase
             // Add only the new request tables and indexes to existing relational databases.
             // Use the EF model's generated DDL to keep composite keys and mappings aligned.
             var requestTables = new HashSet<string> { "ApprovalRequests", "RequestContext",
-                "RequestRules", "RequestGroups", "RequestGroupMembers", "RequestEvents", "RequestWorkflowNodes" };
+                "RequestRules", "RequestGroups", "RequestGroupMembers", "RequestEvents", "RequestWorkflowNodes", "PublishedWorkflows", "PublishedWorkflowNodes" };
             var requestColumns = await db.Database.SqlQueryRaw<string>(
                 "SELECT name AS Value FROM pragma_table_info('ApprovalRequests')").ToListAsync();
             if (requestColumns.Contains("SnapshotJson"))
