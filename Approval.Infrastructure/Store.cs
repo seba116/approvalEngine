@@ -17,6 +17,13 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
 
     protected override void OnModelCreating(ModelBuilder b)
     {
+        var workflows = b.Entity<PublishedWorkflowRow>();
+        workflows.ToTable("PublishedWorkflows");
+        workflows.HasKey(x => new { x.RuleId, x.RuleVersion });
+        workflows.HasOne<RuleRow>().WithMany().HasForeignKey(x => new { Id = x.RuleId, Version = x.RuleVersion }).OnDelete(DeleteBehavior.Restrict);
+        workflows.OwnsMany(x => x.Nodes, nodes =>
+            Rows(nodes, "PublishedWorkflowNodes", "Id", "RuleId", "RuleVersion"));
+
         var requests = b.Entity<ApprovalRequestRow>();
         requests.ToTable("ApprovalRequests");
         requests.HasKey(x => x.Id);
