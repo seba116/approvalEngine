@@ -789,6 +789,11 @@
       function studioPage(index){
         const [name,visible]=studioPages[index];
         studioSections.forEach((s,i)=>s.hidden=!visible.includes(i));
+        // Request creation shares the typed context with the signature simulator.
+        const contextHost=index===2?studioSections[5]:studioSections[2];
+        const context=$('context');
+        if(index===2) contextHost.insertBefore(context,$('startRequest'));
+        else contextHost.insertBefore(context,$('signers'));
         $('studioTitle').textContent=name;
         [...$('studioNav').children].forEach((b,i)=>{b.classList.toggle('active',i===index);b.setAttribute('aria-current',i===index?'page':'false');});
       }
