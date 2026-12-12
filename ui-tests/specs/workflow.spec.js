@@ -29,7 +29,7 @@ test('persistent ordered workflow rejects early signatures and survives reload',
   const id=await page.locator('#requestId').inputValue();
   await page.locator('#requestActor').fill('Bob');
   const early=page.locator('#requestStep option').nth(2);
-  await expect(early).toBeDisabled();
+  await expect(early).toHaveAttribute('disabled', '');
   const rejected=await request.post('/api/approval-requests/'+id+'/commands',{data:{
     commandId:require('node:crypto').randomUUID(),expectedVersion:1,action:'sign',actor:'Bob',stepId:await early.getAttribute('value')
   }});
