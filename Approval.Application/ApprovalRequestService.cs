@@ -229,6 +229,8 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
                 if (history.Any(e => e.StepId == command.StepId && e.Signer == command.Actor))
                     throw new InvalidOperationException("Actor already signed this step");
                 var next = history.Append(new WorkflowSignature(command.StepId, command.Actor)).ToArray();
+                if (!view.Workflows.Any(w => Workflow.CanComplete(w, next, snapshot.Groups, snapshot.Rules.Single().Policy.Expression)))
+                    throw new InvalidOperationException("Signature would leave no feasible completion");
                 row.Status = view.Workflows.Any(w => Workflow.IsComplete(w, next, snapshot.Groups, snapshot.Rules.Single().Policy.Expression))
                     ? RequestStatus.Approved : RequestStatus.InProgress;
             }
