@@ -753,7 +753,7 @@ components:
       enum: [Pending, InProgress, Approved, Rejected, Cancelled, Expired]
     ApprovalRequestView:
       type: object
-      required: [id, resourceId, resourceVersion, version, status, snapshot, events, workflows]
+      required: [id, resourceId, resourceVersion, version, status, snapshot, events, workflows, activeStepIds]
       properties:
         id: {type: string, format: uuid}
         resourceId: {type: string}
@@ -767,6 +767,10 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/ApprovalRequestEvent'
+        activeStepIds:
+          type: array
+          description: Workflow steps currently open for signature; actor eligibility is checked separately.
+          items: {type: string}
         workflows:
           type: array
           items:
