@@ -44,10 +44,10 @@ test('studio captures complex sequence parallel alternative workflow',async({pag
     policy:{name:'Complex payment workflow',priority:0,
       criteria:[{key:'amount',op:'BETWEEN',values:[500000,1000000]}],
       expression:{type:'AND',children:[
-        {type:'N_OF',target:'CEO',n:2},
-        {type:'AND',children:[{type:'USER',target:'Alice'},{type:'USER',target:'Bob'}]},
-        {type:'OR',children:[{type:'N_OF',target:'CEO',n:2},{type:'USER',target:'Alice'}]},
-        {type:'OR',children:[{type:'N_OF',target:'CEO',n:2},{type:'AND',children:[{type:'USER',target:'Bob'},{type:'N_OF',target:'CEO',n:2}]}]}
+        {type:'USER',target:'TreasuryDemo'},
+        {type:'AND',children:[{type:'USER',target:'RiskDemo'},{type:'USER',target:'ComplianceDemo'}]},
+        {type:'OR',children:[{type:'USER',target:'LegalDemo'},{type:'USER',target:'LegalBackupDemo'}]},
+        {type:'OR',children:[{type:'N_OF',target:'CEO',n:2},{type:'AND',children:[{type:'USER',target:'DirectorDemo'},{type:'USER',target:'ExecutiveDemo'}]}]}
       ]}}
   }});
   expect(response.ok(),await response.text()).toBeTruthy();
