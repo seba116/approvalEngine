@@ -71,6 +71,17 @@
       #workflowPreview,#preview{background:#f5f7fb;padding:12px;border-radius:8px;font-size:13px}
       #message{position:sticky;bottom:0;background:#fff;padding:12px;border-radius:8px;box-shadow:0 -2px 10px #0001}
       @media(max-width:750px){.studio-nav{position:static;width:auto}.studio-main{margin:0;padding:12px}.studio-nav button{display:inline-block;width:auto}}
+    
+      .workflow-workspace{display:grid;grid-template-columns:minmax(155px, .75fr) minmax(270px,2fr) minmax(190px,1fr);gap:14px;margin:18px 0;align-items:start}
+      .studio-panel{border:1px solid #dce3ee;border-radius:12px;padding:14px;background:white;min-width:0}
+      .studio-panel h3{margin:0 0 14px;font-size:16px}.muted{color:#63738b;font-size:13px}
+      .studio-canvas{background-color:#f5f7fb;background-image:radial-gradient(#c9d4e5 1px,transparent 1px);background-size:18px 18px;border:1px solid #dce3ee;border-radius:12px;padding:20px;min-width:0}
+      .endpoint{border:1px solid #85b99a;background:#eaf7ef;color:#22663b;border-radius:24px;padding:8px 24px;width:max-content;margin:auto;font-weight:600}.connector{text-align:center;color:#7185a5;font-size:22px}
+      #workflowTree{background:transparent;padding:4px;min-height:0}.workflow-block{border:1px solid #c6d3e8;border-radius:10px;background:white;margin:8px 0;padding:12px;cursor:pointer;overflow-wrap:anywhere}
+      .workflow-block.selected{outline:2px solid #3268df}.workflow-block[data-kind="Sequence"]{border-color:#9c85df;background:#f4f0ff}.workflow-block[data-kind="Parallel"]{border-color:#78bba5;background:#edf9f5}.workflow-block[data-kind="Alternative"]{border-color:#c49cdb;background:#faf0ff}
+      .workflow-children{padding:8px 0 0 12px;border-left:2px solid #aebed8;margin:8px 0 0 4px}.palette-item{display:block;width:100%;text-align:left;margin:8px 0;padding:12px;background:#f8faff}.palette-item small{display:block;color:#63738b;margin-top:4px}
+      .studio-panel select,.studio-panel input{max-width:100%;box-sizing:border-box;margin:6px 0}.request-workspace{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}.request-workspace h3{font-size:16px}
+      @media(max-width:1100px){.workflow-workspace{grid-template-columns:1fr 2fr}.workflow-workspace>.studio-panel:last-child{grid-column:1/-1}}@media(max-width:750px){.workflow-workspace,.request-workspace{display:block}.studio-panel{margin:10px 0}}
     </style>
   </head>
   <body><nav class='studio-nav' aria-label='Studio navigation'><h2>◇ Approval Studio</h2><div id='studioNav'></div><a href='/'>← Classic interface</a></nav><main class='studio-main'>
@@ -116,9 +127,13 @@
       <h2>Workflow builder</h2>
       <p>Attach an ordered workflow to an existing draft before publishing. Each approval step references a node in that policy's signature expression.</p>
       <label>Draft policy <select id="workflowDraft"></select></label>
-      <div id="workflowTree"></div>
+      <div class="workflow-workspace">
+        <aside class="studio-panel"><h3>Add step</h3><div id="studioPalette"></div><p class="muted">Select a composite node to add a child. Drag a block onto a composite to insert it.</p></aside>
+        <div class="studio-canvas"><div class="endpoint">Start</div><div class="connector">↓</div><div id="workflowTree"></div><div class="connector">↓</div><div class="endpoint">Approve</div></div>
+        <aside class="studio-panel"><h3>Properties</h3><div id="studioProperties"></div></aside>
+      </div>
       <button id="saveWorkflow">Attach workflow to draft</button>
-      <pre id="workflowPreview"></pre>
+      <details><summary>Definition preview</summary><pre id="workflowPreview"></pre></details>
     </section>
     <section>
       <h2>Approval request simulator</h2>
@@ -130,12 +145,11 @@
       <label>Request ID <input id="requestId"></label>
       <button id="loadRequest">Reload request</button>
       <p><output id="requestStatus" aria-live="polite"></output></p>
-      <div id="requestSteps"></div>
+      <div class="request-workspace"><div><h3>Workflow progress</h3><div id="requestSteps"></div></div><aside class="studio-panel"><h3>Audit history</h3><div id="requestHistory"></div></aside></div>
       <label>Action <select id="requestAction"><option>sign</option><option>reject</option><option>cancel</option><option>expire</option></select></label>
       <label>Step <select id="requestStep"></select></label>
       <button id="applyRequest">Submit command</button>
-      <h3>Audit history</h3>
-      <div id="requestHistory"></div>
+      
     </section>
     <section>
       <h2>Platform configuration</h2>
@@ -587,7 +601,7 @@
       $('refreshTests').onclick = () => run(refreshTests);
       $('runSuite').onclick = () => run(() => executeTests(null, $('testSuite').value));
       let workflowRoot = {id: 'root', type: 'Approval', expressionPath: ''};
-      let workflowCounter = 0, requestView = null;
+      let workflowCounter = 0, requestView = null, studioSelected = 'root';
       function refreshWorkflowDrafts() {
         const control = $('workflowDraft'), previous = control.value;
         control.replaceChildren();
@@ -620,27 +634,54 @@
           (n.children || []).forEach((c,i) => collect(c,path ? path+'/'+i : String(i)));
         }
         collect(JSON.parse(draft.json).expression,'');
-        function draw(n,parent,remove) {
-          const row = el('div',null,parent); row.className = 'node';
-          el('span',n.id+' ',row);
-          select(row,['Approval','Sequence','Parallel','Alternative'],n.type,v=>{
-            n.type=v;
-            n.children=v==='Approval'?undefined:[{id:'step-'+(++workflowCounter),type:'Approval',expressionPath:''}];
-            renderWorkflow();
-          });
-          if(remove) button(row,'Remove step',remove);
-          if(n.type==='Approval') {
-            const c=el('select',null,row);
-            for(const p of paths) { const o=el('option',p.label,c); o.value=p.path; }
-            c.value=n.expressionPath || '';
-            c.onchange=()=>{n.expressionPath=c.value; $('workflowPreview').textContent=JSON.stringify(workflowRows(),null,2);};
-          } else {
-            n.children ||= [];
-            n.children.forEach(c=>draw(c,row,()=>{n.children=n.children.filter(x=>x!==c);renderWorkflow();}));
-            button(row,'Add workflow step',()=>{n.children.push({id:'step-'+(++workflowCounter),type:'Approval',expressionPath:''});renderWorkflow();});
+        const kinds=['Approval','Sequence','Parallel','Alternative'];
+        const descriptions=['Collect signatures','Execute in order','Execute together','Complete any branch'];
+        let selected=workflowRoot;
+        function find(n){if(n.id===studioSelected)return n;for(const c of n.children||[]){const result=find(c);if(result)return result;}}
+        selected=find(workflowRoot)||workflowRoot;
+        function add(n,kind){
+          if(n.type==='Approval')return;
+          const child={id:'step-'+(++workflowCounter),type:kind,expressionPath:kind==='Approval'?'':undefined,children:kind==='Approval'?undefined:[]};
+          (n.children ||= []).push(child);studioSelected=child.id;renderWorkflow();
+        }
+        const palette=$('studioPalette');palette.replaceChildren();
+        kinds.forEach((kind,i)=>{
+          const b=button(palette,kind,()=>add(selected,kind));b.className='palette-item';b.draggable=true;b.disabled=selected.type==='Approval';
+          el('small',descriptions[i],b);b.ondragstart=e=>e.dataTransfer.setData('text/plain',kind);
+        });
+        function draw(n,parent){
+          const row=el('div',null,parent);row.className='workflow-block'+(n===selected?' selected':'');row.dataset.kind=n.type;
+          const heading=el('button',n.type+' · '+n.id,row);heading.onclick=()=>{studioSelected=n.id;renderWorkflow();};
+          if(n.type==='Approval')el('p',paths.find(p=>p.path===(n.expressionPath||''))?.label||'Choose expression',row);
+          else{
+            row.ondragover=e=>{e.preventDefault();e.stopPropagation();};
+            row.ondrop=e=>{e.preventDefault();e.stopPropagation();const kind=e.dataTransfer.getData('text/plain');if(kinds.includes(kind))add(n,kind);};
+            const children=el('div',null,row);children.className='workflow-children';
+            (n.children||[]).forEach(c=>draw(c,children));
           }
         }
         draw(workflowRoot,host);
+        const props=$('studioProperties');props.replaceChildren();
+        el('p',selected.id,props);
+        el('label','Node type',props);
+        select(props,kinds,selected.type,v=>{
+          selected.type=v;selected.children=v==='Approval'?undefined:[];selected.expressionPath=v==='Approval'?'':undefined;renderWorkflow();
+        });
+        if(selected.type==='Approval'){
+          el('label','Signature expression',props);
+          const c=el('select',null,props);
+          for(const p of paths){const o=el('option',p.label,c);o.value=p.path;}
+          c.value=selected.expressionPath||'';c.onchange=()=>{selected.expressionPath=c.value;renderWorkflow();};
+        }else button(props,'Add approval step',()=>add(selected,'Approval'));
+        function parentOf(n){if((n.children||[]).includes(selected))return n;for(const c of n.children||[]){const p=parentOf(c);if(p)return p;}}
+        const parent=parentOf(workflowRoot);
+        if(parent){
+          const index=parent.children.indexOf(selected);
+          const move=delta=>{const target=index+delta;if(target<0||target>=parent.children.length)return;[parent.children[index],parent.children[target]]=[parent.children[target],parent.children[index]];renderWorkflow();};
+          button(props,'Move up',()=>move(-1)).disabled=index===0;
+          button(props,'Move down',()=>move(1)).disabled=index===parent.children.length-1;
+          button(props,'Remove step',()=>{parent.children=parent.children.filter(c=>c!==selected);studioSelected=parent.id;renderWorkflow();});
+        }
         $('workflowPreview').textContent=JSON.stringify(workflowRows(),null,2);
       }
       $('workflowDraft').onchange=()=>{workflowRoot={id:'root',type:'Approval',expressionPath:''};renderWorkflow();};
