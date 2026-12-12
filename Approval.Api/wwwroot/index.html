@@ -98,6 +98,31 @@
       <pre id="preview"></pre>
     </section>
     <section>
+      <h2>Workflow builder</h2>
+      <p>Attach an ordered workflow to an existing draft before publishing. Each approval step references a node in that policy's signature expression.</p>
+      <label>Draft policy <select id="workflowDraft"></select></label>
+      <div id="workflowTree"></div>
+      <button id="saveWorkflow">Attach workflow to draft</button>
+      <pre id="workflowPreview"></pre>
+    </section>
+    <section>
+      <h2>Approval request simulator</h2>
+      <p>Uses the context above and published policies. Requests are persisted in the demo database; no real transaction is executed.</p>
+      <label>Resource ID <input id="requestResource" value="demo-payment"></label>
+      <label>Resource version <input id="requestResourceVersion" value="1"></label>
+      <label>Actor <input id="requestActor" value="John"></label>
+      <button id="startRequest">Start approval request</button>
+      <label>Request ID <input id="requestId"></label>
+      <button id="loadRequest">Reload request</button>
+      <p><output id="requestStatus" aria-live="polite"></output></p>
+      <div id="requestSteps"></div>
+      <label>Action <select id="requestAction"><option>sign</option><option>reject</option><option>cancel</option><option>expire</option></select></label>
+      <label>Step <select id="requestStep"></select></label>
+      <button id="applyRequest">Submit command</button>
+      <h3>Audit history</h3>
+      <div id="requestHistory"></div>
+    </section>
+    <section>
       <h2>Platform configuration</h2>
       <textarea id="schema"></textarea>
       <button id="saveSchema">Register schema version</button>
@@ -376,6 +401,7 @@
         $('type').value = Math.max(selected, 0);
         $('groups').textContent = JSON.stringify(groups);
         renderRules();
+        refreshWorkflowDrafts();
         renderCriteria();
         renderTree();
         renderContext()
@@ -545,6 +571,100 @@
       });
       $('refreshTests').onclick = () => run(refreshTests);
       $('runSuite').onclick = () => run(() => executeTests(null, $('testSuite').value));
+      let workflowRoot = {id: 'root', type: 'Approval', expressionPath: ''};
+      let workflowCounter = 0, requestView = null;
+      function refreshWorkflowDrafts() {
+        const control = $('workflowDraft'), previous = control.value;
+        control.replaceChildren();
+        for (const r of ruleRows.filter(r => r.status === 'Draft')) {
+          const option = el('option', JSON.parse(r.json).name + ' v' + r.version, control);
+          option.value = r.id + '/' + r.version;
+        }
+        if ([...control.options].some(o => o.value === previous)) control.value = previous;
+        renderWorkflow();
+      }
+      function workflowRows() {
+        const rows = [];
+        function visit(n, parentId, position) {
+          rows.push({id:n.id, parentId, position, type:n.type,
+            expressionPath:n.type === 'Approval' ? n.expressionPath : null});
+          (n.children || []).forEach((c,i) => visit(c,n.id,i));
+        }
+        visit(workflowRoot,null,0);
+        return rows;
+      }
+      function renderWorkflow() {
+        const host = $('workflowTree');
+        host.replaceChildren();
+        const draft = ruleRows.find(r => r.id + '/' + r.version === $('workflowDraft').value);
+        $('saveWorkflow').disabled = !draft;
+        if (!draft) { $('workflowPreview').textContent = ''; return; }
+        const paths = [];
+        function collect(n,path) {
+          paths.push({path, label:(path || 'root') + ' — ' + n.type + ' ' + (n.target || '')});
+          (n.children || []).forEach((c,i) => collect(c,path ? path+'/'+i : String(i)));
+        }
+        collect(JSON.parse(draft.json).expression,'');
+        function draw(n,parent,remove) {
+          const row = el('div',null,parent); row.className = 'node';
+          el('span',n.id+' ',row);
+          select(row,['Approval','Sequence','Parallel','Alternative'],n.type,v=>{
+            n.type=v;
+            n.children=v==='Approval'?undefined:[{id:'step-'+(++workflowCounter),type:'Approval',expressionPath:''}];
+            renderWorkflow();
+          });
+          if(remove) button(row,'Remove step',remove);
+          if(n.type==='Approval') {
+            const c=el('select',null,row);
+            for(const p of paths) { const o=el('option',p.label,c); o.value=p.path; }
+            c.value=n.expressionPath || '';
+            c.onchange=()=>{n.expressionPath=c.value; $('workflowPreview').textContent=JSON.stringify(workflowRows(),null,2);};
+          } else {
+            n.children ||= [];
+            n.children.forEach(c=>draw(c,row,()=>{n.children=n.children.filter(x=>x!==c);renderWorkflow();}));
+            button(row,'Add workflow step',()=>{n.children.push({id:'step-'+(++workflowCounter),type:'Approval',expressionPath:''});renderWorkflow();});
+          }
+        }
+        draw(workflowRoot,host);
+        $('workflowPreview').textContent=JSON.stringify(workflowRows(),null,2);
+      }
+      $('workflowDraft').onchange=()=>{workflowRoot={id:'root',type:'Approval',expressionPath:''};renderWorkflow();};
+      $('saveWorkflow').onclick=()=>run(async()=>{
+        await api('approval-requests/workflows/'+$('workflowDraft').value,'POST',workflowRows());
+      });
+      function showRequest(view) {
+        requestView=view;
+        $('requestId').value=view.id;
+        $('requestStatus').textContent=view.status+' · version '+view.version;
+        const steps=$('requestSteps'), picker=$('requestStep'), history=$('requestHistory');
+        steps.replaceChildren(); picker.replaceChildren(); history.replaceChildren();
+        const legacy=el('option','Unordered policy / no step',picker); legacy.value='';
+        function draw(n,parent) {
+          const row=el('div',n.type+' · '+n.id,parent); row.className='node';
+          if(n.type==='Approval') {
+            el('pre',JSON.stringify(n.requirement,null,2),row);
+            const o=el('option',n.id,picker);o.value=n.id;
+          }
+          (n.children||[]).forEach(c=>draw(c,row));
+        }
+        (view.workflows||[]).forEach(w=>draw(w,steps));
+        for(const e of view.events) el('p',e.at+' · '+e.action+' · '+e.actor+(e.stepId?' · '+e.stepId:''),history);
+        $('applyRequest').disabled=!['Pending','InProgress'].includes(view.status);
+      }
+      $('startRequest').onclick=()=>run(async()=>{
+        const {code,schemaVersion,context}=testInput();
+        showRequest(await api('approval-requests','POST',{code,schemaVersion,context,
+          resourceId:$('requestResource').value,resourceVersion:$('requestResourceVersion').value,actor:$('requestActor').value}));
+      });
+      $('loadRequest').onclick=()=>run(async()=>showRequest(await api('approval-requests/'+encodeURIComponent($('requestId').value))));
+      $('applyRequest').onclick=()=>run(async()=>{
+        if(!requestView) throw Error('Start or load a request first');
+        const action=$('requestAction').value;
+        showRequest(await api('approval-requests/'+requestView.id+'/commands','POST',{
+          commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor:$('requestActor').value,
+          stepId:action==='sign'?$('requestStep').value||null:null
+        }));
+      });
       $('name').oninput = $('priority').oninput = preview;
       run(async() => {
         await refresh();
