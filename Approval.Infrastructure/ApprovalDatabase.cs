@@ -24,6 +24,20 @@ static class ApprovalDatabase
                     await MigrateLegacyRows(db, json, tables);
             }
 
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE TABLE IF NOT EXISTS ApprovalRequests (
+                    Id TEXT NOT NULL PRIMARY KEY,
+                    Customer TEXT NOT NULL,
+                    ResourceId TEXT NOT NULL,
+                    ResourceVersion TEXT NOT NULL,
+                    Version INTEGER NOT NULL,
+                    Status INTEGER NOT NULL,
+                    SnapshotJson TEXT NOT NULL,
+                    EventsJson TEXT NOT NULL
+                );
+                CREATE INDEX IF NOT EXISTS IX_ApprovalRequests_Customer_ResourceId_ResourceVersion
+                    ON ApprovalRequests(Customer, ResourceId, ResourceVersion);
+                """);
             await tx.CommitAsync();
         }
         finally
