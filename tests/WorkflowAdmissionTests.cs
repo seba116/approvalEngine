@@ -33,4 +33,23 @@ public class WorkflowAdmissionTests
         Assert.Empty(Workflow.ActiveSteps(root,
             [new("treasury", "Alice"), new("treasury", "Bob"), new("ceo", "John")], groups));
     }
+
+    [Theory]
+    [InlineData(WorkflowNodeType.Sequence)]
+    [InlineData(WorkflowNodeType.Parallel)]
+    public void FeasibilityCannotSkipIntermediateStepClosure(WorkflowNodeType kind)
+    {
+        var root = new WorkflowNode("root", kind, Children: [
+            new("risk", WorkflowNodeType.Approval, new Node(SignatureNodeType.AllOf, "Risk")),
+            new("treasury", WorkflowNodeType.Approval, new Node(SignatureNodeType.NOf, "Treasury", 2))
+        ]);
+        var groups = new Dictionary<string, string[]> {
+            ["Risk"] = ["Bob", "David"], ["Treasury"] = ["Bob", "Alice", "Carol"]
+        };
+        WorkflowSignature[] prefix = [new("risk", "Bob"), new("risk", "David")];
+        Assert.True(Workflow.CanComplete(root, prefix, groups));
+        Assert.False(Workflow.CanComplete(root, [..prefix, new("treasury", "Bob")], groups));
+        Assert.True(Workflow.CanComplete(root, [..prefix, new("treasury", "Alice")], groups));
+        Assert.True(Workflow.IsComplete(root, [..prefix, new("treasury", "Alice"), new("treasury", "Carol")], groups));
+    }
 }
