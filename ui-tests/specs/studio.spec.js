@@ -171,3 +171,42 @@ test('studio administration registers schema versions and restores typed fields'
   await expect(page.locator('#context [data-key="category"] option')).toHaveText(['A','B','C']);
   await expect(page.locator('#context [data-key="category"]')).toHaveAttribute('required','');
 });
+
+
+test('studio administration persists isolated overlapping signer groups and membership updates', async ({page,request})=>{
+  const suffix=require('node:crypto').randomUUID().replace(/-/g,'').slice(0,12);
+  const treasury='Treasury_'+suffix, risk='Risk_'+suffix;
+  const alice='Alice_'+suffix, bob='Bob_'+suffix, carol='Carol_'+suffix;
+  await page.goto('/studio.html');
+  await page.getByRole('button',{name:'Administration',exact:true}).click();
+  const readGroups=async()=>{
+    const response=await request.get('/api/groups');
+    expect(response.ok()).toBeTruthy();
+    return response.json();
+  };
+  const assertMembers=async(group,members)=>{
+    await expect.poll(async()=> (await readGroups())[group]?.slice().sort()).toEqual([...members].sort());
+    await expect.poll(async()=>JSON.parse(await page.locator('#groups').textContent())[group]?.slice().sort()).toEqual([...members].sort());
+  };
+  const save=async(group,input)=>{
+    await page.locator('#groupName').fill(group);
+    await page.locator('#members').fill(input);
+    const saved=page.waitForResponse(r=>r.url().endsWith('/api/groups/'+encodeURIComponent(group))&&r.request().method()==='PUT');
+    await page.locator('#saveGroup').click();
+    expect((await saved).ok()).toBeTruthy();
+    await expect(page.locator('#message')).toHaveText('OK');
+  };
+  await save(treasury,'  '+alice+' , , '+bob+'  ');
+  await assertMembers(treasury,[alice,bob]);
+  await save(risk,bob+', '+carol);
+  await assertMembers(risk,[bob,carol]);
+  await assertMembers(treasury,[alice,bob]);
+  await save(treasury,alice+', '+carol);
+  await assertMembers(treasury,[alice,carol]);
+  await assertMembers(risk,[bob,carol]);
+  await page.reload();
+  await page.getByRole('button',{name:'Administration',exact:true}).click();
+  await assertMembers(treasury,[alice,carol]);
+  await assertMembers(risk,[bob,carol]);
+  await page.screenshot({path:test.info().outputPath('studio-group-administration.png'),fullPage:true});
+});
