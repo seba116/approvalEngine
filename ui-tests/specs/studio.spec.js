@@ -828,3 +828,24 @@ test('VER-02 publishing a revised policy preserves existing request workflow',as
   await expect(page.locator('#requestStatus')).toContainText('Approved');
   await page.screenshot({path:test.info().outputPath('VER-02.png'),fullPage:true});
 });
+
+
+test('REG-WF-01 catalogue replays independent workflow twice',async({page,request})=>{
+  await page.goto('/studio.html');
+  await page.getByRole('button',{name:'Regression tests',exact:true}).click();
+  const host=page.locator('#workflowCaseResults');
+  const ids=[];
+  for(let i=0;i<2;i++){
+    page.once('dialog',d=>d.accept());
+    await page.locator('#workflowCases').getByRole('button',{name:'Run workflow case',exact:true}).click();
+    await expect(host).toContainText('1/1 passed',{timeout:30000});
+    const result=JSON.parse((await host.textContent()).split('\n').slice(1).join('\n'))[0];
+    expect(result.checks.every(c=>c.passed)).toBeTruthy();
+    ids.push(result.requestId);
+    const view=await (await request.get('/api/approval-requests/'+result.requestId)).json();
+    expect(view.status).toBe('Approved');
+    expect(view.version).toBe(3);
+  }
+  expect(ids[0]).not.toBe(ids[1]);
+  await page.screenshot({path:test.info().outputPath('REG-WF-01.png'),fullPage:true});
+});
