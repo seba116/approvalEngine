@@ -22,7 +22,10 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
         workflows.HasKey(x => new { x.RuleId, x.RuleVersion });
         workflows.HasOne<RuleRow>().WithMany().HasForeignKey(x => new { Id = x.RuleId, Version = x.RuleVersion }).OnDelete(DeleteBehavior.Restrict);
         workflows.OwnsMany(x => x.Nodes, nodes =>
-            Rows(nodes, "PublishedWorkflowNodes", "Id", "RuleId", "RuleVersion"));
+            {
+            Rows(nodes, "PublishedWorkflowNodes", "Id", "RuleId", "RuleVersion");
+            nodes.OwnsMany(x => x.Requirements, requirements => Rows(requirements, "PublishedWorkflowRequirements", "Position", "RuleId", "RuleVersion", "NodeId"));
+        });
 
         var requests = b.Entity<ApprovalRequestRow>();
         requests.ToTable("ApprovalRequests");
@@ -39,7 +42,10 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
             rows.HasKey("RequestId", nameof(RequestRuleRow.RuleId), nameof(RequestRuleRow.RuleVersion));
             rows.HasOne<RuleRow>().WithMany().HasForeignKey(x => new { Id = x.RuleId, Version = x.RuleVersion }).OnDelete(DeleteBehavior.Restrict);
             rows.OwnsMany(x => x.WorkflowNodes, nodes =>
-                Rows(nodes, "RequestWorkflowNodes", "Id", "RequestId", "RuleId", "RuleVersion"));
+                {
+                Rows(nodes, "RequestWorkflowNodes", "Id", "RequestId", "RuleId", "RuleVersion");
+                nodes.OwnsMany(x => x.Requirements, requirements => Rows(requirements, "RequestWorkflowRequirements", "Position", "RequestId", "RuleId", "RuleVersion", "NodeId"));
+            });
         });
         requests.OwnsMany(x => x.Groups, rows =>
         {
