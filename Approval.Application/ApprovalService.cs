@@ -52,12 +52,15 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
     public async Task<ApprovalResult> ListRules() => Ok(await approvalRepository.List<RuleRow>(x => x.Customer == "demo"));
     public async Task<ApprovalResult> SaveDraft(DraftRequest d)
     {
+        await using var tx = await approvalRepository.BeginTransactionAsync();
         var s = await approvalRepository.Find<SchemaRow>(d.Code, d.SchemaVersion);
         if (s == null)
             return BadRequest("Unknown schema");
         try
         {
-            PolicyValidator.Validate(d.Policy, s.ToSchema(), await Groups());
+            var groups = await Groups();
+            PolicyValidator.Validate(d.Policy, s.ToSchema(), groups, d.Workflow is not null);
+            if (d.Workflow is not null) ApprovalRequestService.ValidateWorkflow(d.Workflow, null, groups);
         }
         catch (Exception e)
         {
@@ -79,7 +82,10 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         };
         row.SetPolicy(d.Policy);
         approvalRepository.Add<RuleRow>(row);
+        if (d.Workflow is not null)
+            approvalRepository.Add(new PublishedWorkflowRow { RuleId = row.Id, RuleVersion = row.Version, Nodes = d.Workflow.ToList() });
         await approvalRepository.SaveChangesAsync();
+        await tx.CommitAsync();
         return Ok(row);
     }
 
@@ -94,10 +100,11 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         {
             var groups = await Groups();
             var policy = r.ToPolicy();
-            PolicyValidator.Validate(policy, s!.ToSchema(), groups);
             var definition = await approvalRepository.Find<PublishedWorkflowRow>(id, version);
+            PolicyValidator.Validate(policy, s!.ToSchema(), groups, definition is not null && policy.Expression is null);
             if (definition is not null)
             {
+                ApprovalRequestService.ValidateWorkflow(definition.Nodes.ToArray(), policy.Expression, groups);
                 var workflow = ApprovalRequestService.BuildWorkflow(definition.Nodes, policy.Expression);
                 if (!Workflow.CanComplete(workflow, [], groups, policy.Expression))
                     return BadRequest("Workflow cannot satisfy the policy with current group memberships");
@@ -142,6 +149,8 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         // 3. Give the engine the candidate versions and current group memberships.
         var candidates = rows.Select(r => new RuleCandidate(r.Id, r.Version, r.Code, r.SchemaVersion, r.ToPolicy())).ToArray();
         var groups = await Groups();
+        if (Engine.SelectPolicies(context, candidates).Any(r => r.Policy.Expression is null))
+            throw new ArgumentException("Autonomous workflows require step-specific signature history; use Approval requests.");
         var decision = Engine.Evaluate(context, candidates, q.Signers, groups);
 
         // 4. Return the decision with the configuration used for this evaluation.
