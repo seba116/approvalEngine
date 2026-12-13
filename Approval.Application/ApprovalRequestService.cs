@@ -64,6 +64,35 @@ public sealed class RequestWorkflowNodeRow
     public int Position { get; set; }
     public WorkflowNodeType Type { get; set; }
     public string? ExpressionPath { get; set; }
+    public List<WorkflowRequirementRow> Requirements { get; set; } = [];
+}
+
+public sealed class WorkflowRequirementRow
+{
+    public int Position { get; set; }
+    public int? ParentPosition { get; set; }
+    public SignatureNodeType Type { get; set; }
+    public string? Target { get; set; }
+    public int Count { get; set; }
+    public bool HasChildren { get; set; }
+    public static List<WorkflowRequirementRow> Flatten(Node node)
+    {
+        var rows = new List<WorkflowRequirementRow>();
+        void Add(Node n, int? parent)
+        {
+            var position = rows.Count;
+            rows.Add(new() { Position = position, ParentPosition = parent, Type = n.Type, Target = n.Target, Count = n.N, HasChildren = n.Children != null });
+            foreach (var child in n.Children ?? []) Add(child, position);
+        }
+        Add(node, null);
+        return rows;
+    }
+    public static Node Build(List<WorkflowRequirementRow> rows)
+    {
+        Node Read(WorkflowRequirementRow n) => new(n.Type, n.Target, n.Count,
+            n.HasChildren ? rows.Where(c => c.ParentPosition == n.Position).OrderBy(c => c.Position).Select(Read).ToArray() : null);
+        return Read(rows.Single(n => n.ParentPosition == null));
+    }
 }
 
 public sealed class RequestGroupRow
@@ -188,7 +217,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
                 WorkflowNodes = definitions.Where(d => d.RuleId == x.Id && d.RuleVersion == x.Version)
                     .SelectMany(d => d.Nodes).Select(n => new RequestWorkflowNodeRow {
                         Id = n.Id, ParentId = n.ParentId, Position = n.Position,
-                        Type = n.Type, ExpressionPath = n.ExpressionPath }).ToList() }).ToList(),
+                        Type = n.Type, ExpressionPath = n.ExpressionPath, Requirements = n.Requirements.Count == 0 ? [] : WorkflowRequirementRow.Flatten(WorkflowRequirementRow.Build(n.Requirements)) }).ToList() }).ToList(),
             Groups = groups.Select(x => new RequestGroupRow { Name = x.Key,
                 Members = x.Value.Distinct().Select(m => new RequestMemberRow { Name = m }).ToList() }).ToList(),
             Events = [new RequestEventRow { Position = 0, CommandId = Guid.NewGuid(),
@@ -236,7 +265,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
                 .Select(r => (r.RuleId, r.RuleVersion)).ToHashSet();
             var legacy = snapshot.Rules.Where(r => !explicitRules.Contains((r.Id, r.Version))).ToArray();
             var workflows = view.Workflows ?? [];
-            Node Final(WorkflowNode w) => snapshot.Rules.Single(r =>
+            Node? Final(WorkflowNode w) => snapshot.Rules.Single(r =>
                 w.Id.StartsWith(Prefix(r.Id, r.Version), StringComparison.Ordinal)).Policy.Expression;
             var history = view.Events.Where(e => e.Action == "sign" && e.StepId != null)
                 .Select(e => new WorkflowSignature(e.StepId!, e.Actor)).ToArray();
@@ -285,17 +314,17 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         Children = node.Children?.Select(child => Qualify(child, id, version)).ToArray()
     };
 
-    internal static WorkflowNode BuildWorkflow(List<RequestWorkflowNodeRow> rows, Node expression)
+    internal static WorkflowNode BuildWorkflow(List<RequestWorkflowNodeRow> rows, Node? expression)
     {
         Node At(string path)
         {
-            var node = expression;
+            var node = expression ?? throw new ArgumentException("Missing step requirement");
             foreach (var part in path.Split('/', StringSplitOptions.RemoveEmptyEntries))
                 node = node.Children![int.Parse(part)];
             return node;
         }
         WorkflowNode Build(RequestWorkflowNodeRow row) => new(row.Id, row.Type,
-            row.Type == WorkflowNodeType.Approval ? At(row.ExpressionPath ?? "") : null,
+            row.Type == WorkflowNodeType.Approval ? (row.Requirements.Count > 0 ? WorkflowRequirementRow.Build(row.Requirements) : At(row.ExpressionPath ?? "")) : null,
             row.Type == WorkflowNodeType.Approval ? null : rows.Where(n => n.ParentId == row.Id)
                 .OrderBy(n => n.Position).Select(Build).ToArray());
         return Build(rows.Single(n => n.ParentId == null));
