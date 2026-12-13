@@ -593,3 +593,113 @@ test('SIG-07 stale Studio command refreshes state without automatic retry',async
   expect((await c.sign(c.bob)).ok()).toBeTruthy();
   await expect(page.locator('#requestStatus')).toContainText('Approved');
 });
+
+test('AUD-03 real API process restart preserves ordered workflow and command idempotency',async({browser})=>{
+  test.setTimeout(120000);
+  const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
+  const {spawn}=require('node:child_process'),{once}=require('node:events');
+  const net=require('node:net');
+  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'approval-restart-'));
+  const database=path.join(directory,'approval.db');
+  let child,context,baseURL,logs='';
+  const stop=async()=>{
+    if(!child)return;
+    const process=child;
+    if(process.exitCode===null&&process.signalCode===null){
+      const exited=once(process,'exit');
+      process.kill('SIGKILL');
+      await exited;
+    }
+    child=null;
+  };
+  const boot=async()=>{
+    const server=net.createServer();
+    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
+    const port=server.address().port;
+    await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
+    baseURL='http://127.0.0.1:'+port;
+    logs='';
+    child=spawn('dotnet',['bin/Release/net10.0/Approval.Api.dll','--urls',baseURL],{
+      cwd:path.resolve(__dirname,'../../Approval.Api'),
+      env:{...process.env,ConnectionStrings__Approval:'Data Source='+database},
+      stdio:['ignore','pipe','pipe']
+    });
+    child.stdout.on('data',data=>{logs+=data;});
+    child.stderr.on('data',data=>{logs+=data;});
+    let spawnError;
+    child.on('error',error=>{spawnError=error;});
+    await expect.poll(async()=>{
+      if(spawnError||child.exitCode!==null)throw Error(String(spawnError||child.exitCode)+' '+logs);
+      try{return (await fetch(baseURL+'/api/schemas',{signal:AbortSignal.timeout(1000)})).ok();}catch{return false;}
+    },{timeout:30000,message:'API process must start: '+baseURL}).toBeTruthy();
+    context=await browser.newContext({baseURL});
+    return context.newPage();
+  };
+  try{
+    let page=await boot();
+    const c=await campaignSetup(page,context.request,'USER',false);
+    await page.locator('#rules').getByRole('button',{name:'Load as new version'}).click();
+    await page.locator('#tree select').first().selectOption('AND');
+    await page.locator('#tree .node').nth(1).locator('select').first().selectOption('USER');
+    await page.locator('#tree .node').nth(1).locator('select').nth(1).selectOption(c.alice);
+    await page.locator('#tree > .node > button').filter({hasText:'Add child'}).click();
+    await page.locator('#tree .node').nth(2).locator('select').first().selectOption('USER');
+    await page.locator('#tree .node').nth(2).locator('select').nth(1).selectOption(c.bob);
+    const rule=await (await c.submit('#saveRule','/api/rules')).json();
+    await c.nav('Workflow builder');
+    await page.locator('#workflowDraft').selectOption(rule.id+'/'+rule.version);
+    const props=page.locator('#studioProperties'),canvas=page.locator('#workflowTree');
+    await props.locator('select').first().selectOption('Sequence');
+    for(const expressionPath of ['0','1']){
+      await canvas.getByRole('button',{name:/ · root$/}).click();
+      await page.getByRole('button',{name:'Add approval step',exact:true}).click();
+      await props.locator('select').nth(1).selectOption(expressionPath);
+    }
+    const attached=page.waitForResponse(r=>r.url().includes('/api/approval-requests/workflows/')&&r.request().method()==='POST');
+    await page.locator('#saveWorkflow').click();expect((await attached).ok()).toBeTruthy();
+    await c.nav('Policies');
+    const published=page.waitForResponse(r=>r.url().includes('/publish')&&r.request().method()==='POST');
+    await page.locator('#rules > div').filter({hasText:'v'+rule.version+' — Draft'}).getByRole('button',{name:'Publish',exact:true}).click();
+    expect((await published).ok()).toBeTruthy();
+    const id=await c.start(),endpoint='/api/approval-requests/'+id;
+    const initial=await (await context.request.get(endpoint)).json();
+    expect(initial.activeStepIds).toHaveLength(1);
+    const command={commandId:require('node:crypto').randomUUID(),expectedVersion:initial.version,action:'sign',actor:c.alice,stepId:initial.activeStepIds[0]};
+    expect((await context.request.post(endpoint+'/commands',{data:command})).ok()).toBeTruthy();
+    const before=await (await context.request.get(endpoint)).json();
+    expect(before.status).toBe('InProgress');
+    expect(before.activeStepIds).toHaveLength(1);
+    expect(before.activeStepIds[0]).not.toBe(command.stepId);
+    await context.close();context=null;
+    await stop();
+    expect((await fs.stat(database)).size).toBeGreaterThan(0);
+    page=await boot();
+    const recovered=await context.request.get(endpoint);
+    expect(recovered.ok()).toBeTruthy();
+    expect(await recovered.json()).toEqual(before);
+    const replay=await context.request.post(endpoint+'/commands',{data:command});
+    expect(replay.ok()).toBeTruthy();
+    expect(await (await context.request.get(endpoint)).json()).toEqual(before);
+    await page.goto('/studio.html');
+    await page.getByRole('button',{name:'Approval requests',exact:true}).click();
+    await page.locator('#requestId').fill(id);
+    await page.locator('#loadRequest').click();
+    await expect(page.locator('#requestStatus')).toHaveText(before.status+' · version '+before.version);
+    await expect(page.locator('#context [data-key="category"]')).toHaveValue('A');
+    await expect(page.locator('#requestResource')).toHaveValue(c.key);
+    await expect(page.locator('#requestHistory')).toContainText(c.alice);
+    await page.screenshot({path:test.info().outputPath('AUD-03-recovered.png'),fullPage:true});
+    await page.locator('#requestStep').selectOption(before.activeStepIds[0]);
+    await page.locator('#requestActor').fill(c.bob);
+    await page.locator('#applyRequest').click();
+    await expect(page.locator('#requestStatus')).toContainText('Approved');
+    const final=await (await context.request.get(endpoint)).json();
+    expect(final.version).toBe(before.version+1);
+    expect(final.activeStepIds).toEqual([]);
+    expect(final.events.filter(e=>e.action==='sign').map(e=>e.actor)).toEqual([c.alice,c.bob]);
+    await page.screenshot({path:test.info().outputPath('AUD-03-completed.png'),fullPage:true});
+  }finally{
+    try{if(context)await context.close();}finally{await stop();await fs.rm(directory,{recursive:true,force:true});}
+    await test.info().attach('restart-server-log',{body:logs,contentType:'text/plain'});
+  }
+});
