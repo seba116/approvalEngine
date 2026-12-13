@@ -508,7 +508,7 @@ test('WF-04 combined sequence parallel alternative with overlapping groups',asyn
   const view=async()=>{const r=await request.get('/api/approval-requests/'+id);expect(r.ok()).toBeTruthy();return r.json();};
   const qualified=step=>rule.id.replace(/-/g,'')+'/'+rule.version+'/'+step;
   const active=async ids=>expect.poll(async()=>[...(await view()).activeStepIds].sort()).toEqual(ids.map(qualified).sort());
-  const sign=async(step,actor)=>{await page.locator('#requestStep').selectOption(qualified(step));const response=await c.sign(actor);expect(response.ok(),step+' / '+actor+' HTTP '+response.status()+': '+await response.text()).toBeTruthy();await expect(page.locator('#message')).toHaveText('OK');};
+  const sign=async(step,actor)=>{await page.locator('#requestStep').selectOption(qualified(step));const response=await c.sign(actor);expect(response.ok(),step+' / '+actor+' HTTP '+response.status()+': '+await response.text()).toBeTruthy();const updated=await response.json();await expect(page.locator('#requestStatus')).toHaveText(updated.status+' · version '+updated.version);await expect(page.locator('#message')).toHaveText('OK');};
   await active(['step-1']);
   await sign('step-1',grace);
   await active(['step-3','step-4']);
