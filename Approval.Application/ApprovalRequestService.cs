@@ -165,7 +165,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             ?? throw new ArgumentException("Unknown schema");
         var context = ContextProcessor.Prepare(schema.ToSchema(), input.Context);
         var rules = (await repository.List<RuleRow>(r => r.Customer == "demo" &&
-            r.Code == input.Code && r.Status == "Published"))
+            r.Code == input.Code && r.SchemaVersion == input.SchemaVersion && r.Status == "Published"))
             .Select(r => new RuleCandidate(r.Id, r.Version, r.Code, r.SchemaVersion, r.ToPolicy())).ToArray();
         var selected = Engine.SelectPolicies(context, rules).ToArray();
         if (selected.Length == 0) throw new ArgumentException("No matching policy");
