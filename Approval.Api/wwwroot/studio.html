@@ -682,7 +682,8 @@
         const rows = [];
         function visit(n, parentId, position) {
           rows.push({id:n.id, parentId, position, type:n.type,
-            expressionPath:n.type === 'Approval' ? n.expressionPath : null});
+            expressionPath:!directWorkflowPolicy && n.type === 'Approval' ? n.expressionPath : null,
+            requirement:directWorkflowPolicy && n.type === 'Approval' ? n.requirement : undefined});
           (n.children || []).forEach((c,i) => visit(c,n.id,i));
         }
         visit(workflowRoot,null,0);
@@ -718,10 +719,6 @@
       }
 
       function defaultWorkflowRequirement(){return {type:'N_OF',target:Object.keys(groups)[0],n:1};}
-      function deriveWorkflowExpression(node,path=''){
-        if(node.type==='Approval'){node.expressionPath=path;return structuredClone(node.requirement);}
-        return {type:node.type==='Alternative'?'OR':'AND',children:(node.children||[]).map((child,i)=>deriveWorkflowExpression(child,path?path+'/'+i:String(i)))};
-      }
       function editWorkflowRequirement(n,host,remove){
         const row=el('div',null,host);row.className='node';
         select(row,['AND','OR','USER','N_OF','ALL_OF'],n.type,v=>{
@@ -817,16 +814,15 @@
         const issues=[];
         function validate(n){if(n.type==='Approval'){if(!directWorkflowPolicy&&!paths.some(p=>p.path===(n.expressionPath||'')))issues.push(n.id+': select a valid requirement.');}else if(!(n.children||[]).length)issues.push(n.id+': add at least one child.');(n.children||[]).forEach(validate);}
         validate(workflowRoot);$('workflowFeedback').textContent=issues.join(' ');$('saveWorkflow').disabled=issues.length>0;
-        $('workflowPreview').textContent=JSON.stringify(directWorkflowPolicy?{derivedExpression:deriveWorkflowExpression(workflowRoot),nodes:workflowRows()}:workflowRows(),null,2);
+        $('workflowPreview').textContent=JSON.stringify(directWorkflowPolicy?{nodes:workflowRows()}:workflowRows(),null,2);
       }
       $('workflowDraft').onchange=()=>{directWorkflowPolicy=null;workflowRoot={id:'root',type:'Approval',expressionPath:''};workflowCounter=0;studioSelected='root';renderWorkflow();};
       $('saveWorkflow').onclick=()=>run(async()=>{
         if(directWorkflowPolicy){
           const payload=directWorkflowPolicy;
-          payload.policy.expression=deriveWorkflowExpression(workflowRoot);
-          const rows=workflowRows();
+          delete payload.policy.expression;
+          payload.workflow=workflowRows();
           const saved=await api('rules','POST',payload);
-          await api('approval-requests/workflows/'+saved.id+'/'+saved.version,'POST',rows);
           directWorkflowPolicy=null;
           await refresh();
           $('workflowDraft').value=saved.id+'/'+saved.version;
