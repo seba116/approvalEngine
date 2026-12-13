@@ -339,6 +339,7 @@ test('REG-01 save and execute isolated regression suite through UI',async({page,
   await c.submit('#saveTest','/api/test-cases');
   await page.locator('#runSuite').click();
   await expect(page.locator('#message')).toHaveText('OK');
+  await expect(page.locator('#testResults')).toContainText('1/1 passed');
   await expect(page.getByText('Approval '+c.key,{exact:false}).first()).toBeVisible();
   await page.screenshot({path:test.info().outputPath('REG-01.png'),fullPage:true});
 });
@@ -530,4 +531,43 @@ test('WF-04 combined sequence parallel alternative with overlapping groups',asyn
   await expect(page.locator('#requestStatus')).toContainText('Approved');
   await expect(page.locator('#applyRequest')).toBeDisabled();
   await page.screenshot({path:test.info().outputPath('WF-04-completed.png'),fullPage:true});
+});
+
+test('SIG-06 delayed command locks request controls and prevents duplicate submission',async({page,request})=>{
+  const c=await campaignSetup(page,request,'N_OF');const id=await c.start();
+  let calls=0,release,entered;
+  const gate=new Promise(resolve=>release=resolve), seen=new Promise(resolve=>entered=resolve);
+  await page.route('**/api/approval-requests/'+id+'/commands',async route=>{
+    calls++;entered();await gate;await route.continue();
+  });
+  await page.locator('#requestActor').fill(c.alice);
+  await page.locator('#applyRequest').click();
+  try{
+    await seen;
+    for(const selector of ['#applyRequest','#startRequest','#loadRequest'])await expect(page.locator(selector)).toBeDisabled();
+    await page.locator('#applyRequest').evaluate(e=>e.onclick());
+    expect(calls).toBe(1);
+  }finally{release();}
+  await expect(page.locator('#requestStatus')).toContainText('InProgress');
+  await expect(page.locator('#applyRequest')).toBeEnabled();
+  expect(calls).toBe(1);
+  await page.unroute('**/api/approval-requests/'+id+'/commands');
+  expect((await c.sign(c.bob)).ok()).toBeTruthy();
+  await expect(page.locator('#requestStatus')).toContainText('Approved');
+});
+
+test('SIG-07 stale Studio command refreshes state without automatic retry',async({page,request})=>{
+  const c=await campaignSetup(page,request,'N_OF');const id=await c.start();
+  const endpoint='/api/approval-requests/'+id;
+  const before=await (await request.get(endpoint)).json();
+  const stepId=await page.locator('#requestStep').inputValue();
+  const first=await request.post(endpoint+'/commands',{data:{commandId:require('node:crypto').randomUUID(),expectedVersion:before.version,action:'sign',actor:c.alice,stepId:stepId||null}});
+  expect(first.ok()).toBeTruthy();
+  const updated=await first.json();
+  const stale=await c.sign(c.bob);expect(stale.status()).toBe(409);
+  await expect(page.locator('#message')).toContainText('Request refreshed. Review before retrying.');
+  await expect(page.locator('#requestStatus')).toHaveText(updated.status+' · version '+updated.version);
+  expect(await (await request.get(endpoint)).json()).toEqual(updated);
+  expect((await c.sign(c.bob)).ok()).toBeTruthy();
+  await expect(page.locator('#requestStatus')).toContainText('Approved');
 });
