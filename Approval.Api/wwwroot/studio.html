@@ -187,6 +187,7 @@
       <button id="refreshTests">Refresh cases and history</button>
       <label>Configuration <select id="testDraft"><option value="">Published</option></select></label>
       <button id="runSuite">Run suite</button>
+      <button id="runAllTests">Run all saved cases (published)</button>
       <div id="testCases"></div>
       <h3>Execution results</h3>
       <pre id="testResults"></pre>
@@ -587,23 +588,23 @@
         for (let h of history.reverse()) {
           let line = el('div', (h.passed ? 'PASS' : 'FAIL') + ' · ' + h.at + ' · ' +(cases.find(t => t.id === h.caseId)?.name ?? h.caseId) + ' ', $('testHistory'));
           button(line, 'Details', () => {
-            $('testResults').textContent = JSON.stringify(JSON.parse(h.json), null, 2)
+            $('testResults').textContent = JSON.stringify(testExecutionDetails(h), null, 2)
           })
         }
       }
 
-      async function executeTests(caseId, suite) {
-        let[draftId, draftVersion] = $('testDraft').value.split('/');
+      function testExecutionDetails(row) {
+        return {caseId: row.caseId, passed: row.passed, error: row.error || null, ...(row.json ? JSON.parse(row.json) : {})};
+      }
+      async function executeTests(caseId, suite, publishedOnly = false) {
+        let[draftId, draftVersion] = (publishedOnly ? '' : $('testDraft').value).split('/');
         let rows = await api('test-executions', 'POST', {
           caseId,
           suite,
           draftId: draftId || null,
           draftVersion: draftVersion ? Number(draftVersion) : null
         });
-        $('testResults').textContent = rows.filter(x => x.passed).length + '/' + rows.length + ' passed\n' + JSON.stringify(rows.map(x => ({
-          passed: x.passed,
-          ...JSON.parse(x.json)
-        })), null, 2);
+        $('testResults').textContent = rows.filter(x => x.passed).length + '/' + rows.length + ' passed\n' + JSON.stringify(rows.map(testExecutionDetails), null, 2);
         await refreshTests()
       }
       $('saveTest').onclick = () => run(async() => {
@@ -617,6 +618,7 @@
       });
       $('refreshTests').onclick = () => run(refreshTests);
       $('runSuite').onclick = () => run(() => executeTests(null, $('testSuite').value));
+      $('runAllTests').onclick = () => run(() => executeTests(null, null, true));
       let workflowRoot = {id: 'root', type: 'Approval', expressionPath: ''};
       let workflowCounter = 0, requestView = null, studioSelected = 'root';
       function refreshWorkflowDrafts() {
