@@ -49,7 +49,13 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         return Ok();
     }
 
-    public async Task<ApprovalResult> ListRules() => Ok(await approvalRepository.List<RuleRow>(x => x.Customer == "demo"));
+    public async Task<ApprovalResult> ListRules()
+    {
+        var rows = await approvalRepository.List<RuleRow>(x => x.Customer == "demo");
+        foreach (var row in rows)
+            row.Workflow = (await approvalRepository.Find<PublishedWorkflowRow>(row.Id, row.Version))?.Nodes;
+        return Ok(rows);
+    }
     public async Task<ApprovalResult> SaveDraft(DraftRequest d)
     {
         await using var tx = await approvalRepository.BeginTransactionAsync();
