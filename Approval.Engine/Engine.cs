@@ -22,7 +22,7 @@ public static class Engine
         var available = signers.ToHashSet();
         var selected = matches
             .Select(rule => new RuleEvaluation(rule.Id, rule.Version, rule.Policy.Name, rule.Policy.Priority,
-                Resolve(rule.Policy.Expression, available, groups).FirstOrDefault()))
+                rule.Policy.Expression is null ? null : Resolve(rule.Policy.Expression, available, groups).FirstOrDefault()))
             .ToArray();
 
         return new ApprovalDecision(selected);
