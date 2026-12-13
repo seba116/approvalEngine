@@ -196,6 +196,13 @@ test('studio administration persists isolated overlapping signer groups and memb
     expect((await saved).ok()).toBeTruthy();
     await expect(page.locator('#message')).toHaveText('OK');
   };
+  const beforeInvalid=await readGroups();
+  await page.locator('#groupName').fill('   ');
+  await page.locator('#members').fill(alice);
+  await page.locator('#saveGroup').click();
+  await expect(page.locator('#message')).toHaveText('Group ID is required.');
+  expect(await readGroups()).toEqual(beforeInvalid);
+  await page.screenshot({path:test.info().outputPath('studio-group-validation.png'),fullPage:true});
   await save(treasury,'  '+alice+' , , '+bob+'  ');
   await assertMembers(treasury,[alice,bob]);
   await save(risk,bob+', '+carol);
