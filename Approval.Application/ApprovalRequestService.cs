@@ -147,6 +147,14 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             throw new ArgumentException("Workflow configuration requires a draft policy");
         if (await repository.Find<PublishedWorkflowRow>(ruleId, version) is not null)
             throw new InvalidOperationException("Workflow already configured for this version");
+        ValidateWorkflow(nodes, rule.ToPolicy().Expression, (await repository.List<GroupRow>(g => g.Customer == "demo")).ToDictionary(g => g.Id, g => g.GetMembers()));
+        repository.Add(new PublishedWorkflowRow { RuleId = ruleId, RuleVersion = version, Nodes = nodes.ToList() });
+        await repository.SaveChangesAsync();
+        await tx.CommitAsync();
+    }
+
+    internal static void ValidateWorkflow(RequestWorkflowNodeRow[] nodes, Node? expression, IReadOnlyDictionary<string, string[]> groups)
+    {
         if (nodes.Length is < 1 or > 100 || nodes.Select(n => n.Id).Distinct().Count() != nodes.Length)
             throw new ArgumentException("Invalid workflow nodes");
         var visited = new HashSet<string>();
@@ -170,18 +178,20 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             throw new ArgumentException("Workflow sibling positions must be unique and nonnegative");
         try
         {
-            var expression = rule.ToPolicy().Expression;
             var workflow = BuildWorkflow(nodes.ToList(), expression);
-            var groups = (await repository.List<GroupRow>(g => g.Customer == "demo"))
-                .ToDictionary(g => g.Id, g => g.GetMembers());
+            foreach (var n in nodes)
+            {
+                if (expression is null && n.Type == WorkflowNodeType.Approval && (n.Requirements.Count == 0 || n.ExpressionPath != null))
+                    throw new ArgumentException("Direct step requirement required");
+                if (n.Type != WorkflowNodeType.Approval && n.Requirements.Count != 0)
+                    throw new ArgumentException("Composite cannot have a signature requirement");
+                if (n.Requirements.Count > 0) PolicyValidator.ValidateExpression(WorkflowRequirementRow.Build(n.Requirements), groups);
+            }
             if (!Workflow.CanComplete(workflow, [], groups, expression))
                 throw new ArgumentException("Workflow cannot satisfy the policy");
         }
         catch (Exception e) when (e is IndexOutOfRangeException or NullReferenceException or FormatException or OverflowException)
         { throw new ArgumentException("Invalid signature expression path", e); }
-        repository.Add(new PublishedWorkflowRow { RuleId = ruleId, RuleVersion = version, Nodes = nodes.ToList() });
-        await repository.SaveChangesAsync();
-        await tx.CommitAsync();
     }
 
     public async Task<RequestView> Start(StartApprovalRequest input)
