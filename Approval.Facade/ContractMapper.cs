@@ -55,7 +55,7 @@ internal static class ContractMapper
             Operators = f.Operators.Select(o => ParseWire<Wire.CriterionOperator>(o.ToString())).ToList(), Options = f.Options.ToList(),
             RequiredInContext = f.RequiredInContext, RequiredInRule = f.RequiredInRule }).ToList() };
     public static Wire.RuleRow ToWire(App.RuleRow x) => new() { Id = x.Id, Version = x.Version, Customer = x.Customer, Code = x.Code,
-        SchemaVersion = x.SchemaVersion, Status = ParseWire<Wire.RuleRowStatus>(x.Status), Json = StoredPayload(x.ToPolicy()), Maker = x.Maker, Checker = x.Checker };
+        SchemaVersion = x.SchemaVersion, Status = ParseWire<Wire.RuleRowStatus>(x.Status), Json = StoredPayload(x.ToPolicy()), Maker = x.Maker, Checker = x.Checker, Workflow = x.Workflow?.Select(ToWire).ToList() };
     public static Wire.TestCaseRow ToWire(App.TestCaseRow x) => new() { Id = x.Id, Customer = x.Customer, Suite = x.Suite, Name = x.Name, Json = StoredPayload(x.ToBusinessCase()) };
     public static Wire.TestExecutionRow ToWire(App.TestExecutionRow x) => new() { Id = x.Id, Customer = x.Customer, CaseId = x.CaseId,
         Passed = x.Passed, Json = StoredPayload(x.ToDetails()), At = x.At };
@@ -81,6 +81,12 @@ internal static class ContractMapper
     {
         Id = x.Id, ParentId = x.ParentId, Position = x.Position,
         Type = Enum.Parse<WorkflowNodeType>(WireName(x.Type), true), ExpressionPath = x.ExpressionPath, Requirements = x.Requirement is null ? [] : App.WorkflowRequirementRow.Flatten(ToDomain(x.Requirement))
+    };
+    static Wire.WorkflowDefinitionNode ToWire(App.RequestWorkflowNodeRow x) => new()
+    {
+        Id = x.Id, ParentId = x.ParentId, Position = x.Position,
+        Type = ParseWire<Wire.WorkflowNodeType>(x.Type.ToString()), ExpressionPath = x.ExpressionPath,
+        Requirement = x.Requirements.Count == 0 ? null : ToWire(App.WorkflowRequirementRow.Build(x.Requirements))
     };
     static object ScalarWire(FieldValue x) => JsonSerializer.SerializeToElement(x, payloadOptions);
     static Wire.SignatureNode ToWire(Node x) => new()
