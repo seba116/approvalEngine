@@ -84,7 +84,7 @@ public class RuleRow
             Values = criterion.Values.Select(CriterionValueRow.FromValue).ToList()
         }).ToList();
         SignatureNodes = [];
-        AddNode(policy.Expression, null, 0);
+        if (policy.Expression is not null) AddNode(policy.Expression, null, 0);
     }
 
     void AddNode(Node node, int? parent, int siblingPosition)
@@ -113,7 +113,7 @@ public class RuleRow
         return new Policy(Name, Priority,
             Criteria.OrderBy(row => row.Position).Select(row => new Criterion(row.FieldKey, row.Operator,
                 row.Values.OrderBy(value => value.Position).Select(value => value.ToValue()).ToArray())).ToArray(),
-            Build(descendants[null].Single()));
+            SignatureNodes.Count == 0 ? null : Build(descendants[null].Single()));
     }
 }
 
