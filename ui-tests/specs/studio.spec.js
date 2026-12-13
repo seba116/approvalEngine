@@ -764,3 +764,67 @@ for(const scenario of ['priority','tie','unmatched']){
     await page.screenshot({path:test.info().outputPath('POL-'+scenario+'.png'),fullPage:true});
   });
 }
+
+
+test('VER-01 schema versions isolate published policies and workflow priorities',async({page,request})=>{
+  const c=await campaignSetup(page,request,'USER',false);
+  const first=await selectionPolicy(page,c,'Schema one '+c.key,100,'A',c.alice);
+  await c.nav('Administration');
+  await page.locator('#schema').fill(JSON.stringify({code:c.code,version:2,fields:[{key:'category',label:'Category',kind:'string',operators:['EQ','IN'],options:['A','B'],requiredInContext:true,requiredInRule:false}]}));
+  await c.submit('#saveSchema','/api/schemas');
+  await c.nav('Policies');
+  await page.locator('#type').selectOption({label:c.code+' v2'});
+  const second=await selectionPolicy(page,c,'Schema two '+c.key,200,'A',c.bob);
+  for(const [version,rule,actor] of [[1,first,c.alice],[2,second,c.bob]]){
+    await c.nav('Approval requests');
+    await page.locator('#type').selectOption({label:c.code+' v'+version});
+    await c.context();
+    await page.locator('#requestResource').fill(c.key+'-'+version);
+    await page.locator('#requestActor').fill(actor);
+    const view=await (await c.submit('#startRequest','/api/approval-requests')).json();
+    expect(view.snapshot.schemaVersion).toBe(version);
+    expect(view.snapshot.rules.map(r=>r.id)).toEqual([rule.id]);
+    expect(view.activeStepIds).toEqual([rule.id.replace(/-/g,'')+'/'+rule.version+'/root']);
+    expect((await c.sign(actor)).ok()).toBeTruthy();
+    await expect(page.locator('#requestStatus')).toContainText('Approved');
+  }
+  await page.screenshot({path:test.info().outputPath('VER-01.png'),fullPage:true});
+});
+
+test('VER-02 publishing a revised policy preserves existing request workflow',async({page,request})=>{
+  const c=await campaignSetup(page,request,'USER',false);
+  const original=await selectionPolicy(page,c,'Versioned '+c.key,100,'A',c.alice);
+  const oldId=await c.start();
+  const endpoint='/api/approval-requests/'+oldId;
+  const before=await (await request.get(endpoint)).json();
+  await c.nav('Policies');
+  await page.locator('#rules > div').filter({hasText:'Versioned '+c.key+' v1 — Published'}).getByRole('button',{name:'Load as new version'}).click();
+  await page.locator('#tree select').nth(1).selectOption(c.bob);
+  const revised=await (await c.submit('#saveRule','/api/rules')).json();
+  expect(revised.id).toBe(original.id);
+  expect(revised.version).toBe(original.version+1);
+  await c.nav('Workflow builder');
+  await page.locator('#workflowDraft').selectOption(revised.id+'/'+revised.version);
+  await page.locator('#studioProperties select').first().selectOption('Approval');
+  await c.submit('#saveWorkflow','/api/approval-requests/workflows/');
+  await c.nav('Policies');
+  const pending=page.waitForResponse(r=>r.url().includes('/'+revised.id+'/'+revised.version+'/publish')&&r.request().method()==='POST');
+  await page.locator('#rules > div').filter({hasText:'Versioned '+c.key+' v2 — Draft'}).getByRole('button',{name:'Publish',exact:true}).click();
+  expect((await pending).ok()).toBeTruthy();
+  await expect(page.locator('#message')).toHaveText('OK');
+  expect(await (await request.get(endpoint)).json()).toEqual(before);
+  await c.nav('Approval requests');
+  await c.context();
+  await page.locator('#requestResource').fill(c.key+'-new');
+  await page.locator('#requestActor').fill(c.bob);
+  const fresh=await (await c.submit('#startRequest','/api/approval-requests')).json();
+  expect(fresh.snapshot.rules.map(r=>r.version)).toEqual([revised.version]);
+  expect((await c.sign(c.bob)).ok()).toBeTruthy();
+  await expect(page.locator('#requestStatus')).toContainText('Approved');
+  await page.locator('#requestId').fill(oldId);
+  await page.locator('#loadRequest').click();
+  await expect(page.locator('#requestStatus')).toContainText('Pending');
+  expect((await c.sign(c.alice)).ok()).toBeTruthy();
+  await expect(page.locator('#requestStatus')).toContainText('Approved');
+  await page.screenshot({path:test.info().outputPath('VER-02.png'),fullPage:true});
+});
