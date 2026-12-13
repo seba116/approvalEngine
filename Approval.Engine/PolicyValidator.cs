@@ -32,6 +32,12 @@ public static class PolicyValidator
                 throw new ArgumentException("Invalid range: " + c.Key);
         }
 
+        if (p.Expression is null) throw new ArgumentException("Signature expression required");
+        ValidateExpression(p.Expression, groups);
+    }
+
+    public static void ValidateExpression(Node expression, IReadOnlyDictionary<string, string[]> groups)
+    {
         // Validate tree limits and signer references before searching for a combination.
         void Check(Node n, int depth)
         {
@@ -59,10 +65,10 @@ public static class PolicyValidator
                 throw new ArgumentException("Unknown node");
         }
 
-        Check(p.Expression, 0);
+        Check(expression, 0);
         // Even a valid tree can be impossible if multiple branches need the same signer.
         // Test whether any allocation exists with every configured member available.
-        if (!Engine.Resolve(p.Expression, groups.Values.SelectMany(x => x).ToHashSet(), groups).Any())
+        if (!Engine.Resolve(expression, groups.Values.SelectMany(x => x).ToHashSet(), groups).Any())
             throw new ArgumentException("Unsatisfiable expression");
     }
 }
