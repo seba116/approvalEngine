@@ -217,3 +217,128 @@ test('studio administration persists isolated overlapping signer groups and memb
   await assertMembers(risk,[bob,carol]);
   await page.screenshot({path:test.info().outputPath('studio-group-administration.png'),fullPage:true});
 });
+
+
+// Batch acceptance: each scenario provisions its own schema, group and policy via Studio.
+async function campaignSetup(page,request,kind='USER',publish=true){
+  const key=require('node:crypto').randomUUID().replace(/-/g,'').slice(0,12);
+  const code='CAMPAIGN_'+key.toUpperCase(), group='Group_'+key, alice='Alice_'+key,bob='Bob_'+key;
+  const nav=async name=>page.getByRole('button',{name,exact:true}).click();
+  const submit=async(selector,endpoint,method='POST')=>{
+    const pending=page.waitForResponse(r=>r.url().includes(endpoint)&&r.request().method()===method);
+    await page.locator(selector).click();
+    const response=await pending;
+    expect(response.ok(),await response.text()).toBeTruthy();
+    await expect(page.locator('#message')).toHaveText('OK');
+    return response;
+  };
+  await page.goto('/studio.html');
+  await nav('Administration');
+  await page.locator('#schema').fill(JSON.stringify({code,version:1,fields:[{key:'category',label:'Category',kind:'string',operators:['EQ','IN'],options:['A','B'],requiredInContext:true,requiredInRule:false}]}));
+  await submit('#saveSchema','/api/schemas');
+  await page.locator('#groupName').fill(group);
+  await page.locator('#members').fill(alice+','+bob);
+  await submit('#saveGroup','/api/groups/','PUT');
+  await nav('Policies');
+  await page.locator('#type').selectOption({label:code+' v1'});
+  await page.locator('#newRule').click();
+  await page.locator('#name').fill('Policy '+key);
+  await page.locator('#tree select').first().selectOption(kind);
+  await page.locator('#tree select').nth(1).selectOption(kind==='USER'?alice:group);
+  if(kind==='N_OF') await page.locator('#tree input[type=number]').fill('2');
+  const rule=await (await submit('#saveRule','/api/rules')).json();
+  if(publish){
+    const pending=page.waitForResponse(r=>r.url().includes('/publish')&&r.request().method()==='POST');
+    await page.locator('#rules').getByRole('button',{name:'Publish',exact:true}).click();
+    expect((await pending).ok()).toBeTruthy();
+    await expect(page.locator('#rules')).toContainText('Published');
+  }
+  const context=async()=>page.locator('#context [data-key="category"]').selectOption('A');
+  const start=async()=>{
+    await nav('Approval requests');await context();
+    await page.locator('#requestResource').fill(key);
+    await page.locator('#requestActor').fill(alice);
+    await submit('#startRequest','/api/approval-requests');
+    return page.locator('#requestId').inputValue();
+  };
+  const sign=async(actor,action='sign')=>{
+    await page.locator('#requestActor').fill(actor);
+    await page.locator('#requestAction').selectOption(action);
+    const pending=page.waitForResponse(r=>r.url().endsWith('/commands')&&r.request().method()==='POST');
+    await page.locator('#applyRequest').click();return pending;
+  };
+  return {key,code,group,alice,bob,rule,nav,context,start,sign,submit};
+}
+
+test('POL-01 UI policy creation publication and reload',async({page,request})=>{
+  const c=await campaignSetup(page,request);
+  await page.reload();await c.nav('Policies');
+  await page.locator('#type').selectOption({label:c.code+' v1'});
+  await expect(page.locator('#rules')).toContainText('Policy '+c.key);
+  await expect(page.locator('#rules')).toContainText('Published');
+  await page.screenshot({path:test.info().outputPath('POL-01.png'),fullPage:true});
+});
+
+for(const kind of ['USER','N_OF','ALL_OF']){
+  test('EXE approval execution '+kind,async({page,request})=>{
+    const c=await campaignSetup(page,request,kind);
+    await c.start();
+    expect((await c.sign(c.alice)).ok()).toBeTruthy();
+    if(kind!=='USER'){
+      await expect(page.locator('#requestStatus')).toContainText('InProgress');
+      expect((await c.sign(c.bob)).ok()).toBeTruthy();
+    }
+    await expect(page.locator('#requestStatus')).toContainText('Approved');
+    await page.screenshot({path:test.info().outputPath('EXE-'+kind+'.png'),fullPage:true});
+  });
+}
+
+test('SIG-01 unauthorized signer cannot approve',async({page,request})=>{
+  const c=await campaignSetup(page,request);await c.start();
+  expect((await c.sign('Unknown_'+c.key)).ok()).toBeFalsy();
+  await expect(page.locator('#requestStatus')).not.toContainText('Approved');
+  await expect(page.locator('#message')).not.toHaveText('OK');
+});
+
+test('SIG-02 repeated signer cannot satisfy two distinct signatures',async({page,request})=>{
+  const c=await campaignSetup(page,request,'N_OF');await c.start();
+  expect((await c.sign(c.alice)).ok()).toBeTruthy();
+  await c.sign(c.alice);
+  await expect(page.locator('#requestStatus')).not.toContainText('Approved');
+  expect((await c.sign(c.bob)).ok()).toBeTruthy();
+  await expect(page.locator('#requestStatus')).toContainText('Approved');
+});
+
+test('AUD-01 restore completed request context and actor history',async({page,request})=>{
+  const c=await campaignSetup(page,request);const id=await c.start();
+  expect((await c.sign(c.alice)).ok()).toBeTruthy();
+  await expect(page.locator('#requestStatus')).toContainText('Approved');
+  await page.reload();await c.nav('Approval requests');
+  await page.locator('#requestId').fill(id);await page.locator('#loadRequest').click();
+  await expect(page.locator('#requestStatus')).toContainText('Approved');
+  await expect(page.locator('#context [data-key="category"]')).toHaveValue('A');
+  await expect(page.locator('#requestHistory')).toContainText(c.alice);
+  await expect(page.locator('#requestResource')).toHaveValue(c.key);
+});
+
+test('UX-01 unknown request shows meaningful failure',async({page,request})=>{
+  const c=await campaignSetup(page,request);await c.nav('Approval requests');
+  await page.locator('#requestId').fill(require('node:crypto').randomUUID());
+  await page.locator('#loadRequest').click();
+  await expect(page.locator('#message')).not.toHaveText('OK');
+  await expect(page.locator('#message')).not.toBeEmpty();
+  await page.screenshot({path:test.info().outputPath('UX-01.png'),fullPage:true});
+});
+
+test('REG-01 save and execute isolated regression suite through UI',async({page,request})=>{
+  const c=await campaignSetup(page,request);await c.nav('Regression tests');await c.context();
+  await page.locator('#signers input').evaluateAll((nodes,actor)=>{for(const n of nodes)if(n.value===actor)n.click()},c.alice);
+  await page.locator('#testSuite').fill(c.key);
+  await page.locator('#testName').fill('Approval '+c.key);
+  await page.locator('#testExpected').selectOption('true');
+  await c.submit('#saveTest','/api/test-cases');
+  await page.locator('#runSuite').click();
+  await expect(page.locator('#message')).toHaveText('OK');
+  await expect(page.getByText('Approval '+c.key,{exact:false}).first()).toBeVisible();
+  await page.screenshot({path:test.info().outputPath('REG-01.png'),fullPage:true});
+});
