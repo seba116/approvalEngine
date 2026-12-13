@@ -356,10 +356,16 @@ test('POL-02 create a new policy version through Studio',async({page,request})=>
 });
 
 test('SIG-03 rejected request cannot subsequently be approved',async({page,request})=>{
-  const c=await campaignSetup(page,request);await c.start();
+  const c=await campaignSetup(page,request);const id=await c.start();
   expect((await c.sign(c.alice,'reject')).ok()).toBeTruthy();
   await expect(page.locator('#requestStatus')).toContainText('Rejected');
-  expect((await c.sign(c.alice)).ok()).toBeFalsy();
+  await expect(page.locator('#applyRequest')).toBeDisabled();
+  const endpoint='/api/approval-requests/'+id;
+  const before=await (await request.get(endpoint)).json();
+  const attempted=await request.post(endpoint+'/commands',{data:{commandId:require('node:crypto').randomUUID(),expectedVersion:before.version,action:'sign',actor:c.alice,stepId:null}});
+  expect(attempted.ok()).toBeFalsy();
+  expect(await (await request.get(endpoint)).json()).toEqual(before);
+  await page.locator('#loadRequest').click();
   await expect(page.locator('#requestStatus')).toContainText('Rejected');
   await page.screenshot({path:test.info().outputPath('SIG-03.png'),fullPage:true});
 });
