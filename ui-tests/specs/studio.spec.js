@@ -342,3 +342,57 @@ test('REG-01 save and execute isolated regression suite through UI',async({page,
   await expect(page.getByText('Approval '+c.key,{exact:false}).first()).toBeVisible();
   await page.screenshot({path:test.info().outputPath('REG-01.png'),fullPage:true});
 });
+
+
+test('POL-02 create a new policy version through Studio',async({page,request})=>{
+  const c=await campaignSetup(page,request);
+  await page.locator('#rules').getByRole('button',{name:'Load as new version'}).click();
+  await page.locator('#name').fill('Revised '+c.key);
+  await page.locator('#priority').fill('20');
+  const revised=await (await c.submit('#saveRule','/api/rules')).json();
+  expect(revised.id).toBe(c.rule.id);
+  expect(revised.version).toBe(c.rule.version+1);
+  await expect(page.locator('#rules')).toContainText('Revised '+c.key);
+});
+
+test('SIG-03 rejected request cannot subsequently be approved',async({page,request})=>{
+  const c=await campaignSetup(page,request);await c.start();
+  expect((await c.sign(c.alice,'reject')).ok()).toBeTruthy();
+  await expect(page.locator('#requestStatus')).toContainText('Rejected');
+  expect((await c.sign(c.alice)).ok()).toBeFalsy();
+  await expect(page.locator('#requestStatus')).toContainText('Rejected');
+  await page.screenshot({path:test.info().outputPath('SIG-03.png'),fullPage:true});
+});
+
+test('SIG-04 stale concurrent command cannot overwrite accepted signature',async({page,request})=>{
+  const c=await campaignSetup(page,request,'N_OF');const id=await c.start();
+  const endpoint='/api/approval-requests/'+id;
+  const before=await (await request.get(endpoint)).json();
+  const stepId=await page.locator('#requestStep').inputValue();
+  const command=actor=>({commandId:require('node:crypto').randomUUID(),expectedVersion:before.version,action:'sign',actor,stepId:stepId||null});
+  const responses=await Promise.all([request.post(endpoint+'/commands',{data:command(c.alice)}),request.post(endpoint+'/commands',{data:command(c.bob)})]);
+  expect(responses.filter(r=>r.ok())).toHaveLength(1);
+  await page.locator('#loadRequest').click();
+  await expect(page.locator('#requestStatus')).toContainText('InProgress');
+});
+
+test('AUD-02 in-progress threshold request survives reload',async({page,request})=>{
+  const c=await campaignSetup(page,request,'N_OF');const id=await c.start();
+  expect((await c.sign(c.alice)).ok()).toBeTruthy();
+  await expect(page.locator('#requestStatus')).toContainText('InProgress');
+  await page.reload();await c.nav('Approval requests');
+  await page.locator('#requestId').fill(id);await page.locator('#loadRequest').click();
+  await expect(page.locator('#requestStatus')).toContainText('InProgress');
+  await expect(page.locator('#requestHistory')).toContainText(c.alice);
+  expect((await c.sign(c.bob)).ok()).toBeTruthy();
+  await expect(page.locator('#requestStatus')).toContainText('Approved');
+});
+
+test('UX-02 request administration fits tablet viewport',async({page,request})=>{
+  const c=await campaignSetup(page,request);await c.start();
+  await page.setViewportSize({width:1024,height:768});
+  await expect(page.locator('#requestStatus')).toBeVisible();
+  await expect(page.locator('#applyRequest')).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024);
+  await page.screenshot({path:test.info().outputPath('UX-02.png'),fullPage:true});
+});
