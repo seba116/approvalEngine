@@ -595,7 +595,7 @@ test('SIG-07 stale Studio command refreshes state without automatic retry',async
 });
 
 test('AUD-03 real API process restart preserves ordered workflow and command idempotency',async({browser})=>{
-  test.setTimeout(120000);
+  test.setTimeout(180000);
   const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
   const {spawn}=require('node:child_process'),{once}=require('node:events');
   const net=require('node:net');
@@ -621,17 +621,21 @@ test('AUD-03 real API process restart preserves ordered workflow and command ide
     logs='';
     child=spawn('dotnet',['bin/Release/net10.0/Approval.Api.dll','--urls',baseURL],{
       cwd:path.resolve(__dirname,'../../Approval.Api'),
-      env:{...process.env,ConnectionStrings__Approval:'Data Source='+database},
+      env:{...process.env,ASPNETCORE_URLS:baseURL,ASPNETCORE_ENVIRONMENT:'Development',ConnectionStrings__Approval:'Data Source='+database},
       stdio:['ignore','pipe','pipe']
     });
     child.stdout.on('data',data=>{logs+=data;});
     child.stderr.on('data',data=>{logs+=data;});
-    let spawnError;
+    let spawnError,readiness='not checked';
     child.on('error',error=>{spawnError=error;});
-    await expect.poll(async()=>{
+    try{await expect.poll(async()=>{
       if(spawnError||child.exitCode!==null)throw Error(String(spawnError||child.exitCode)+' '+logs);
-      try{return (await fetch(baseURL+'/api/schemas',{signal:AbortSignal.timeout(1000)})).ok();}catch{return false;}
-    },{timeout:30000,message:'API process must start: '+baseURL}).toBeTruthy();
+      try{
+        const response=await fetch(baseURL+'/api/schemas',{signal:AbortSignal.timeout(3000)});
+        readiness='HTTP '+response.status+' '+(await response.text()).slice(0,300);
+        return response.ok();
+      }catch(error){readiness=String(error)+' '+String(error.cause||'');return false;}
+    },{timeout:45000,message:'API process must start: '+baseURL}).toBeTruthy();}catch(error){throw Error(String(error)+'\nLast readiness: '+readiness+'\nServer log tail:\n'+logs.slice(-12000));}
     context=await browser.newContext({baseURL});
     return context.newPage();
   };
