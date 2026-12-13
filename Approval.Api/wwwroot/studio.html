@@ -476,7 +476,9 @@
         await refresh()
       });
       $('saveGroup').onclick = () => run(async() => {
-        await api('groups/' + encodeURIComponent($('groupName').value), 'PUT', $('members').value.split(',').map(x => x.trim()).filter(Boolean));
+        const groupId = $('groupName').value.trim();
+        if (!groupId) throw Error('Group ID is required.');
+        await api('groups/' + encodeURIComponent(groupId), 'PUT', $('members').value.split(',').map(x => x.trim()).filter(Boolean));
         await refresh()
       });
       $('type').onchange = () => {
