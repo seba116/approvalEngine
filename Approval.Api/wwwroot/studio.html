@@ -189,6 +189,7 @@
       <button id="runSuite">Run suite</button>
       <button id="runAllTests">Run all saved cases (published)</button>
       <div id="testCases"></div>
+      <h3>Independent workflow scenarios</h3><p>Use a test database: each run retains uniquely named test configuration and requests.</p><div id="workflowCases"></div><button id="runWorkflowCases">Run all workflow scenarios</button><pre id="workflowCaseResults"></pre>
       <h3>Execution results</h3>
       <pre id="testResults"></pre>
       <h3>Execution history</h3>
@@ -619,6 +620,50 @@
       $('refreshTests').onclick = () => run(refreshTests);
       $('runSuite').onclick = () => run(() => executeTests(null, $('testSuite').value));
       $('runAllTests').onclick = () => run(() => executeTests(null, null, true));
+
+      const workflowCases=[{id:'REG-WF-01',name:'Sequential approval',schema:{version:1,fields:[{key:'category',label:'Category',kind:'string',operators:['EQ'],options:['A'],requiredInContext:true,requiredInRule:false}]},members:['Alice','Bob'],context:{category:'A'},expression:{type:'AND',children:[{type:'USER',target:'Alice'},{type:'USER',target:'Bob'}]},nodes:[{id:'root',type:'Sequence',parentId:null,position:0},{id:'first',type:'Approval',parentId:'root',position:0,expressionPath:'0'},{id:'last',type:'Approval',parentId:'root',position:1,expressionPath:'1'}],initial:{status:'Pending',version:1,active:['first']},actions:[{actor:'Bob',step:'last',http:400,status:'Pending',version:1,active:['first']},{actor:'Alice',step:'first',http:200,status:'InProgress',version:2,active:['last']},{actor:'Bob',step:'last',http:200,status:'Approved',version:3,active:[]}]}];
+      async function replayWorkflowCase(f){
+        const suffix=crypto.randomUUID().replaceAll('-',''),code='REG_'+suffix,actor=n=>n+'_'+suffix,checks=[];
+        let requestId=null;
+        function check(label,actual,expected){const passed=JSON.stringify(actual)===JSON.stringify(expected);checks.push({label,actual,expected,passed});if(!passed)throw Error(label+' mismatch');}
+        try{
+          const expression=structuredClone(f.expression);
+          function rename(n){if(n.type==='USER')n.target=actor(n.target);(n.children||[]).forEach(rename);}
+          rename(expression);
+          await api('schemas','POST',{...f.schema,code});
+          await api('groups/'+code,'PUT',f.members.map(actor));
+          const rule=await api('rules','POST',{code,schemaVersion:1,actor:'maker',policy:{name:f.id+' '+suffix,priority:100,criteria:[],expression}});
+          await api('approval-requests/workflows/'+rule.id+'/'+rule.version,'POST',f.nodes);
+          await api('rules/'+rule.id+'/'+rule.version+'/publish','POST',{name:'checker'});
+          let view=await api('approval-requests','POST',{code,schemaVersion:1,context:f.context,resourceId:suffix,resourceVersion:'1',actor:'maker'});
+          requestId=view.id;
+          const qualify=id=>rule.id.replaceAll('-','')+'/'+rule.version+'/'+id;
+          function state(label,e){check(label+' status',view.status,e.status);check(label+' version',view.version,e.version);check(label+' active',view.activeStepIds.slice().sort(),e.active.map(qualify).sort());}
+          state('Start',f.initial);
+          for(const [i,a] of f.actions.entries()){
+            const before=view;let http=200;
+            try{view=await api('approval-requests/'+requestId+'/commands','POST',{commandId:crypto.randomUUID(),expectedVersion:view.version,action:'sign',actor:actor(a.actor),stepId:qualify(a.step)});}
+            catch(e){if(!e.status)throw e;http=e.status;view=await api('approval-requests/'+requestId);}
+            check('Action '+(i+1)+' HTTP',http,a.http);
+            if(http!==200)check('Rejected command unchanged',view,before);
+            state('Action '+(i+1),a);
+          }
+          check('Audit signers',view.events.filter(e=>e.action==='sign').map(e=>e.actor),f.actions.filter(a=>a.http===200).map(a=>actor(a.actor)));
+          return {id:f.id,passed:true,code,requestId,checks};
+        }catch(e){return {id:f.id,passed:false,code,requestId,error:e.message,checks};}
+      }
+      let workflowCasesBusy=false;
+      async function runWorkflowCases(cases){
+        if(workflowCasesBusy||!confirm('Run against this database? Test data will be retained.'))return;
+        workflowCasesBusy=true;
+        const host=$('workflowCaseResults'),results=[];
+        host.textContent='Running…';
+        try{for(const f of cases)results.push(await replayWorkflowCase(f));host.textContent=results.filter(r=>r.passed).length+'/'+results.length+' passed\n'+JSON.stringify(results,null,2);}
+        finally{workflowCasesBusy=false;}
+      }
+      for(const f of workflowCases){const line=el('div',f.id+' — '+f.name+' ',$('workflowCases'));button(line,'Run workflow case',()=>runWorkflowCases([f]));button(line,'Details',()=>{$('workflowCaseResults').textContent=JSON.stringify(f,null,2);});}
+      $('runWorkflowCases').onclick=()=>runWorkflowCases(workflowCases);
+
       let workflowRoot = {id: 'root', type: 'Approval', expressionPath: ''};
       let workflowCounter = 0, requestView = null, studioSelected = 'root';
       function refreshWorkflowDrafts() {
