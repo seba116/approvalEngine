@@ -201,7 +201,7 @@ test('studio administration persists isolated overlapping signer groups and memb
   await save(risk,bob+', '+carol);
   await assertMembers(risk,[bob,carol]);
   await assertMembers(treasury,[alice,bob]);
-  await save(treasury,alice+', '+carol);
+  await save(treasury,alice+', '+carol+', '+alice);
   await assertMembers(treasury,[alice,carol]);
   await assertMembers(risk,[bob,carol]);
   await page.reload();
