@@ -626,7 +626,8 @@
       async function replayWorkflowCase(f){
         const suffix=crypto.randomUUID().replaceAll('-',''),code='REG_'+suffix,actor=n=>n+'_'+suffix,checks=[];
         let requestId=null;
-        function check(label,actual,expected){const passed=JSON.stringify(actual)===JSON.stringify(expected);checks.push({label,actual,expected,passed});if(!passed)throw Error(label+' mismatch');}
+        function canonical(value){if(Array.isArray(value))return value.map(canonical);if(value!==null&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));return value;}
+        function check(label,actual,expected){const passed=JSON.stringify(canonical(actual))===JSON.stringify(canonical(expected));checks.push({label,actual,expected,passed});if(!passed)throw Error(label+' mismatch');}
         try{
           const expression=structuredClone(f.expression);
           function rename(n){if(n.type==='USER')n.target=actor(n.target);(n.children||[]).forEach(rename);}
