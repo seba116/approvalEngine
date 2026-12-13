@@ -135,6 +135,7 @@
       <div id="tree"></div>
       <button id="saveRule">Save draft</button>
       <button id="newRule">New rule</button>
+      <button id="designPolicyWorkflow">Define workflow instead of signature expression</button>
       <pre id="preview"></pre>
     </section>
     <section>
@@ -664,6 +665,7 @@
       for(const f of workflowCases){const line=el('div',f.id+' — '+f.name+' ',$('workflowCases'));button(line,'Run workflow case',()=>runWorkflowCases([f]));button(line,'Details',()=>{$('workflowCaseResults').textContent=JSON.stringify(f,null,2);});}
       $('runWorkflowCases').onclick=()=>runWorkflowCases(workflowCases);
 
+      let directWorkflowPolicy = null;
       let workflowRoot = {id: 'root', type: 'Approval', expressionPath: ''};
       let workflowCounter = 0, requestView = null, studioSelected = 'root';
       function refreshWorkflowDrafts() {
@@ -714,18 +716,50 @@
         }
         draw(node,panel);
       }
+
+      function defaultWorkflowRequirement(){return {type:'N_OF',target:Object.keys(groups)[0],n:1};}
+      function deriveWorkflowExpression(node,path=''){
+        if(node.type==='Approval'){node.expressionPath=path;return structuredClone(node.requirement);}
+        return {type:node.type==='Alternative'?'OR':'AND',children:(node.children||[]).map((child,i)=>deriveWorkflowExpression(child,path?path+'/'+i:String(i)))};
+      }
+      function editWorkflowRequirement(n,host,remove){
+        const row=el('div',null,host);row.className='node';
+        select(row,['AND','OR','USER','N_OF','ALL_OF'],n.type,v=>{
+          Object.keys(n).forEach(k=>delete n[k]);n.type=v;
+          if(v==='AND'||v==='OR')n.children=[defaultWorkflowRequirement()];
+          else {n.target=v==='USER'?Object.values(groups).flat()[0]:Object.keys(groups)[0];if(v==='N_OF')n.n=1;}
+          renderWorkflow();
+        });
+        if(remove)button(row,'Remove requirement',remove);
+        if(n.type==='AND'||n.type==='OR'){
+          for(const child of n.children)editWorkflowRequirement(child,row,()=>{n.children=n.children.filter(c=>c!==child);renderWorkflow();});
+          button(row,'Add requirement',()=>{n.children.push(defaultWorkflowRequirement());renderWorkflow();});
+        }else{
+          select(row,n.type==='USER'?[...new Set(Object.values(groups).flat())]:Object.keys(groups),n.target,v=>{n.target=v;renderWorkflow();});
+          if(n.type==='N_OF'){const control=input(row,n.n,v=>{n.n=Number(v);},'number');control.onchange=()=>renderWorkflow();}
+        }
+      }
+      $('designPolicyWorkflow').onclick=()=>{
+        directWorkflowPolicy={id:editing,code:current().code,schemaVersion:current().version,actor:$('maker').value,policy:structuredClone(policy())};
+        workflowRoot={id:'root',type:'Approval',requirement:defaultWorkflowRequirement()};workflowCounter=0;studioSelected='root';
+        document.querySelectorAll('button').forEach(b=>{if(b.textContent==='Workflow builder')b.click();});
+        $('workflowDraft').selectedIndex=-1;
+        renderWorkflow();
+      };
+
       function renderWorkflow() {
         const host = $('workflowTree');
         host.replaceChildren();
         const draft = ruleRows.find(r => r.id + '/' + r.version === $('workflowDraft').value);
         $('saveWorkflow').disabled = !draft;
-        if (!draft) { $('workflowPreview').textContent = ''; return; }
+        if (!draft && !directWorkflowPolicy) { $('workflowPreview').textContent = ''; return; }
         const paths = [];
         function collect(n,path) {
           paths.push({path, node:n, label:(path || 'root') + ' — ' + n.type + ' ' + (n.target || '')});
           (n.children || []).forEach((c,i) => collect(c,path ? path+'/'+i : String(i)));
         }
-        collect(JSON.parse(draft.json).expression,'');
+        if(draft && !directWorkflowPolicy)collect(JSON.parse(draft.json).expression,'');
+        const requirement=n=>directWorkflowPolicy?n.requirement:paths.find(p=>p.path===(n.expressionPath||''))?.node;
         const kinds=['Approval','Sequence','Parallel','Alternative'];
         const descriptions=['Collect signatures','Execute in order','Execute together','Complete any branch'];
         let selected=workflowRoot;
@@ -734,6 +768,7 @@
         function add(n,kind){
           if(n.type==='Approval')return;
           const child={id:'step-'+(++workflowCounter),type:kind,expressionPath:kind==='Approval'?'':undefined,children:kind==='Approval'?undefined:[]};
+          if(kind==='Approval'&&directWorkflowPolicy)child.requirement=defaultWorkflowRequirement();
           (n.children ||= []).push(child);studioSelected=child.id;renderWorkflow();
         }
         const palette=$('studioPalette');palette.replaceChildren();
@@ -744,8 +779,8 @@
         function draw(n,parent){
           const row=el('div',null,parent);row.className='workflow-block'+(n===selected?' selected':'');row.dataset.kind=n.type;
           const heading=el('button',n.type+' · '+n.id,row);heading.className='workflow-heading';
-          el('div',n.type==='Approval'?expressionLabel(paths.find(p=>p.path===(n.expressionPath||''))?.node):descriptions[kinds.indexOf(n.type)],row).className='muted';heading.onclick=()=>{studioSelected=n.id;renderWorkflow();};
-          if(n.type==='Approval')signatureDiagram(paths.find(p=>p.path===(n.expressionPath||''))?.node,row,groups);
+          el('div',n.type==='Approval'?expressionLabel(requirement(n)):descriptions[kinds.indexOf(n.type)],row).className='muted';heading.onclick=()=>{studioSelected=n.id;renderWorkflow();};
+          if(n.type==='Approval')signatureDiagram(requirement(n),row,groups);
           else{
             row.ondragover=e=>{e.preventDefault();e.stopPropagation();};
             row.ondrop=e=>{e.preventDefault();e.stopPropagation();const kind=e.dataTransfer.getData('text/plain');if(kinds.includes(kind))add(n,kind);};
@@ -758,9 +793,12 @@
         el('p',selected.id,props);
         el('label','Node type',props);
         select(props,kinds,selected.type,v=>{
-          selected.type=v;selected.children=v==='Approval'?undefined:[];selected.expressionPath=v==='Approval'?'':undefined;renderWorkflow();
+          selected.type=v;selected.children=v==='Approval'?undefined:[];selected.expressionPath=v==='Approval'?'':undefined;if(v==='Approval'&&directWorkflowPolicy)selected.requirement=defaultWorkflowRequirement();renderWorkflow();
         });
-        if(selected.type==='Approval'){
+        if(selected.type==='Approval'&&directWorkflowPolicy){
+          el('label','Step combination rule',props);
+          editWorkflowRequirement(selected.requirement,props);
+        }else if(selected.type==='Approval'){
           el('label','Signature expression',props);
           const c=el('select',null,props);
           for(const p of paths){const o=el('option',p.label,c);o.value=p.path;}
@@ -777,13 +815,23 @@
           button(props,'Remove step',()=>{parent.children=parent.children.filter(c=>c!==selected);studioSelected=parent.id;renderWorkflow();});
         }
         const issues=[];
-        function validate(n){if(n.type==='Approval'){if(!paths.some(p=>p.path===(n.expressionPath||'')))issues.push(n.id+': select a valid requirement.');}else if(!(n.children||[]).length)issues.push(n.id+': add at least one child.');(n.children||[]).forEach(validate);}
+        function validate(n){if(n.type==='Approval'){if(!directWorkflowPolicy&&!paths.some(p=>p.path===(n.expressionPath||'')))issues.push(n.id+': select a valid requirement.');}else if(!(n.children||[]).length)issues.push(n.id+': add at least one child.');(n.children||[]).forEach(validate);}
         validate(workflowRoot);$('workflowFeedback').textContent=issues.join(' ');$('saveWorkflow').disabled=issues.length>0;
-        $('workflowPreview').textContent=JSON.stringify(workflowRows(),null,2);
+        $('workflowPreview').textContent=JSON.stringify(directWorkflowPolicy?{derivedExpression:deriveWorkflowExpression(workflowRoot),nodes:workflowRows()}:workflowRows(),null,2);
       }
-      $('workflowDraft').onchange=()=>{workflowRoot={id:'root',type:'Approval',expressionPath:''};workflowCounter=0;studioSelected='root';renderWorkflow();};
+      $('workflowDraft').onchange=()=>{directWorkflowPolicy=null;workflowRoot={id:'root',type:'Approval',expressionPath:''};workflowCounter=0;studioSelected='root';renderWorkflow();};
       $('saveWorkflow').onclick=()=>run(async()=>{
-        await api('approval-requests/workflows/'+$('workflowDraft').value,'POST',workflowRows());
+        if(directWorkflowPolicy){
+          const payload=directWorkflowPolicy;
+          payload.policy.expression=deriveWorkflowExpression(workflowRoot);
+          const rows=workflowRows();
+          const saved=await api('rules','POST',payload);
+          await api('approval-requests/workflows/'+saved.id+'/'+saved.version,'POST',rows);
+          directWorkflowPolicy=null;
+          await refresh();
+          $('workflowDraft').value=saved.id+'/'+saved.version;
+          $('workflowDraft').onchange();
+        }else await api('approval-requests/workflows/'+$('workflowDraft').value,'POST',workflowRows());
       });
       function showRequest(view) {
         requestView=view;
