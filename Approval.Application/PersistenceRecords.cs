@@ -72,6 +72,9 @@ public class RuleRow
     public List<RuleCriterionRow> Criteria { get; set; } = [];
     public List<SignatureNodeRow> SignatureNodes { get; set; } = [];
 
+    [System.ComponentModel.DataAnnotations.Schema.NotMapped]
+    public List<RequestWorkflowNodeRow>? Workflow { get; set; }
+
     public void SetPolicy(Policy policy)
     {
         Name = policy.Name;
