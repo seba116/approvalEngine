@@ -419,7 +419,6 @@ components:
         - "name"
         - "priority"
         - "criteria"
-        - "expression"
       properties:
         name:
           type: "string"
@@ -430,7 +429,10 @@ components:
           items:
             $ref: "#/components/schemas/Criterion"
         expression:
-          $ref: "#/components/schemas/SignatureNode"
+          allOf:
+            - $ref: "#/components/schemas/SignatureNode"
+          nullable: true
+          description: Required for unordered policies; omitted for autonomous workflow policies.
     DraftRequest:
       type: "object"
       required:
@@ -451,6 +453,11 @@ components:
           $ref: "#/components/schemas/Policy"
         actor:
           type: "string"
+        workflow:
+          type: array
+          description: Autonomous workflow saved atomically with the draft; mutually exclusive with policy.expression.
+          items:
+            $ref: "#/components/schemas/WorkflowDefinitionNode"
     RuleVersion:
       type: "object"
       required:
@@ -679,7 +686,10 @@ components:
         expressionPath:
           type: string
           nullable: true
-          description: Slash-separated zero-based child indices into the policy expression; empty means root.
+          description: Legacy reference into the policy expression; empty means root.
+        requirement:
+          $ref: "#/components/schemas/SignatureNode"
+          description: Direct signature rule for an autonomous Approval node.
     WorkflowExecutionNode:
       type: object
       required: [id, type]
