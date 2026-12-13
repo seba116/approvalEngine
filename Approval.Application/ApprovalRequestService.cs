@@ -133,7 +133,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         return new(row.Id, row.ResourceId, row.ResourceVersion, row.Version, row.Status,
             new RequestSnapshot(row.Code, row.SchemaVersion,
                 row.Context.ToDictionary(x => x.Key, x => x.ToValue()), rules.ToArray(),
-                row.Groups.ToDictionary(x => x.Name, x => x.Members.Select(m => m.Name).ToArray())),
+                row.Groups.ToDictionary(x => x.Name, x => x.Members.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray())),
             row.Events.OrderBy(x => x.Position).Select(x =>
                 new RequestEvent(x.CommandId, x.Action, x.Actor, x.At, x.StepId)).ToArray(), workflows.ToArray());
     }
