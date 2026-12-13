@@ -45,7 +45,7 @@ internal static class ContractMapper
     public static Schema ToDomain(Wire.ApprovalSchema x) => new(x.Code, x.Version, x.Fields.Select(f =>
         new Field(f.Key, f.Label, Kind(f.Kind), f.Operators.Select(Operator).ToArray(), f.Options.ToArray(), f.RequiredInContext ?? true, f.RequiredInRule ?? false)).ToArray());
     public static Policy ToDomain(Wire.Policy x) => new(x.Name, x.Priority, x.Criteria.Select(c =>
-        new Criterion(c.Key, Operator(c.Op), c.Values.Select(Scalar).ToArray())).ToArray(), ToDomain(x.Expression));
+        new Criterion(c.Key, Operator(c.Op), c.Values.Select(Scalar).ToArray())).ToArray(), x.Expression is null ? null : ToDomain(x.Expression));
     static Node ToDomain(Wire.SignatureNode x) => new(NodeType(x.Type), x.Target, x.N ?? 1, x.Children?.Select(ToDomain).ToArray());
     public static App.SimulationRequest ToApplication(Wire.SimulationRequest x) => new(x.Code, x.SchemaVersion,
         x.Context.ToDictionary(p => p.Key, p => Token(p.Value)), x.Signers.ToArray());
@@ -80,7 +80,7 @@ internal static class ContractMapper
     public static App.RequestWorkflowNodeRow ToApplication(Wire.WorkflowDefinitionNode x) => new()
     {
         Id = x.Id, ParentId = x.ParentId, Position = x.Position,
-        Type = Enum.Parse<WorkflowNodeType>(WireName(x.Type), true), ExpressionPath = x.ExpressionPath
+        Type = Enum.Parse<WorkflowNodeType>(WireName(x.Type), true), ExpressionPath = x.ExpressionPath, Requirements = x.Requirement is null ? [] : App.WorkflowRequirementRow.Flatten(ToDomain(x.Requirement))
     };
     static object ScalarWire(FieldValue x) => JsonSerializer.SerializeToElement(x, payloadOptions);
     static Wire.SignatureNode ToWire(Node x) => new()
@@ -91,7 +91,7 @@ internal static class ContractMapper
     };
     static Wire.Policy ToWire(Policy x) => new()
     {
-        Name = x.Name, Priority = x.Priority, Expression = ToWire(x.Expression),
+        Name = x.Name, Priority = x.Priority, Expression = x.Expression is null ? null : ToWire(x.Expression),
         Criteria = x.Criteria.Select(c => new Wire.Criterion { Key = c.Key,
             Op = ParseWire<Wire.CriterionOperator>(c.Op.ToString()), Values = c.Values.Select(ScalarWire).ToList() }).ToList()
     };
