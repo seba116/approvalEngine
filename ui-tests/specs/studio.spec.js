@@ -506,7 +506,7 @@ test('WF-04 combined sequence parallel alternative with overlapping groups',asyn
   expect((await published).ok()).toBeTruthy();
   const id=await c.start();
   const view=async()=>{const r=await request.get('/api/approval-requests/'+id);expect(r.ok()).toBeTruthy();return r.json();};
-  const qualified=step=>rule.id+'/'+rule.version+'/'+step;
+  const qualified=step=>rule.id.replace(/-/g,'')+'/'+rule.version+'/'+step;
   const active=async ids=>expect.poll(async()=>[...(await view()).activeStepIds].sort()).toEqual(ids.map(qualified).sort());
   const sign=async(step,actor)=>{await page.locator('#requestStep').selectOption(qualified(step));expect((await c.sign(actor)).ok()).toBeTruthy();};
   await active(['step-1']);
