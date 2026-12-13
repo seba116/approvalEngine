@@ -517,18 +517,16 @@ async function combinedWorkflow(page,request,reuseSigner=false){
   await sign('step-4',david);
   await active(['step-3']);
   if(reuseSigner){
-    await sign('step-3',c.bob);
-    await active(['step-3']);
     const before=await view();
     await page.locator('#requestStep').selectOption(qualified('step-3'));
-    const blocked=await c.sign(c.alice);
+    const blocked=await c.sign(c.bob);
     expect(blocked.status()).toBe(409);
     expect(await blocked.text()).toContain('no feasible completion');
     await expect(page.locator('#message')).toContainText('Request refreshed');
     expect(await view()).toEqual(before);
     await active(['step-3']);
     await expect(page.locator('#requestStatus')).toContainText('InProgress');
-    return;
+    // Continue through the valid distinct allocation and verify final approval.
   }
   await sign('step-3',carol);
   await active(['step-3']);
