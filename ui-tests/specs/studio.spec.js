@@ -139,3 +139,35 @@ test('studio execution captures ordered progress', async ({ page, request }) => 
   await expect(page.locator('#requestHistory')).toContainText('Bob');
   await page.screenshot({path:test.info().outputPath('studio-execution-approved.png'),fullPage:true});
 });
+
+
+test('studio administration registers schema versions and restores typed fields', async ({page,request})=>{
+  const code='STUDIO_SCHEMA_'+require('node:crypto').randomUUID().replace(/-/g,'').slice(0,12).toUpperCase();
+  const field={key:'category',label:'Category',kind:'string',operators:['EQ','IN'],options:['A','B'],requiredInContext:true,requiredInRule:false};
+  const schema={code,version:1,fields:[field]};
+  await page.goto('/studio.html');
+  await page.getByRole('button',{name:'Administration',exact:true}).click();
+  await page.locator('#schema').fill('{invalid json');
+  await page.locator('#saveSchema').click();
+  await expect(page.locator('#message')).not.toHaveText('OK');
+  await expect(page.locator('#message')).not.toBeEmpty();
+  for(const version of [1,2]){
+    await page.locator('#schema').fill(JSON.stringify({...schema,version,fields:version===1?[field]:[{...field,options:['A','B','C']}]},null,2));
+    const saved=page.waitForResponse(r=>r.url().endsWith('/api/schemas')&&r.request().method()==='POST');
+    await page.locator('#saveSchema').click();
+    expect((await saved).ok()).toBeTruthy();
+    await expect(page.locator('#message')).toHaveText('OK');
+  }
+  const response=await request.get('/api/schemas');
+  expect(response.ok()).toBeTruthy();
+  const versions=(await response.json()).filter(s=>s.code===code);
+  expect(versions.map(s=>s.version).sort()).toEqual([1,2]);
+  await page.screenshot({path:test.info().outputPath('studio-schema-administration.png'),fullPage:true});
+  await page.reload();
+  await page.getByRole('button',{name:'Approval requests',exact:true}).click();
+  await page.locator('#type').selectOption({label:code+' v1'});
+  await expect(page.locator('#context [data-key="category"] option')).toHaveText(['A','B']);
+  await page.locator('#type').selectOption({label:code+' v2'});
+  await expect(page.locator('#context [data-key="category"] option')).toHaveText(['A','B','C']);
+  await expect(page.locator('#context [data-key="category"]')).toHaveAttribute('required','');
+});
