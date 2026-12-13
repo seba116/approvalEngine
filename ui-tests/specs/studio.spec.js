@@ -506,8 +506,9 @@ test('WF-04 combined sequence parallel alternative with overlapping groups',asyn
   expect((await published).ok()).toBeTruthy();
   const id=await c.start();
   const view=async()=>{const r=await request.get('/api/approval-requests/'+id);expect(r.ok()).toBeTruthy();return r.json();};
-  const active=async ids=>expect.poll(async()=>[...(await view()).activeStepIds].sort()).toEqual([...ids].sort());
-  const sign=async(step,actor)=>{await page.locator('#requestStep').selectOption(step);expect((await c.sign(actor)).ok()).toBeTruthy();};
+  const qualified=step=>rule.id+'/'+rule.version+'/'+step;
+  const active=async ids=>expect.poll(async()=>[...(await view()).activeStepIds].sort()).toEqual(ids.map(qualified).sort());
+  const sign=async(step,actor)=>{await page.locator('#requestStep').selectOption(qualified(step));expect((await c.sign(actor)).ok()).toBeTruthy();};
   await active(['step-1']);
   await sign('step-1',grace);
   await active(['step-3','step-4']);
@@ -523,7 +524,7 @@ test('WF-04 combined sequence parallel alternative with overlapping groups',asyn
   await expect(page.locator('#requestStatus')).toContainText('Approved');
   await active([]);
   const final=await view();
-  expect(final.events.filter(e=>e.action==='sign').map(e=>[e.stepId,e.actor])).toEqual([['step-1',grace],['step-4',c.bob],['step-4',david],['step-3',c.bob],['step-3',c.alice],['step-7',frank]]);
+  expect(final.events.filter(e=>e.action==='sign').map(e=>[e.stepId,e.actor])).toEqual([['step-1',grace],['step-4',c.bob],['step-4',david],['step-3',c.bob],['step-3',c.alice],['step-7',frank]].map(([step,actor])=>[qualified(step),actor]));
   await page.reload();await c.nav('Approval requests');
   await page.locator('#requestId').fill(id);await page.locator('#loadRequest').click();
   await expect(page.locator('#requestStatus')).toContainText('Approved');
