@@ -396,3 +396,58 @@ test('UX-02 request administration fits tablet viewport',async({page,request})=>
   expect(await page.evaluate(()=>document.documentElement.scrollWidth)).toBeLessThanOrEqual(1024);
   await page.screenshot({path:test.info().outputPath('UX-02.png'),fullPage:true});
 });
+
+
+for(const kind of ['Sequence','Parallel','Alternative']){
+  test('WF execution '+kind+' with independent UI configuration',async({page,request})=>{
+    const c=await campaignSetup(page,request,'USER',false);
+    await page.locator('#rules').getByRole('button',{name:'Load as new version'}).click();
+    await page.locator('#tree select').first().selectOption(kind==='Alternative'?'OR':'AND');
+    await page.locator('#tree .node').nth(1).locator('select').first().selectOption('USER');
+    await page.locator('#tree .node').nth(1).locator('select').nth(1).selectOption(c.alice);
+    await page.locator('#tree > .node > button').filter({hasText:'Add child'}).click();
+    await page.locator('#tree .node').nth(2).locator('select').first().selectOption('USER');
+    await page.locator('#tree .node').nth(2).locator('select').nth(1).selectOption(c.bob);
+    const rule=await (await c.submit('#saveRule','/api/rules')).json();
+    await c.nav('Workflow builder');
+    await page.locator('#workflowDraft').selectOption(rule.id+'/'+rule.version);
+    const props=page.locator('#studioProperties'),canvas=page.locator('#workflowTree');
+    await props.locator('select').first().selectOption(kind);
+    for(const path of ['0','1']){
+      await canvas.getByRole('button',{name:/ · root$/}).click();
+      await page.getByRole('button',{name:'Add approval step',exact:true}).click();
+      await props.locator('select').nth(1).selectOption(path);
+    }
+    const attached=page.waitForResponse(r=>r.url().includes('/api/approval-requests/workflows/')&&r.request().method()==='POST');
+    await page.locator('#saveWorkflow').click();expect((await attached).ok()).toBeTruthy();
+    await c.nav('Policies');
+    const row=page.locator('#rules > div').filter({hasText:'v'+rule.version+' — Draft'});
+    const published=page.waitForResponse(r=>r.url().includes('/publish')&&r.request().method()==='POST');
+    await row.getByRole('button',{name:'Publish',exact:true}).click();expect((await published).ok()).toBeTruthy();
+    await c.start();
+    const steps=page.locator('#requestStep');
+    await steps.selectOption({index:kind==='Parallel'?2:1});
+    expect((await c.sign(kind==='Parallel'?c.bob:c.alice)).ok()).toBeTruthy();
+    if(kind!=='Alternative'){
+      await expect(page.locator('#requestStatus')).toContainText('InProgress');
+      await steps.selectOption({index:kind==='Parallel'?1:2});
+      expect((await c.sign(kind==='Parallel'?c.alice:c.bob)).ok()).toBeTruthy();
+    }
+    await expect(page.locator('#requestStatus')).toContainText('Approved');
+    await page.screenshot({path:test.info().outputPath('WF-'+kind+'.png'),fullPage:true});
+  });
+}
+
+test('SIG-05 replay identical command without extra signature',async({page,request})=>{
+  const c=await campaignSetup(page,request,'N_OF');const id=await c.start();
+  const endpoint='/api/approval-requests/'+id;
+  const before=await (await request.get(endpoint)).json();
+  const data={commandId:require('node:crypto').randomUUID(),expectedVersion:before.version,action:'sign',actor:c.alice,stepId:(await page.locator('#requestStep').inputValue())||null};
+  expect((await request.post(endpoint+'/commands',{data})).ok()).toBeTruthy();
+  const first=await (await request.get(endpoint)).json();
+  await request.post(endpoint+'/commands',{data});
+  const second=await (await request.get(endpoint)).json();
+  expect(second).toEqual(first);
+  await page.locator('#loadRequest').click();
+  await expect(page.locator('#requestStatus')).not.toContainText('Approved');
+});
