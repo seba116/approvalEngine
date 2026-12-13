@@ -515,7 +515,7 @@ test('WF-04 combined sequence parallel alternative with overlapping groups',asyn
   await sign('step-4',c.bob);
   await sign('step-4',david);
   await active(['step-3']);
-  await sign('step-3',c.bob);
+  await sign('step-3',carol);
   await active(['step-3']);
   await page.screenshot({path:test.info().outputPath('WF-04-partial.png'),fullPage:true});
   await sign('step-3',c.alice);
@@ -524,7 +524,7 @@ test('WF-04 combined sequence parallel alternative with overlapping groups',asyn
   await expect(page.locator('#requestStatus')).toContainText('Approved');
   await active([]);
   const final=await view();
-  expect(final.events.filter(e=>e.action==='sign').map(e=>[e.stepId,e.actor])).toEqual([['step-1',grace],['step-4',c.bob],['step-4',david],['step-3',c.bob],['step-3',c.alice],['step-7',frank]].map(([step,actor])=>[qualified(step),actor]));
+  expect(final.events.filter(e=>e.action==='sign').map(e=>[e.stepId,e.actor])).toEqual([['step-1',grace],['step-4',c.bob],['step-4',david],['step-3',carol],['step-3',c.alice],['step-7',frank]].map(([step,actor])=>[qualified(step),actor]));
   await page.reload();await c.nav('Approval requests');
   await page.locator('#requestId').fill(id);await page.locator('#loadRequest').click();
   await expect(page.locator('#requestStatus')).toContainText('Approved');
