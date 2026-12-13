@@ -1,7 +1,8 @@
 const {test,expect}=require('@playwright/test');
 test('studio navigation preserves access to classic interface',async({page})=>{
   await page.goto('/studio.html');
-  await expect(page.locator('#studioTitle')).toHaveText('Workflow builder');
+  await expect(page.locator('#studioTitle')).toHaveText('Policies');
+  await page.getByRole('button',{name:'Workflow builder',exact:true}).click();
   await expect(page.locator('#studioProperties')).toBeVisible();
   await page.getByRole('button',{name:'Approval requests',exact:true}).click();
   await expect(page.locator('#startRequest')).toBeVisible();
@@ -24,6 +25,7 @@ test('studio renders nested combination rules inside approval steps',async({page
   expect(response.ok()).toBeTruthy();
   const draft=await response.json();
   await page.goto('/studio.html');
+  await page.getByRole('button',{name:'Workflow builder',exact:true}).click();
   await page.locator('#workflowDraft').selectOption(draft.id+'/'+draft.version);
   const canvas=page.locator('#workflowTree');
   await expect(canvas.locator('.combination')).toBeVisible();
@@ -59,6 +61,7 @@ test('studio captures complex sequence parallel alternative workflow',async({pag
   const draft=await response.json();
   await page.setViewportSize({width:1920,height:1200});
   await page.goto('/studio.html');
+  await page.getByRole('button',{name:'Workflow builder',exact:true}).click();
   await page.locator('#workflowDraft').selectOption(draft.id+'/'+draft.version);
   const canvas=page.locator('#workflowTree'), props=page.locator('#studioProperties'), palette=page.locator('#studioPalette');
   const selectNode=async(id)=>canvas.getByRole('button',{name:new RegExp(' · '+id+'$')}).click();
@@ -90,6 +93,7 @@ test('studio execution captures ordered progress', async ({ page, request }) => 
   expect(draft.ok()).toBeTruthy();
   const rule=await draft.json();
   await page.goto('/studio.html');
+  await page.getByRole('button',{name:'Workflow builder',exact:true}).click();
   await page.locator('#workflowDraft').selectOption(rule.id+'/'+rule.version);
   const props=page.locator('#studioProperties');
   await props.locator('select').first().selectOption('Sequence');
