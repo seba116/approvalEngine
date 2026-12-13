@@ -633,7 +633,7 @@ test('AUD-03 real API process restart preserves ordered workflow and command ide
       try{
         const response=await fetch(baseURL+'/api/schemas',{signal:AbortSignal.timeout(3000)});
         readiness='HTTP '+response.status+' '+(await response.text()).slice(0,300);
-        return response.ok();
+        return response.ok;
       }catch(error){readiness=String(error)+' '+String(error.cause||'');return false;}
     },{timeout:45000,message:'API process must start: '+baseURL}).toBeTruthy();}catch(error){throw Error(String(error)+'\nLast readiness: '+readiness+'\nServer log tail:\n'+logs.slice(-12000));}
     context=await browser.newContext({baseURL});
