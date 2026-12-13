@@ -244,7 +244,7 @@
           body: body === undefined ? undefined : JSON.stringify(body)
         });
         let t = await r.text();
-        if (!r.ok) throw Error(t);
+        if (!r.ok) { const error = Error(t); error.status = r.status; throw error; }
         return t ? JSON.parse(t) : null
       }
 
@@ -451,6 +451,7 @@
       }
 
       async function run(fn) {
+        $('message').textContent = 'Processing…';
         try {
           await fn();
           $('message').textContent = 'OK'
@@ -772,22 +773,43 @@
         (view.workflows||[]).forEach(w=>draw(w,steps));
         if(view.activeStepIds?.length===1)picker.value=view.activeStepIds[0];
         for(const e of view.events) el('p',e.at+' · '+e.action+' · '+e.actor+(e.stepId?' · '+e.stepId:''),history);
-        $('applyRequest').disabled=!['Pending','InProgress'].includes(view.status);
+        requestControls();
       }
-      $('startRequest').onclick=()=>run(async()=>{
+      let requestBusy=false;
+      function requestControls(){
+        $('startRequest').disabled=requestBusy;
+        $('loadRequest').disabled=requestBusy;
+        $('applyRequest').disabled=requestBusy||!requestView||!['Pending','InProgress'].includes(requestView.status);
+      }
+      async function requestOperation(fn){
+        if(requestBusy)return;
+        requestBusy=true;requestControls();
+        try{await run(fn);}finally{requestBusy=false;requestControls();}
+      }
+      $('startRequest').onclick=()=>requestOperation(async()=>{
         const {code,schemaVersion,context}=testInput();
         showRequest(await api('approval-requests','POST',{code,schemaVersion,context,
           resourceId:$('requestResource').value,resourceVersion:$('requestResourceVersion').value,actor:$('requestActor').value}));
       });
-      $('loadRequest').onclick=()=>run(async()=>showRequest(await api('approval-requests/'+encodeURIComponent($('requestId').value))));
-      $('applyRequest').onclick=()=>run(async()=>{
+      $('loadRequest').onclick=()=>requestOperation(async()=>showRequest(await api('approval-requests/'+encodeURIComponent($('requestId').value))));
+      $('applyRequest').onclick=()=>requestOperation(async()=>{
         if(!requestView) throw Error('Start or load a request first');
-        const action=$('requestAction').value;
-        showRequest(await api('approval-requests/'+requestView.id+'/commands','POST',{
-          commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor:$('requestActor').value,
-          stepId:action==='sign'?$('requestStep').value||null:null
-        }));
+        const action=$('requestAction').value,id=requestView.id;
+        try{
+          showRequest(await api('approval-requests/'+id+'/commands','POST',{
+            commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor:$('requestActor').value,
+            stepId:action==='sign'?$('requestStep').value||null:null
+          }));
+        }catch(error){
+          if(error.status===409){
+            try{showRequest(await api('approval-requests/'+id));}
+            catch(refreshError){throw Error(error.message+' · Refresh failed: '+refreshError.message);}
+            throw Error(error.message+' · Request refreshed. Review before retrying.');
+          }
+          throw error;
+        }
       });
+      requestControls();
       $('name').oninput = $('priority').oninput = preview;
       run(async() => {
         await refresh();
