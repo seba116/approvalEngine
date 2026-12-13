@@ -96,6 +96,7 @@
       .workflow-heading{font-weight:650;text-align:left;max-width:100%;overflow-wrap:anywhere}
       .workflow-feedback{color:#a12727;font-size:14px}
       .signature-member.signed{background:#e5f6ea;border-color:#78bba5;color:#17643c}
+      .policy-modes{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.policy-modes button[aria-pressed=true]{background:#214b83;color:white}.policy-modes button{padding:10px 16px} #directWorkflowHost .workflow-workspace{margin-top:16px}
     </style>
   </head>
   <body><nav class='studio-nav' aria-label='Studio navigation'><h2>◇ Approval Studio</h2><div id='studioNav'></div><a href='/'>← Classic interface</a></nav><main class='studio-main'>
@@ -124,31 +125,31 @@
       </details>
     </section>
     <section>
-      <h2>Signature rule builder</h2>
-      <label>Name <input id="name"></label>
+      <h2>Approval Policy Designer</h2>
+      <h3>1 · Policy identity</h3>
+      <label>Policy name <input id="name"></label>
       <label>Priority <input id="priority" type="number" value="0"></label>
       <label>Maker <input id="maker" value="maker"></label>
-      <h3>Matching criteria (AND)</h3>
+      <h3>2 · When? — Matching criteria (AND)</h3>
       <div id="criteria"></div>
       <button id="addCriterion">Add criterion</button>
-      <h3>Signature expression</h3>
-      <div id="tree"></div>
-      <button id="saveRule">Save draft</button>
+      <h3>3 · Who &amp; in which order?</h3>
+      <div class="policy-modes"><button id="simplePolicyMode" aria-pressed="true">Combination rule · unordered</button><button id="designPolicyWorkflow" aria-pressed="false">Workflow · ordered or parallel</button></div>
+      <div id="simplePolicyPanel"><p>Define who must sign, without an imposed order.</p><div id="tree"></div><button id="saveRule">Save draft</button><pre id="preview"></pre></div>
+      <div id="directWorkflowHost"></div>
       <button id="newRule">New rule</button>
-      <button id="designPolicyWorkflow">Define workflow instead of signature expression</button>
-      <pre id="preview"></pre>
     </section>
     <section>
       <h2>Workflow builder</h2>
-      <p>Attach an ordered workflow to an existing draft before publishing. Each approval step references a node in that policy's signature expression.</p>
-      <label>Draft policy <select id="workflowDraft"></select></label>
+      <p id="legacyWorkflowHelp">Legacy draft workflow attachment. For new policies, use the Policy Designer.</p>
+      <label id="legacyWorkflowPicker">Draft policy <select id="workflowDraft"></select></label><div id="workflowEditor">
       <div class="workflow-workspace">
         <aside class="studio-panel"><h3>Add step</h3><div id="studioPalette"></div><p class="muted">Select a composite node to add a child. Drag a block onto a composite to insert it.</p></aside>
         <div class="studio-canvas"><div class="endpoint">Start</div><div class="connector">↓</div><div id="workflowTree"></div><div class="connector">↓</div><div class="endpoint">Approve</div></div>
         <aside class="studio-panel"><h3>Properties</h3><div id="studioProperties"><p class="muted">Select a draft policy to configure its workflow.</p></div></aside>
       </div>
       <p id="workflowFeedback" class="workflow-feedback" role="status"></p><button id="saveWorkflow">Attach workflow to draft</button>
-      <details><summary>Definition preview</summary><pre id="workflowPreview"></pre></details>
+      <details><summary>Definition preview</summary><pre id="workflowPreview"></pre></details></div>
     </section>
     <section>
       <h2>Approval request simulator</h2>
@@ -513,6 +514,7 @@
         await refresh()
       });
       $('newRule').onclick = () => {
+        directWorkflowPolicy=null;setPolicyMode(false);
         editing = null;
         criteria = [];
         root = {
@@ -672,7 +674,7 @@
       function refreshWorkflowDrafts() {
         const control = $('workflowDraft'), previous = control.value;
         control.replaceChildren();
-        for (const r of ruleRows.filter(r => r.status === 'Draft')) {
+        for (const r of ruleRows.filter(r => r.status === 'Draft' && JSON.parse(r.json).expression)) {
           const option = el('option', JSON.parse(r.json).name + ' v' + r.version, control);
           option.value = r.id + '/' + r.version;
         }
@@ -737,10 +739,19 @@
           if(n.type==='N_OF'){const control=input(row,n.n,v=>{n.n=Number(v);},'number');control.onchange=()=>renderWorkflow();}
         }
       }
+      $('simplePolicyMode').onclick=()=>{directWorkflowPolicy=null;setPolicyMode(false);};
+      function setPolicyMode(workflow){
+        $('simplePolicyPanel').hidden=workflow;
+        $('simplePolicyMode').setAttribute('aria-pressed',String(!workflow));
+        $('designPolicyWorkflow').setAttribute('aria-pressed',String(workflow));
+        const editor=$('workflowEditor');
+        if(workflow){$('directWorkflowHost').append(editor);$('saveWorkflow').textContent='Save workflow draft';}
+        else{$('legacyWorkflowPicker').after(editor);$('saveWorkflow').textContent='Attach workflow to draft';}
+      }
       $('designPolicyWorkflow').onclick=()=>{
         directWorkflowPolicy={id:editing,code:current().code,schemaVersion:current().version,actor:$('maker').value,policy:structuredClone(policy())};
         workflowRoot={id:'root',type:'Approval',requirement:defaultWorkflowRequirement()};workflowCounter=0;studioSelected='root';
-        document.querySelectorAll('button').forEach(b=>{if(b.textContent==='Workflow builder')b.click();});
+        setPolicyMode(true);
         $('workflowDraft').selectedIndex=-1;
         renderWorkflow();
       };
@@ -756,7 +767,7 @@
           paths.push({path, node:n, label:(path || 'root') + ' — ' + n.type + ' ' + (n.target || '')});
           (n.children || []).forEach((c,i) => collect(c,path ? path+'/'+i : String(i)));
         }
-        if(draft && !directWorkflowPolicy)collect(JSON.parse(draft.json).expression,'');
+        if(draft && !directWorkflowPolicy && JSON.parse(draft.json).expression)collect(JSON.parse(draft.json).expression,'');
         const requirement=n=>directWorkflowPolicy?n.requirement:paths.find(p=>p.path===(n.expressionPath||''))?.node;
         const kinds=['Approval','Sequence','Parallel','Alternative'];
         const descriptions=['Collect signatures','Execute in order','Execute together','Complete any branch'];
@@ -820,14 +831,12 @@
       $('workflowDraft').onchange=()=>{directWorkflowPolicy=null;workflowRoot={id:'root',type:'Approval',expressionPath:''};workflowCounter=0;studioSelected='root';renderWorkflow();};
       $('saveWorkflow').onclick=()=>run(async()=>{
         if(directWorkflowPolicy){
-          const payload=directWorkflowPolicy;
+          const payload={...directWorkflowPolicy,id:editing,code:current().code,schemaVersion:current().version,actor:$('maker').value,policy:policy()};
           delete payload.policy.expression;
           payload.workflow=workflowRows();
           const saved=await api('rules','POST',payload);
-          directWorkflowPolicy=null;
           await refresh();
-          $('workflowDraft').value=saved.id+'/'+saved.version;
-          $('workflowDraft').onchange();
+          $('workflowFeedback').textContent='Saved draft v'+saved.version+' · publish from Rule versions.';
         }else await api('approval-requests/workflows/'+$('workflowDraft').value,'POST',workflowRows());
       });
       function showRequest(view) {
@@ -915,6 +924,7 @@
       ];
       function studioPage(index){
         const [name,visible]=studioPages[index];
+        if(index===1 && directWorkflowPolicy){directWorkflowPolicy=null;setPolicyMode(false);renderWorkflow();}
         studioSections.forEach((s,i)=>s.hidden=!visible.includes(i));
         // Request creation shares the typed context with the signature simulator.
         const contextHost=index===2?studioSections[5]:studioSections[2];
@@ -925,7 +935,7 @@
         [...$('studioNav').children].forEach((b,i)=>{b.classList.toggle('active',i===index);b.setAttribute('aria-current',i===index?'page':'false');});
       }
       studioPages.forEach(([name],i)=>button($('studioNav'),name,()=>studioPage(i)));
-      studioPage(1);
+      studioPage(0);
     </script>
   </main></body>
 </html>
