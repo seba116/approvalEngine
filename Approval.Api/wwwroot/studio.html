@@ -421,9 +421,17 @@
             $('name').value = p.name;
             $('priority').value = p.priority;
             criteria = p.criteria;
-            root = p.expression;
+            root = p.expression || defaultWorkflowRequirement();
+            directWorkflowPolicy=null;setPolicyMode(false);
             renderCriteria();
             renderTree();
+            if(!p.expression && r.workflow?.length){
+              directWorkflowPolicy={};
+              const build=n=>({id:n.id,type:n.type,requirement:n.requirement,children:n.type==='Approval'?undefined:r.workflow.filter(c=>c.parentId===n.id).sort((a,b)=>a.position-b.position).map(build)});
+              workflowRoot=build(r.workflow.find(n=>n.parentId==null));
+              workflowCounter=Math.max(0,...r.workflow.map(n=>Number(n.id.match(/^step-(\d+)$/)?.[1]||0)));
+              studioSelected=workflowRoot.id;setPolicyMode(true);renderWorkflow();
+            }
             renderContext();
             $('name').focus();
           });
@@ -523,6 +531,7 @@
           n: 1
         };
         $('name').value = '';
+        $('priority').value = '0';
         renderCriteria();
         renderTree()
       };
@@ -749,8 +758,9 @@
         else{$('legacyWorkflowPicker').after(editor);$('saveWorkflow').textContent='Attach workflow to draft';}
       }
       $('designPolicyWorkflow').onclick=()=>{
+        if(directWorkflowPolicy)return;
         directWorkflowPolicy={id:editing,code:current().code,schemaVersion:current().version,actor:$('maker').value,policy:structuredClone(policy())};
-        workflowRoot={id:'root',type:'Approval',requirement:defaultWorkflowRequirement()};workflowCounter=0;studioSelected='root';
+        workflowRoot={id:'root',type:'Approval',requirement:structuredClone(root)};workflowCounter=0;studioSelected='root';
         setPolicyMode(true);
         $('workflowDraft').selectedIndex=-1;
         renderWorkflow();
