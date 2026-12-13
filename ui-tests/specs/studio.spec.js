@@ -460,7 +460,7 @@ test('SIG-05 replay identical command without extra signature',async({page,reque
 });
 
 
-test('WF-04 combined sequence parallel alternative with overlapping groups',async({page,request})=>{
+async function combinedWorkflow(page,request,reuseSigner=false){
   const c=await campaignSetup(page,request,'USER',false);
   const carol='Carol_'+c.key,david='David_'+c.key,grace='Grace_'+c.key,emma='Emma_'+c.key,frank='Frank_'+c.key,risk='Risk_'+c.key;
   await c.nav('Administration');
@@ -516,6 +516,20 @@ test('WF-04 combined sequence parallel alternative with overlapping groups',asyn
   await sign('step-4',c.bob);
   await sign('step-4',david);
   await active(['step-3']);
+  if(reuseSigner){
+    await sign('step-3',c.bob);
+    await active(['step-3']);
+    const before=await view();
+    await page.locator('#requestStep').selectOption(qualified('step-3'));
+    const blocked=await c.sign(c.alice);
+    expect(blocked.status()).toBe(409);
+    expect(await blocked.text()).toContain('no feasible completion');
+    await expect(page.locator('#message')).toContainText('Request refreshed');
+    expect(await view()).toEqual(before);
+    await active(['step-3']);
+    await expect(page.locator('#requestStatus')).toContainText('InProgress');
+    return;
+  }
   await sign('step-3',carol);
   await active(['step-3']);
   await page.screenshot({path:test.info().outputPath('WF-04-partial.png'),fullPage:true});
@@ -531,6 +545,14 @@ test('WF-04 combined sequence parallel alternative with overlapping groups',asyn
   await expect(page.locator('#requestStatus')).toContainText('Approved');
   await expect(page.locator('#applyRequest')).toBeDisabled();
   await page.screenshot({path:test.info().outputPath('WF-04-completed.png'),fullPage:true});
+}
+
+test('WF-04 combined sequence parallel alternative with overlapping groups',async({page,request})=>{
+  await combinedWorkflow(page,request);
+});
+
+test('SIG-08 overlapping signer cannot complete two cumulative requirements',async({page,request})=>{
+  await combinedWorkflow(page,request,true);
 });
 
 test('SIG-06 delayed command locks request controls and prevents duplicate submission',async({page,request})=>{
