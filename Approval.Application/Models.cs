@@ -2,7 +2,7 @@ using System.Text.Json;
 
 namespace Approval.Application;
 
-public record DraftRequest(Guid? Id, string Code, int SchemaVersion, Policy Policy, string Actor);
+public record DraftRequest(Guid? Id, string Code, int SchemaVersion, Policy Policy, string Actor, RequestWorkflowNodeRow[]? Workflow = null);
 public record PublishRequest(string Name);
 public record SimulationRequest(string Code, int SchemaVersion, Dictionary<string, JsonElement> Context, string[] Signers);
 public record RuleVersion(Guid Id, int Version, string Status);
