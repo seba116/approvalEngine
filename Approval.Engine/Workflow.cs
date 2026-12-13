@@ -68,7 +68,11 @@ public static class Workflow
                 {
                     var additions = allocation.Where(user => !prefix.Any(e => e.StepId == step.Id && e.Signer == user))
                         .Select(user => new WorkflowSignature(step.Id, user)).ToArray();
-                    if (additions.Length > 0 && Search(prefix.Concat(additions).ToArray())) return true;
+                    // Each real command adds exactly one signature. Re-evaluate active
+                    // steps after every addition: a locally completed step closes,
+                    // even if its allocation cannot satisfy the enclosing workflow.
+                    foreach (var addition in additions)
+                        if (Search(prefix.Append(addition).ToArray())) return true;
                 }
             }
             return false;
