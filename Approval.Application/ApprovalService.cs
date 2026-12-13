@@ -129,11 +129,11 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         var context = ContextProcessor.Prepare(schema,
             key => q.Context.TryGetValue(key, out var value) ? ReadContextValue(key, value) : null);
         // 2. Load published rules. A regression run can swap in one draft without saving the change.
-        var rows = await approvalRepository.List<RuleRow>(x => x.Customer == "demo" && x.Code == q.Code && x.Status == "Published");
+        var rows = await approvalRepository.List<RuleRow>(x => x.Customer == "demo" && x.Code == q.Code && x.SchemaVersion == q.SchemaVersion && x.Status == "Published");
         if (draftId.HasValue)
         {
             var draft = await approvalRepository.Find<RuleRow>(draftId.Value, draftVersion ?? 0);
-            if (draft == null || draft.Customer != "demo" || draft.Code != q.Code || draft.Status != "Draft")
+            if (draft == null || draft.Customer != "demo" || draft.Code != q.Code || draft.SchemaVersion != q.SchemaVersion || draft.Status != "Draft")
                 throw new Exception("Invalid draft");
             rows.RemoveAll(x => x.Id == draft.Id);
             rows.Add(draft);
