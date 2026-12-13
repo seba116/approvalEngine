@@ -705,3 +705,62 @@ test('AUD-03 real API process restart preserves ordered workflow and command ide
     await test.info().attach('restart-server-log',{body:logs,contentType:'text/plain'});
   }
 });
+
+
+async function selectionPolicy(page,c,name,priority,category,actor,publish=true){
+  await c.nav('Policies');
+  await page.locator('#newRule').click();
+  await page.locator('#name').fill(name);
+  await page.locator('#priority').fill(String(priority));
+  await page.locator('#addCriterion').click();
+  await page.locator('#criteria select').nth(2).selectOption(category);
+  await page.locator('#tree select').first().selectOption('USER');
+  await page.locator('#tree select').nth(1).selectOption(actor);
+  const rule=await (await c.submit('#saveRule','/api/rules')).json();
+  await c.nav('Workflow builder');
+  await page.locator('#workflowDraft').selectOption(rule.id+'/'+rule.version);
+  await page.locator('#studioProperties select').first().selectOption('Approval');
+  await c.submit('#saveWorkflow','/api/approval-requests/workflows/');
+  if(publish){
+    await c.nav('Policies');
+    const pending=page.waitForResponse(r=>r.url().includes('/'+rule.id+'/'+rule.version+'/publish')&&r.request().method()==='POST');
+    await page.locator('#rules > div').filter({hasText:name+' v'+rule.version+' — Draft'}).getByRole('button',{name:'Publish',exact:true}).click();
+    expect((await pending).ok()).toBeTruthy();
+    await expect(page.locator('#message')).toHaveText('OK');
+  }
+  return rule;
+}
+
+for(const scenario of ['priority','tie','unmatched']){
+  test('POL selection '+scenario+' resolves published matching workflows',async({page,request})=>{
+    const c=await campaignSetup(page,request,'USER',false);
+    const first=await selectionPolicy(page,c,'First '+c.key,100,'A',c.alice);
+    const second=await selectionPolicy(page,c,'Second '+c.key,scenario==='tie'?100:50,'A',c.bob);
+    await selectionPolicy(page,c,'Nonmatching '+c.key,200,'B',c.bob,scenario!=='unmatched');
+    await selectionPolicy(page,c,'Draft '+c.key,300,'A',c.bob,false);
+    await c.nav('Approval requests');
+    await page.locator('#context [data-key="category"]').selectOption(scenario==='unmatched'?'B':'A');
+    await page.locator('#requestResource').fill(c.key);
+    await page.locator('#requestActor').fill(c.alice);
+    if(scenario==='unmatched'){
+      const pending=page.waitForResponse(r=>r.url().endsWith('/api/approval-requests')&&r.request().method()==='POST');
+      await page.locator('#startRequest').click();
+      const response=await pending;
+      expect(response.ok()).toBeFalsy();
+      expect(await response.text()).toContain('No matching policy');
+      await expect(page.locator('#message')).toContainText('No matching policy');
+      await expect(page.locator('#requestId')).toHaveValue('');
+      return;
+    }
+    const view=await (await c.submit('#startRequest','/api/approval-requests')).json();
+    const expected=scenario==='tie'?[first,second]:[first];
+    expect(view.snapshot.rules.map(r=>r.id+'/'+r.version).sort()).toEqual(expected.map(r=>r.id+'/'+r.version).sort());
+    const steps=expected.map(r=>r.id.replace(/-/g,'')+'/'+r.version+'/root');
+    expect(view.activeStepIds.slice().sort()).toEqual(steps.slice().sort());
+    expect(view.workflows.map(w=>w.id).sort()).toEqual(steps.slice().sort());
+    await page.locator('#requestStep').selectOption(steps[steps.length-1]);
+    expect((await c.sign(scenario==='tie'?c.bob:c.alice)).ok()).toBeTruthy();
+    await expect(page.locator('#requestStatus')).toContainText('Approved');
+    await page.screenshot({path:test.info().outputPath('POL-'+scenario+'.png'),fullPage:true});
+  });
+}
