@@ -509,6 +509,12 @@ components:
         json:
           type: "string"
           description: "Serialized Policy JSON."
+        workflow:
+          type: "array"
+          nullable: true
+          description: "Version-specific workflow definition, including local requirements. Null for unordered policies."
+          items:
+            $ref: "#/components/schemas/WorkflowDefinitionNode"
         maker:
           type: "string"
         checker:
