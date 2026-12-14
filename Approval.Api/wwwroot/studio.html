@@ -882,7 +882,24 @@
           button(props,'Remove step',()=>{parent.children=parent.children.filter(c=>c!==selected);studioSelected=parent.id;renderWorkflow();});
         }
         const issues=[];
-        function validate(n){if(n.type==='Approval'){if(!directWorkflowPolicy&&!paths.some(p=>p.path===(n.expressionPath||'')))issues.push(n.id+': select a valid requirement.');}else if(!(n.children||[]).length)issues.push(n.id+': add at least one child.');(n.children||[]).forEach(validate);}
+        function validateRequirement(n,id){
+          if(!n){issues.push(id+': missing combination rule.');return;}
+          if(['AND','OR'].includes(n.type)){
+            if(!n.children?.length)issues.push(id+': add at least one requirement.');
+            (n.children||[]).forEach(c=>validateRequirement(c,id));return;
+          }
+          if(n.type==='USER'){
+            if(!Object.values(groups).flat().includes(n.target))issues.push(id+': select a known signer.');
+          }else if(!['N_OF','ALL_OF'].includes(n.type)||!groups[n.target]?.length)issues.push(id+': select a nonempty group.');
+          else if(n.type==='N_OF'&&(!Number.isInteger(n.n)||n.n<1||n.n>new Set(groups[n.target]).size))issues.push(id+': invalid signature threshold.');
+        }
+        function validate(n){
+          if(n.type==='Approval'){
+            if(directWorkflowPolicy)validateRequirement(n.requirement,n.id);
+            else if(!paths.some(p=>p.path===(n.expressionPath||'')))issues.push(n.id+': select a valid requirement.');
+          }else if(!(n.children||[]).length)issues.push(n.id+': add at least one child.');
+          (n.children||[]).forEach(validate);
+        }
         validate(workflowRoot);$('workflowFeedback').textContent=issues.join(' ');$('saveWorkflow').disabled=issues.length>0;
         $('workflowPreview').textContent=JSON.stringify(directWorkflowPolicy?{nodes:workflowRows()}:workflowRows(),null,2);
       }
