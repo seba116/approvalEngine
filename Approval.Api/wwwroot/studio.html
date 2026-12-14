@@ -210,7 +210,7 @@
       <label>Suite <input id="testSuite" value="Regression"></label>
       <label>Case name <input id="testName"></label>
       <label>Expected decision <select id="testExpected"><option value="true">Approved</option><option value="false">Not approved</option></select></label>
-      <button id="saveTest">Save test case</button>
+      <label>Test mode <select id="testMode"><option value="combination">Combination rule</option><option value="workflow">Workflow</option></select></label><div id="testWorkflowEditor" hidden><p>Add actions in execution order and specify the expected outcome for each.</p><div id="testActions"></div><button id="addTestAction">Add action</button></div><button id="saveTest">Save test case</button>
       <button id="refreshTests">Refresh cases and history</button>
       <label>Configuration <select id="testDraft"><option value="">Published</option></select></label>
       <button id="runSuite">Run suite</button>
@@ -696,6 +696,26 @@
         }
       }
 
+      let testActions=[];
+      function renderTestActions(){
+        $('testWorkflowEditor').hidden=$('testMode').value!=='workflow';
+        const host=$('testActions');host.replaceChildren();
+        const actors=[...new Set(Object.values(groups).flat())].sort();
+        const steps=[...new Set(ruleRows.filter(r=>r.code===current()?.code&&r.schemaVersion===current()?.version).flatMap(r=>(r.workflow||[]).filter(n=>n.type==='Approval').map(n=>n.id)))];
+        testActions.forEach((a,i)=>{
+          const row=el('div',null,host);row.className='node';
+          el('strong','Action '+(i+1),row);
+          const field=(label,values,key)=>{const l=el('label',label,row);const control=select(l,[...new Set([...values,a[key]??''])],a[key]??'',v=>a[key]=v);control.setAttribute('aria-label',label);};
+          field('Signer',actors,'actor');field('Action',['sign','reject','cancel','expire'],'action');
+          field('Approval step',['',...steps],'stepId');
+          field('Expected status',['Pending','InProgress','Approved','Rejected','Cancelled','Expired'],'expectedStatus');
+          const l=el('label','Expected outcome',row);select(l,['Accepted','Refused'],a.expectedAccepted?'Accepted':'Refused',v=>a.expectedAccepted=v==='Accepted');
+          button(row,'Move up',()=>{if(i>0){[testActions[i-1],testActions[i]]=[testActions[i],testActions[i-1]];renderTestActions();}}).disabled=i===0;
+          button(row,'Remove action',()=>{testActions.splice(i,1);renderTestActions();});
+        });
+      }
+      $('testMode').onchange=renderTestActions;
+      $('addTestAction').onclick=()=>{testActions.push({actor:Object.values(groups).flat()[0]||'',action:'sign',stepId:'',expectedStatus:'InProgress',expectedAccepted:true});renderTestActions();};
       async function refreshTests() {
         let cases = await api('test-cases'), rows = await api('rules'), history = await api('test-executions');
         let draft = $('testDraft'), old = draft.value;
@@ -722,7 +742,8 @@
             for (let e of $('signers').querySelectorAll('input')) e.checked = q.input.signers.includes(e.value);
             $('testName').value = t.name;
             $('testSuite').value = t.suite;
-            $('testExpected').value = String(q.expectedApproved)
+            $('testExpected').value = String(q.expectedApproved);
+            $('testMode').value=q.workflowActions?'workflow':'combination';testActions=structuredClone(q.workflowActions||[]);renderTestActions()
           })
         }
         $('testHistory').replaceChildren();
@@ -749,11 +770,13 @@
         await refreshTests()
       }
       $('saveTest').onclick = () => run(async() => {
+        if($('testMode').value==='workflow'&&(!testActions.length||testActions.some(a=>!a.actor||a.action==='sign'&&!a.stepId)))throw Error('Add at least one action and choose a signer and approval step for each signature.');
         await api('test-cases', 'POST', {
           name: $('testName').value,
           suite: $('testSuite').value,
           input: testInput(),
-          expectedApproved: $('testExpected').value === 'true'
+          expectedApproved: $('testExpected').value === 'true',
+          ...($('testMode').value==='workflow'?{workflowActions:testActions.map(a=>({...a,stepId:a.stepId||null}))}:{})
         });
         await refreshTests()
       });
@@ -1181,6 +1204,7 @@
       ];
       function studioPage(index){
         const [name,visible]=studioPages[index];
+        if(index===3)renderTestActions();
         studioSections.forEach((s,i)=>s.hidden=!visible.includes(i));
         const parts=index===3?['author','run']:index===4?['run','workflow','results']:index===5?['results']:[];
         Object.entries(testParts).forEach(([key,part])=>part.hidden=!parts.includes(key));
