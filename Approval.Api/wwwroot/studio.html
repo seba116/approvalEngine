@@ -669,6 +669,30 @@
           ]:[{actor:'Bob',step:'last',http:200,status:'Approved',version:2,active:[]}]
         });
       }
+      workflowCases.push({
+        id:'REG-WF-04',name:'Nested sequence, parallel and alternative',
+        schema:structuredClone(workflowCases[0].schema),members:['Alice','Bob','Carol','David','Eve','Frank'],context:{category:'A'},
+        nodes:[
+          {id:'root',type:'Sequence',parentId:null,position:0},
+          {id:'risk',type:'Approval',parentId:'root',position:0,requirement:{type:'AND',children:[{type:'USER',target:'Alice'},{type:'USER',target:'Bob'}]}},
+          {id:'review',type:'Parallel',parentId:'root',position:1},
+          {id:'finance',type:'Approval',parentId:'review',position:0,requirement:{type:'USER',target:'Carol'}},
+          {id:'choice',type:'Alternative',parentId:'review',position:1},
+          {id:'legal',type:'Approval',parentId:'choice',position:0,requirement:{type:'USER',target:'David'}},
+          {id:'compliance',type:'Approval',parentId:'choice',position:1,requirement:{type:'USER',target:'Eve'}},
+          {id:'final',type:'Approval',parentId:'root',position:2,requirement:{type:'USER',target:'Frank'}}
+        ],
+        initial:{status:'Pending',version:1,active:['risk']},
+        actions:[
+          {actor:'Frank',step:'final',http:400,status:'Pending',version:1,active:['risk']},
+          {actor:'Alice',step:'risk',http:200,status:'InProgress',version:2,active:['risk']},
+          {actor:'Bob',step:'risk',http:200,status:'InProgress',version:3,active:['finance','legal','compliance']},
+          {actor:'Eve',step:'compliance',http:200,status:'InProgress',version:4,active:['finance']},
+          {actor:'Frank',step:'final',http:400,status:'InProgress',version:4,active:['finance']},
+          {actor:'Carol',step:'finance',http:200,status:'InProgress',version:5,active:['final']},
+          {actor:'Frank',step:'final',http:200,status:'Approved',version:6,active:[]}
+        ]
+      });
       async function replayWorkflowCase(f){
         const suffix=crypto.randomUUID().replaceAll('-',''),code='REG_'+suffix,actor=n=>n+'_'+suffix,checks=[];
         let requestId=null;
