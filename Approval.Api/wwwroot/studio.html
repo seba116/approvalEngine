@@ -614,7 +614,13 @@
         button(host,'Add field',()=>{draft.fields.push({key:'',label:'',kind:'string',operators:['EQ','IN'],options:[],requiredInContext:false,requiredInRule:false});sync();renderSchemaFields();});
       }
       $('newSchema').onclick=()=>{ schemaEditing=false; $('schema').value=JSON.stringify({code:'',version:1,fields:[]},null,2);renderSchemaFields();$('schemaFields input').focus(); };
-      $('schema').onchange=()=>run(async()=>renderSchemaFields());
+      // Synchronize valid JSON while typing, not on blur: rebuilding the form
+      // during a Save click can move the button before the click is delivered.
+      $('schema').oninput=()=>{
+        try { JSON.parse($('schema').value); }
+        catch { return; }
+        renderSchemaFields();
+      };
       renderSchemaFields();
       $('saveSchema').onclick = () => run(async() => {
         await api('schemas', schemaEditing?'PUT':'POST', JSON.parse($('schema').value));
