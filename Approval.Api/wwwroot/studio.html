@@ -117,6 +117,7 @@
       @media(max-width:1100px){#directWorkflowHost .workflow-workspace,.designer-expanded #directWorkflowHost .workflow-workspace{grid-template-columns:130px minmax(0,1fr)}#directWorkflowHost .studio-panel:last-child{position:static;max-height:none;grid-column:1/-1}}
       @media(max-width:750px){#directWorkflowHost .workflow-workspace,.designer-expanded #directWorkflowHost .workflow-workspace{display:block}}
     .group-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:12px 0}.group-card{border:1px solid #d5dbe5;border-radius:8px;padding:12px;display:grid;gap:8px}.group-members{display:flex;flex-wrap:wrap;gap:5px}.group-members span{border:1px solid #d5dbe5;border-radius:12px;padding:3px 8px;font-size:.85rem}.group-card button{justify-self:start}
+#signers{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:4px 12px;max-height:180px;overflow:auto;padding:8px;border:1px solid #d5dbe5;border-radius:8px;margin:8px 0}#signers label{margin:0;overflow-wrap:anywhere}#workflowRunHistory pre{max-height:420px;overflow:auto}.group-card{min-width:0;overflow-wrap:anywhere}.designer-expanded #expandDesigner{position:sticky;top:8px;z-index:5}
 </style>
   </head>
   <body><nav class='studio-nav' aria-label='Studio navigation'><h2>Approval Engine</h2><div id='studioNav'></div></nav><main class='studio-main'>
@@ -136,7 +137,7 @@
       <h2>Approval simulator</h2>
       <p id="simulationScope"></p>
       <div id="context"></div>
-      <div id="signers"></div>
+      <label>Find signers <input id="signerSearch" type="search" placeholder="Search by name"></label><div id="signers" aria-label="Available signers"></div>
       <button id="simulate">Evaluate</button>
       <p><output id="decision" aria-live="polite"></output></p>
       <details id="resultDetails" hidden>
@@ -399,6 +400,7 @@
           e.dataset.key = f.key;
           e.required = !!f.requiredInContext
         }
+        $('signerSearch').value='';
         let s = $('signers');
         s.replaceChildren();
         for (let u of new Set(Object.values(groups).flat())) {
@@ -408,6 +410,8 @@
           el('span', u, l)
         }
       }
+
+      $('signerSearch').oninput=()=>{const q=$('signerSearch').value.trim().toLowerCase();for(const label of $('signers').children)label.hidden=!label.textContent.toLowerCase().includes(q);};
 
       function renderRules() {
         const code = current().code;
