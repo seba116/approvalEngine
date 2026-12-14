@@ -837,6 +837,10 @@
           const workflow=structuredClone(f.nodes);for(const node of workflow)if(node.requirement)rename(node.requirement);
           const rule=await api('rules','POST',{code,schemaVersion:1,actor:'maker',policy:{name:f.id+' '+suffix,priority:100,criteria:[]},workflow});
           await api('rules/'+rule.id+'/'+rule.version+'/publish','POST',{name:'checker'});
+          // Persist the reusable scenario and execute it through the same server catalogue as custom cases.
+          const savedCase=await api('test-cases','POST',{name:f.id+' '+suffix,suite:'Built-in workflow regression',input:{code,schemaVersion:1,context:f.context,signers:[]},expectedApproved:f.actions.at(-1)?.status==='Approved',workflowActions:f.actions.map(a=>({actor:actor(a.actor),action:'sign',stepId:a.step,expectedStatus:a.status,expectedAccepted:a.http===200}))});
+          const serverRuns=await api('test-executions','POST',{caseId:savedCase.id,suite:null,draftId:null,draftVersion:null});
+          check('Server regression result',serverRuns.length===1&&serverRuns[0].passed,true);
           let view=await api('approval-requests','POST',{code,schemaVersion:1,context:f.context,resourceId:suffix,resourceVersion:'1',actor:'maker'});
           requestId=view.id;
           const qualify=id=>rule.id.replaceAll('-','')+'/'+rule.version+'/'+id;
@@ -871,7 +875,7 @@
         workflowCasesBusy=true;
         const host=$('workflowCaseResults'),results=[];
         host.textContent='Running…';
-        try{for(const f of cases)results.push(await replayWorkflowCase(f));host.textContent=results.filter(r=>r.passed).length+'/'+results.length+' passed\n'+JSON.stringify(results,null,2);recordWorkflowHistory(results);}
+        try{for(const f of cases)results.push(await replayWorkflowCase(f));host.textContent=results.filter(r=>r.passed).length+'/'+results.length+' passed\n'+JSON.stringify(results,null,2);recordWorkflowHistory(results);await refreshTests();}
         finally{workflowCasesBusy=false;}
       }
       for(const f of workflowCases){const line=el('div',f.id+' — '+f.name+' ',$('workflowCases'));button(line,'Run workflow case',()=>runWorkflowCases([f]));button(line,'Details',()=>{$('workflowCaseResults').textContent=JSON.stringify(f,null,2);});}
