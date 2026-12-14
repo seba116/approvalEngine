@@ -741,13 +741,24 @@
           return {id:f.id,passed:true,code,requestId,checks};
         }catch(e){return {id:f.id,passed:false,code,requestId,error:e.message,checks};}
       }
+      const workflowHistoryKey='approval-studio-workflow-history-v1';
+      function renderWorkflowHistory(){
+        const host=$('workflowRunHistory');host.replaceChildren();
+        let history=[];try{history=JSON.parse(localStorage.getItem(workflowHistoryKey)||'[]');}catch{}
+        if(!history.length)el('p','No workflow regression runs yet.',host);
+        for(const entry of history){const details=el('details',null,host);el('summary',entry.at+' · '+entry.results.filter(r=>r.passed).length+'/'+entry.results.length+' passed',details);el('pre',JSON.stringify(entry.results,null,2),details);}
+      }
+      function recordWorkflowHistory(results){
+        try{const history=JSON.parse(localStorage.getItem(workflowHistoryKey)||'[]');history.unshift({at:new Date().toISOString(),results});localStorage.setItem(workflowHistoryKey,JSON.stringify(history.slice(0,20)));renderWorkflowHistory();}
+        catch(e){$('workflowCaseResults').textContent+='\nHistory could not be saved: '+e.message;}
+      }
       let workflowCasesBusy=false;
       async function runWorkflowCases(cases){
         if(workflowCasesBusy||!confirm('Run against this database? Test data will be retained.'))return;
         workflowCasesBusy=true;
         const host=$('workflowCaseResults'),results=[];
         host.textContent='Running…';
-        try{for(const f of cases)results.push(await replayWorkflowCase(f));host.textContent=results.filter(r=>r.passed).length+'/'+results.length+' passed\n'+JSON.stringify(results,null,2);}
+        try{for(const f of cases)results.push(await replayWorkflowCase(f));host.textContent=results.filter(r=>r.passed).length+'/'+results.length+' passed\n'+JSON.stringify(results,null,2);recordWorkflowHistory(results);}
         finally{workflowCasesBusy=false;}
       }
       for(const f of workflowCases){const line=el('div',f.id+' — '+f.name+' ',$('workflowCases'));button(line,'Run workflow case',()=>runWorkflowCases([f]));button(line,'Details',()=>{$('workflowCaseResults').textContent=JSON.stringify(f,null,2);});}
@@ -1053,6 +1064,7 @@
       testPart('run',$('refreshTests'),$('testCases'));
       testPart('workflow',$('workflowCases').previousElementSibling.previousElementSibling,$('workflowCaseResults'));
       testPart('results',$('testResults').previousElementSibling,$('testHistory'));
+      el('h3','Workflow regression history',testParts.results);const workflowHistory=el('div',null,testParts.results);workflowHistory.id='workflowRunHistory';renderWorkflowHistory();
       const studioPages=[
         ['Schemas',[6]],['Approval Policies',[0,1,3,4]],['Simulator',[0,2,5]],
         ['Test Cases',[0,2,8]],['Regression Tests',[0,8]],['Test Results',[8]],['Groups & signers',[7]]
