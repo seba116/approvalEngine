@@ -115,6 +115,7 @@ internal static class ContractMapper
             Code = x.Snapshot.Code, SchemaVersion = x.Snapshot.SchemaVersion,
             Context = x.Snapshot.Context.ToDictionary(p => p.Key, p => ScalarWire(p.Value)),
             Groups = MapGroups(x.Snapshot.Groups),
+            Selection = x.Snapshot.Selection?.Select(p => new Wire.PolicySelectionExplanation { Id = p.Id, Version = p.Version, Name = p.Name, Priority = p.Priority, Reason = ParseWire<Wire.PolicySelectionExplanationReason>(p.Reason), Criteria = p.Criteria.Select(c => new Wire.CriterionExplanation { Key = c.Key, Operator = c.Operator.ToString(), Expected = c.Expected.Select(ScalarWire).ToList(), Actual = c.Actual is null ? null : ScalarWire(c.Actual), Matched = c.Matched }).ToList() }).ToList(),
             Rules = x.Snapshot.Rules.Select(r => new Wire.ApprovalRequestPolicy {
                 Id = r.Id, Version = r.Version, Code = r.Code, SchemaVersion = r.SchemaVersion, Policy = ToWire(r.Policy)
             }).ToList()
