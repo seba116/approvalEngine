@@ -1012,16 +1012,16 @@ test('autonomous canvas reorders existing steps without losing signature require
   await page.screenshot({path:test.info().outputPath('autonomous-canvas-reordered.png'),fullPage:true});
 });
 
-test('autonomous regression catalogue runs sequence parallel and alternative in batch',async({page})=>{
+test('autonomous regression catalogue runs simple and nested workflows in batch',async({page})=>{
   await page.goto('/studio.html');
   await navigate(page,'Regression Tests');
-  await expect(page.locator('#workflowCases > div')).toHaveCount(3);
+  await expect(page.locator('#workflowCases > div')).toHaveCount(4);
   page.once('dialog',d=>d.accept());
   await page.locator('#runWorkflowCases').click();
   const host=page.locator('#workflowCaseResults');
-  await expect(host).toContainText('3/3 passed',{timeout:30000});
+  await expect(host).toContainText('4/4 passed',{timeout:30000});
   const results=JSON.parse((await host.textContent()).split('\n').slice(1).join('\n'));
-  expect(results.map(r=>r.id)).toEqual(['REG-WF-01','REG-WF-02','REG-WF-03']);
+  expect(results.map(r=>r.id)).toEqual(['REG-WF-01','REG-WF-02','REG-WF-03','REG-WF-04']);
   expect(results.every(r=>r.passed&&r.checks.every(c=>c.passed))).toBeTruthy();
 });
 
