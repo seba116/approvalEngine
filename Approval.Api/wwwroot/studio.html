@@ -96,7 +96,7 @@
       .workflow-heading{font-weight:650;text-align:left;max-width:100%;overflow-wrap:anywhere}
       .workflow-feedback{color:#a12727;font-size:14px}
       .signature-member.signed{background:#e5f6ea;border-color:#78bba5;color:#17643c}
-      .policy-modes{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.policy-modes button[aria-pressed=true]{background:#214b83;color:white}.policy-modes button{padding:10px 16px} #directWorkflowHost .workflow-workspace{margin-top:16px}
+      [hidden]{display:none!important}\n      .policy-modes{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.policy-modes button[aria-pressed=true]{background:#214b83;color:white}.policy-modes button{padding:10px 16px} #directWorkflowHost .workflow-workspace{margin-top:16px}
     </style>
   </head>
   <body><nav class='studio-nav' aria-label='Studio navigation'><h2>Approval Engine</h2><div id='studioNav'></div></nav><main class='studio-main'>
@@ -972,17 +972,28 @@
       });
     
       const studioSections=[...document.querySelectorAll('.studio-main > section')];
+      const testSection=studioSections[8];
+      const testParts={};
+      function testPart(name,first,last){
+        const nodes=[...testSection.children], start=nodes.indexOf(first), end=nodes.indexOf(last);
+        const part=document.createElement('div');part.dataset.testPart=name;
+        testSection.insertBefore(part,first);
+        nodes.slice(start,end+1).forEach(n=>part.append(n));testParts[name]=part;
+      }
+      testPart('author',testSection.querySelector('p'),$('saveTest'));
+      testPart('run',$('refreshTests'),$('testCases'));
+      testPart('workflow',$('workflowCases').previousElementSibling.previousElementSibling,$('workflowCaseResults'));
+      testPart('results',$('testResults').previousElementSibling,$('testHistory'));
       const studioPages=[
         ['Schemas',[6]],['Approval Policies',[0,1,3]],['Simulator',[0,2,5]],
-        ['Test Cases',[0,2,8]],['Regression Tests',[0,2,8]],['Test Results',[8]],['Groups & signers',[7]]
+        ['Test Cases',[0,2,8]],['Regression Tests',[0,8]],['Test Results',[8]],['Groups & signers',[7]]
       ];
       function studioPage(index){
         const [name,visible]=studioPages[index];
         studioSections.forEach((s,i)=>s.hidden=!visible.includes(i));
-        // Request creation shares the typed context with the signature simulator.
-        const contextHost=studioSections[2];
-        const context=$('context');
-        contextHost.insertBefore(context,$('signers'));
+        const parts=index===3?['author','run']:index===4?['run','workflow','results']:index===5?['results']:[];
+        Object.entries(testParts).forEach(([key,part])=>part.hidden=!parts.includes(key));
+        testSection.querySelector('h2').textContent=name;
         $('studioTitle').textContent=name;
         [...$('studioNav').children].forEach((b,i)=>{b.classList.toggle('active',i===index);b.setAttribute('aria-current',i===index?'page':'false');});
       }
