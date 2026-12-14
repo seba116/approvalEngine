@@ -451,6 +451,7 @@ components:
         op:
           $ref: "#/components/schemas/CriterionOperator"
         values:
+          description: "BETWEEN on numeric fields accepts one lower bound for an unbounded upper range, or two inclusive bounds."
           type: "array"
           minItems: 1
           items: {}
