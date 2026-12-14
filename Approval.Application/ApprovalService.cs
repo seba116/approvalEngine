@@ -132,6 +132,19 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         return Ok();
     }
 
+    public async Task<ApprovalResult> RetireDraft(Guid id, int version, PublishRequest actor)
+    {
+        await using var tx = await approvalRepository.BeginTransactionAsync();
+        var row = await approvalRepository.Find<RuleRow>(id, version);
+        if (row == null || row.Customer != "demo" || (row.Status != "Draft" && row.Status != "Published") || string.IsNullOrWhiteSpace(actor.Name))
+            return BadRequest("Active policy and actor required");
+        row.Status = "Retired";
+        approvalRepository.Add(new AuditRow { Customer = "demo", Actor = actor.Name, Event = "Retired", RuleId = id, RuleVersion = version });
+        await approvalRepository.SaveChangesAsync();
+        await tx.CommitAsync();
+        return Ok();
+    }
+
     async Task<SimulationResult> Evaluate(SimulationRequest q, Guid? draftId = null, int? draftVersion = null)
     {
         // 1. Convert the declared context fields to typed values and validate them against the schema.
