@@ -162,6 +162,7 @@ test('studio administration registers schema versions and restores typed fields'
   const schema={code,version:1,fields:[field]};
   await page.goto('/studio.html');
   await navigate(page,'Schemas');
+  await page.locator('#newSchema').click();
   await page.locator('details:has(#schema)').evaluate(details=>{details.open=true;});
   await expect(page.locator('#schema')).toBeVisible();
   await page.locator('#schema').fill('{invalid json');
@@ -958,7 +959,10 @@ test('visual schema editor creates and versions fields without advanced JSON',as
   await editor.getByRole('button',{name:'Add field',exact:true}).click();
   await editor.getByLabel('Field key',{exact:true}).fill('category');
   await editor.getByLabel('Label',{exact:true}).fill('Category');
-  await editor.getByLabel('Options (comma separated)',{exact:true}).fill('A,B');
+  for(const [index,value] of ['A','B'].entries()){
+    await editor.getByRole('button',{name:'Add option',exact:true}).click();
+    await editor.getByLabel('Option '+(index+1),{exact:true}).fill(value);
+  }
   await editor.getByLabel('Required in context',{exact:true}).check();
   const save=async()=>{
     const pending=page.waitForResponse(r=>r.url().endsWith('/api/schemas')&&r.request().method()==='POST');
@@ -972,7 +976,8 @@ test('visual schema editor creates and versions fields without advanced JSON',as
   await expect(card).toContainText('options: A, B');
   await card.getByRole('button',{name:'Edit as new version'}).click();
   await expect(editor.getByLabel('Version',{exact:true})).toHaveValue('2');
-  await editor.getByLabel('Options (comma separated)',{exact:true}).fill('A,B,C');
+  await editor.getByRole('button',{name:'Add option',exact:true}).click();
+  await editor.getByLabel('Option 3',{exact:true}).fill('C');
   await save();
   const response=await request.get('/api/schemas');
   expect(response.ok()).toBeTruthy();
@@ -1099,7 +1104,10 @@ test('business user creates schema and nested workflow publishes and approves en
   await editor.getByRole('button',{name:'Add field',exact:true}).click();
   await editor.getByLabel('Field key',{exact:true}).fill('category');
   await editor.getByLabel('Label',{exact:true}).fill('Category');
-  await editor.getByLabel('Options (comma separated)',{exact:true}).fill('A,B');
+  for(const [index,value] of ['A','B'].entries()){
+    await editor.getByRole('button',{name:'Add option',exact:true}).click();
+    await editor.getByLabel('Option '+(index+1),{exact:true}).fill(value);
+  }
   await editor.getByLabel('Required in context',{exact:true}).check();
   await page.locator('#saveSchema').click();
   await expect(page.locator('#schemaList')).toContainText(code+' · v1');
@@ -1201,7 +1209,7 @@ test('policy selection explains exclusions in both modes and survives workflow r
       await expect(summary.locator('..')).toContainText('Category');
       await expect(summary.locator('..')).toContainText('actual: "A"');
     }
-    await expect(host.locator('details').filter({hasText:'Mismatch'})).toContainText('expected: EQ ["B"]');
+    await expect(host.locator('details').filter({hasText:'Mismatch'})).toContainText('expected: EQ B');
   }
   await page.locator('#simulate').click();
   await verify(page.locator('#policySelection'));
