@@ -1053,3 +1053,25 @@ test('autonomous nested canvas supports moving approvals between branches and pr
   await expect(page.locator('#saveWorkflow')).toBeEnabled();
   await page.screenshot({path:test.info().outputPath('autonomous-nested-canvas.png'),fullPage:true});
 });
+
+test('expanded autonomous designer restores navigation and preserves local signature editing',async({page})=>{
+  await page.goto('/studio.html');
+  await navigate(page,'Approval Policies');
+  await page.locator('#newRule').click();
+  await page.locator('#designPolicyWorkflow').click();
+  const expand=page.locator('#expandDesigner'),props=page.locator('#studioProperties');
+  await expect(expand).toBeVisible();
+  await expand.click();
+  await expect(expand).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('.studio-nav')).toBeHidden();
+  await props.locator('select').nth(1).selectOption('USER');
+  await props.locator('select').nth(2).selectOption('Bob');
+  await page.screenshot({path:test.info().outputPath('autonomous-expanded-designer.png'),fullPage:true});
+  await expand.click();
+  await expect(page.locator('.studio-nav')).toBeVisible();
+  await expect(props.locator('select').nth(2)).toHaveValue('Bob');
+  await expand.click();
+  await page.locator('#simplePolicyMode').click();
+  await expect(page.locator('.studio-nav')).toBeVisible();
+  await expect(expand).toBeHidden();
+});
