@@ -5,7 +5,7 @@ public sealed record StartApprovalRequest(string Code, int SchemaVersion,
     Dictionary<string, FieldValue> Context, string ResourceId, string ResourceVersion, string Actor);
 public sealed record RequestEvent(Guid CommandId, string Action, string Actor, DateTimeOffset At, string? StepId = null);
 public sealed record RequestSnapshot(string Code, int SchemaVersion,
-    Dictionary<string, FieldValue> Context, RuleCandidate[] Rules, Dictionary<string, string[]> Groups);
+    Dictionary<string, FieldValue> Context, RuleCandidate[] Rules, Dictionary<string, string[]> Groups, PolicySelectionExplanation[]? Selection = null);
 public sealed record RequestCommand(Guid CommandId, int ExpectedVersion, string Action, string Actor, string? StepId = null);
 public sealed record RequestView(Guid Id, string ResourceId, string ResourceVersion,
     int Version, RequestStatus Status, RequestSnapshot Snapshot, RequestEvent[] Events, WorkflowNode[]? Workflows = null);
@@ -207,6 +207,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             r.Code == input.Code && r.SchemaVersion == input.SchemaVersion && r.Status == "Published"))
             .Select(r => new RuleCandidate(r.Id, r.Version, r.Code, r.SchemaVersion, r.ToPolicy())).ToArray();
         var selected = Engine.SelectPolicies(context, rules).ToArray();
+        var selection = Engine.ExplainSelection(context, rules);
         if (selected.Length == 0) throw new ArgumentException("No matching policy");
         var groups = (await repository.List<GroupRow>(g => g.Customer == "demo"))
             .ToDictionary(g => g.Id, g => g.GetMembers());
@@ -236,7 +237,8 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         repository.Add(row);
         await repository.SaveChangesAsync();
         await tx.CommitAsync();
-        return await View(row);
+        var view = await View(row);
+        return view with { Snapshot = view.Snapshot with { Selection = selection } };
     }
 
     private async Task<ApprovalRequestRow> Find(Guid id)
