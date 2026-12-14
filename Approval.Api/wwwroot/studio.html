@@ -653,6 +653,22 @@
       $('runAllTests').onclick = () => run(() => executeTests(null, null, true));
 
       const workflowCases=[{id:'REG-WF-01',name:'Sequential approval',schema:{version:1,fields:[{key:'category',label:'Category',kind:'string',operators:['EQ'],options:['A'],requiredInContext:true,requiredInRule:false}]},members:['Alice','Bob'],context:{category:'A'},nodes:[{id:'root',type:'Sequence',parentId:null,position:0},{id:'first',type:'Approval',parentId:'root',position:0,requirement:{type:'USER',target:'Alice'}},{id:'last',type:'Approval',parentId:'root',position:1,requirement:{type:'USER',target:'Bob'}}],initial:{status:'Pending',version:1,active:['first']},actions:[{actor:'Bob',step:'last',http:400,status:'Pending',version:1,active:['first']},{actor:'Alice',step:'first',http:200,status:'InProgress',version:2,active:['last']},{actor:'Bob',step:'last',http:200,status:'Approved',version:3,active:[]}]}];
+      // Native autonomous fixtures: each approval owns its signature combination.
+      for(const type of ['Parallel','Alternative']){
+        const parallel=type==='Parallel';
+        workflowCases.push({
+          id:parallel?'REG-WF-02':'REG-WF-03',name:parallel?'Parallel approvals':'Alternative approvals',
+          schema:structuredClone(workflowCases[0].schema),members:['Alice','Bob'],context:{category:'A'},
+          nodes:[{id:'root',type,parentId:null,position:0},
+            {id:'first',type:'Approval',parentId:'root',position:0,requirement:{type:'USER',target:'Alice'}},
+            {id:'last',type:'Approval',parentId:'root',position:1,requirement:{type:'USER',target:'Bob'}}],
+          initial:{status:'Pending',version:1,active:['first','last']},
+          actions:parallel?[
+            {actor:'Bob',step:'last',http:200,status:'InProgress',version:2,active:['first']},
+            {actor:'Alice',step:'first',http:200,status:'Approved',version:3,active:[]}
+          ]:[{actor:'Bob',step:'last',http:200,status:'Approved',version:2,active:[]}]
+        });
+      }
       async function replayWorkflowCase(f){
         const suffix=crypto.randomUUID().replaceAll('-',''),code='REG_'+suffix,actor=n=>n+'_'+suffix,checks=[];
         let requestId=null;
