@@ -118,6 +118,7 @@
       @media(max-width:750px){#directWorkflowHost .workflow-workspace,.designer-expanded #directWorkflowHost .workflow-workspace{display:block}}
     .group-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:12px 0}.group-card{border:1px solid #d5dbe5;border-radius:8px;padding:12px;display:grid;gap:8px}.group-members{display:flex;flex-wrap:wrap;gap:5px}.group-members span{border:1px solid #d5dbe5;border-radius:12px;padding:3px 8px;font-size:.85rem}.group-card button{justify-self:start}
 #signers{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:4px 12px;max-height:180px;overflow:auto;padding:8px;border:1px solid #d5dbe5;border-radius:8px;margin:8px 0}#signers label{margin:0;overflow-wrap:anywhere}#workflowRunHistory pre{max-height:420px;overflow:auto}.group-card{min-width:0;overflow-wrap:anywhere}.designer-expanded #expandDesigner{position:sticky;top:8px;z-index:5}
+.policy-status{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;vertical-align:middle;margin:0 6px;background:#e5e7eb;color:#374151}.policy-status[data-status="Draft"]{background:#fef3c7;color:#92400e}.policy-status[data-status="Published"]{background:#dcfce7;color:#166534}.policy-status[data-status="Retired"]{background:#fee2e2;color:#991b1b}
 </style>
   </head>
   <body><nav class='studio-nav' aria-label='Studio navigation'><h2>Approval Engine</h2><div id='studioNav'></div></nav><main class='studio-main'>
@@ -130,6 +131,7 @@
     <section>
       <h2>Rule versions</h2>
       <p id="rulesScope"></p>
+      <label><input type="checkbox" id="showInactivePolicies"> Show inactive policies</label>
       <label>Checker <input id="checker" value="checker"></label>
       <div id="rules"></div>
     </section>
@@ -428,16 +430,19 @@
       $('simulationDraft').onchange=()=>{simulationRequest++;clearDecision();updateSimulationScope();};
       $('signerSearch').oninput=()=>{const q=$('signerSearch').value.trim().toLowerCase();for(const label of $('signers').children)label.hidden=!label.textContent.toLowerCase().includes(q);};
 
+      $('showInactivePolicies').onchange=renderRules;
       function renderRules() {
         const code = current().code;
         const host = $('rules');
-        const rows = ruleRows.filter(rule => rule.code === code);
-        $('rulesScope').textContent = code + ' · all schema versions';
+        const rows = ruleRows.filter(rule => rule.code === code && ($('showInactivePolicies').checked || !['Retired','Superseded'].includes(rule.status)));
+        $('rulesScope').textContent = code + ' · all schema versions · '+($('showInactivePolicies').checked?'all statuses':'active policies');
         host.replaceChildren();
         if (!rows.length) el('p', 'No rules for this flow.', host);
         for (const r of rows) {
           const p = JSON.parse(r.json);
-          const line = el('div', p.name + ' v' + r.version + ' — ' + r.status + ' · schema v' + r.schemaVersion + ' ', host);
+          const line = el('div', p.name + ' v' + r.version + ' — ', host);
+          const badge=el('span',r.status,line);badge.className='policy-status';badge.dataset.status=r.status;
+          el('span',' · schema v'+r.schemaVersion+' ',line);
           const summary=el('details',null,line);
           el('summary','View policy details',summary);
           el('p','Priority: '+p.priority+' · '+(p.expression?'Combination Rule':'Workflow'),summary);
