@@ -135,7 +135,7 @@
     </section>
     <section>
       <h2>Approval simulator</h2>
-      <p id="simulationScope"></p>
+      <label>Configuration <select id="simulationDraft"><option value="">Published</option></select></label><p id="simulationScope"></p>
       <div id="context"></div>
       <label>Find signers <input id="signerSearch" type="search" placeholder="Search by name"></label><div id="signers" aria-label="Available signers"></div>
       <button id="simulate">Evaluate</button>
@@ -389,7 +389,13 @@
 
       function renderContext() {
         const schema = current();
-        $('simulationScope').textContent = 'Published rules for ' + schema.code + ' v' + schema.version;
+        const draftControl=$('simulationDraft'), previous=draftControl.value;
+        draftControl.replaceChildren();
+        el('option','Published',draftControl).value='';
+        for(const r of ruleRows.filter(r=>r.status==='Draft'&&r.code===schema.code&&r.schemaVersion===schema.version))
+          el('option',JSON.parse(r.json).name+' · Draft v'+r.version,draftControl).value=r.id+'/'+r.version;
+        draftControl.value=[...draftControl.options].some(o=>o.value===previous)?previous:'';
+        updateSimulationScope();
         simulationRequest++;
         clearDecision();
         let host = $('context');
@@ -412,6 +418,14 @@
         }
       }
 
+      function simulationDraft(){
+        const [draftId,version]=$('simulationDraft').value.split('/');
+        return draftId?{draftId,draftVersion:Number(version)}:{};
+      }
+      function updateSimulationScope(){
+        $('simulationScope').textContent=($('simulationDraft').value?'Draft substitution — no publication':'Published rules')+' for '+current().code+' v'+current().version;
+      }
+      $('simulationDraft').onchange=()=>{simulationRequest++;clearDecision();updateSimulationScope();};
       $('signerSearch').oninput=()=>{const q=$('signerSearch').value.trim().toLowerCase();for(const label of $('signers').children)label.hidden=!label.textContent.toLowerCase().includes(q);};
 
       function renderRules() {
@@ -658,7 +672,7 @@
         const request = ++simulationRequest;
         clearDecision('Evaluating…');
         try {
-          const result = await api('simulate', 'POST', testInput());
+          const result = await api('simulate', 'POST', {...testInput(),...simulationDraft()});
           if (request !== simulationRequest) return;
           $('decision').textContent = result.approved ? 'Approved (true)' : 'Denied (false)';
           showPolicySelection($('policySelection'),result.selected||[],result.configuration||[],result.groups||groups,result.selection);
@@ -1060,8 +1074,8 @@
         }
         $('requestResource').value=view.resourceId;
         $('requestResourceVersion').value=view.resourceVersion;
-        $('requestId').value=view.id;
-        $('requestStatus').textContent=view.status+' · version '+view.version;
+        $('requestId').value=replay?'':view.id;
+        $('requestStatus').textContent=view.status+' · version '+view.version+(replay?' · Draft simulation (not saved)':'');
         const steps=$('requestSteps'), picker=$('requestStep'), history=$('requestHistory');
         steps.replaceChildren(); picker.replaceChildren(); history.replaceChildren();
         showPolicySelection(steps,snapshot.rules.map(r=>({...r,name:r.policy.name,priority:r.policy.priority})),null,snapshot.groups,snapshot.selection);
@@ -1087,7 +1101,7 @@
         for(const e of view.events) el('p',e.at+' · '+e.action+' · '+e.actor+(e.stepId?' · '+e.stepId:''),history);
         requestControls();
       }
-      let requestBusy=false;
+      let requestBusy=false, replay=null;
       function requestControls(){
         $('startRequest').disabled=requestBusy;
         $('loadRequest').disabled=requestBusy;
@@ -1100,13 +1114,32 @@
       }
       $('startRequest').onclick=()=>requestOperation(async()=>{
         const {code,schemaVersion,context}=testInput();
-        showRequest(await api('approval-requests','POST',{code,schemaVersion,context,
-          resourceId:$('requestResource').value,resourceVersion:$('requestResourceVersion').value,actor:$('requestActor').value}));
+        const input={code,schemaVersion,context,resourceId:$('requestResource').value,resourceVersion:$('requestResourceVersion').value,actor:$('requestActor').value};
+        const draft=simulationDraft();
+        if(draft.draftId){
+          const next={input,...draft,commands:[]};
+          const view=await api('approval-simulations','POST',next);
+          replay=next;showRequest(view);
+        }else{
+          const view=await api('approval-requests','POST',input);
+          replay=null;showRequest(view);
+        }
       });
-      $('loadRequest').onclick=()=>requestOperation(async()=>showRequest(await api('approval-requests/'+encodeURIComponent($('requestId').value))));
+      $('loadRequest').onclick=()=>requestOperation(async()=>{
+        const view=await api('approval-requests/'+encodeURIComponent($('requestId').value));
+        replay=null;showRequest(view);
+      });
       $('applyRequest').onclick=()=>requestOperation(async()=>{
         if(!requestView) throw Error('Start or load a request first');
         const action=$('requestAction').value,id=requestView.id;
+        if(replay){
+          const command={commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor:$('requestActor').value,stepId:action==='sign'?$('requestStep').value||null:null};
+          const next={...replay,commands:[...replay.commands,command]};
+          const view=await api('approval-simulations','POST',next);
+          if(JSON.stringify(view.snapshot)!==JSON.stringify(requestView.snapshot))
+            throw Error('Configuration changed during simulation. Start a new simulation.');
+          replay=next;showRequest(view);return;
+        }
         try{
           showRequest(await api('approval-requests/'+id+'/commands','POST',{
             commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor:$('requestActor').value,
