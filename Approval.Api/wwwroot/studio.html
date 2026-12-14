@@ -1212,7 +1212,7 @@
         studioSections.forEach((s,i)=>s.hidden=!visible.includes(i));
         const parts=index===3?['author','run']:index===4?['run','workflow','results']:index===5?['results']:[];
         Object.entries(testParts).forEach(([key,part])=>part.hidden=!parts.includes(key));
-        studioSections[4].hidden=index!==1||!!directWorkflowPolicy;
+        studioSections[4].hidden=index!==1||!!directWorkflowPolicy||!new URLSearchParams(location.search).has('legacy');
         testSection.querySelector('h2').textContent=name;
         $('studioTitle').textContent=name;
         [...$('studioNav').children].forEach((b,i)=>{b.classList.toggle('active',i===index);b.setAttribute('aria-current',i===index?'page':'false');});
