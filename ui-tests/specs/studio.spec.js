@@ -907,3 +907,17 @@ test('unified designer saves autonomous workflow with local rules only',async({p
   await page.locator('#applyRequest').click();
   await expect(page.locator('#requestStatus')).toContainText('Approved');
 });
+
+test('autonomous designer blocks an empty local combination rule',async({page})=>{
+  await page.goto('/studio.html');
+  await navigate(page,'Approval Policies');
+  await page.locator('#newRule').click();
+  await page.locator('#designPolicyWorkflow').click();
+  const props=page.locator('#studioProperties');
+  await props.locator('select').nth(1).selectOption('AND');
+  await props.getByRole('button',{name:'Remove requirement',exact:true}).click();
+  await expect(page.locator('#workflowFeedback')).toContainText('add at least one requirement');
+  await expect(page.locator('#saveWorkflow')).toBeDisabled();
+  await props.getByRole('button',{name:'Add requirement',exact:true}).click();
+  await expect(page.locator('#saveWorkflow')).toBeEnabled();
+});
