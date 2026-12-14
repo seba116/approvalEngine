@@ -799,14 +799,28 @@
           const b=button(palette,kind,()=>add(selected,kind));b.className='palette-item';b.draggable=true;b.disabled=selected.type==='Approval';
           el('small',descriptions[i],b);b.ondragstart=e=>e.dataTransfer.setData('text/plain',kind);
         });
+        function locate(id,n=workflowRoot,parent=null){
+          if(n.id===id)return {node:n,parent};
+          for(const child of n.children||[]){const found=locate(id,child,n);if(found)return found;}
+        }
+        function moveStep(id,target,before=null){
+          const source=locate(id);
+          if(!source?.parent||target.type==='Approval'||locate(target.id,source.node)||before===source.node)return;
+          source.parent.children.splice(source.parent.children.indexOf(source.node),1);
+          const index=before?target.children.indexOf(before):target.children.length;
+          target.children.splice(index<0?target.children.length:index,0,source.node);
+          studioSelected=id;renderWorkflow();
+        }
         function draw(n,parent){
           const row=el('div',null,parent);row.className='workflow-block'+(n===selected?' selected':'');row.dataset.kind=n.type;
           const heading=el('button',n.type+' · '+n.id,row);heading.className='workflow-heading';
+          if(directWorkflowPolicy&&n!==workflowRoot){heading.draggable=true;heading.ondragstart=e=>{e.stopPropagation();e.dataTransfer.setData('application/x-approval-step',n.id);e.dataTransfer.effectAllowed='move';};}
+          if(directWorkflowPolicy&&n!==workflowRoot){heading.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-approval-step')){e.preventDefault();e.stopPropagation();}};heading.ondrop=e=>{const id=e.dataTransfer.getData('application/x-approval-step');if(!id)return;e.preventDefault();e.stopPropagation();const target=locate(n.id);if(target?.parent)moveStep(id,target.parent,n);};}
           el('div',n.type==='Approval'?expressionLabel(requirement(n)):descriptions[kinds.indexOf(n.type)],row).className='muted';heading.onclick=()=>{studioSelected=n.id;renderWorkflow();};
           if(n.type==='Approval')signatureDiagram(requirement(n),row,groups);
           else{
             row.ondragover=e=>{e.preventDefault();e.stopPropagation();};
-            row.ondrop=e=>{e.preventDefault();e.stopPropagation();const kind=e.dataTransfer.getData('text/plain');if(kinds.includes(kind))add(n,kind);};
+            row.ondrop=e=>{e.preventDefault();e.stopPropagation();const id=e.dataTransfer.getData('application/x-approval-step');if(id&&directWorkflowPolicy){moveStep(id,n);return;}const kind=e.dataTransfer.getData('text/plain');if(kinds.includes(kind))add(n,kind);};
             const children=el('div',null,row);children.className='workflow-children';
             (n.children||[]).forEach((c,i)=>{if(i&&n.type==='Sequence')el('div','↓',children).className='workflow-arrow';draw(c,children);});
           }
