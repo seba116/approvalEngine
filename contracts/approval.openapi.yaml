@@ -217,6 +217,27 @@ paths:
                   $ref: "#/components/schemas/TestExecutionRow"
         "400":
           description: "No matching cases or invalid run request."
+  /api/approval-simulations:
+    post:
+      operationId: simulateApprovalRequest
+      description: Evaluate an isolated request and replay commands without persisting operational data.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalReplayRequest'
+      responses:
+        '200':
+          description: Simulated request state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestView'
+        '400':
+          description: Invalid simulation or command
+        '409':
+          description: Infeasible or conflicting command
   /api/approval-requests:
     post:
       operationId: startApprovalRequest
@@ -744,6 +765,18 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WorkflowExecutionNode'
+    ApprovalReplayRequest:
+      type: object
+      required: [input, commands]
+      properties:
+        input:
+          $ref: '#/components/schemas/StartApprovalRequest'
+        draftId: {type: string, format: uuid, nullable: true}
+        draftVersion: {type: integer, nullable: true}
+        commands:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalRequestCommand'
     StartApprovalRequest:
       type: object
       required: [code, schemaVersion, context, resourceId, resourceVersion, actor]
