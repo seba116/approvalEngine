@@ -53,6 +53,9 @@ public sealed class ApprovalFacade(App.ApprovalService service, App.ApprovalRequ
         catch (ArgumentException e) { return new BadRequestObjectResult(e.Message); }
         catch (OverflowException e) { return new BadRequestObjectResult(e.Message); }
     }
+    public Task<ActionResult<Wire.ApprovalRequestView>> SimulateApprovalRequestAsync(Wire.ApprovalReplayRequest body) =>
+        AdaptRequest(() => requests.Simulate(ContractMapper.ToApplication(body.Input), body.DraftId, body.DraftVersion,
+            body.Commands.Select(ContractMapper.ToApplication).ToArray()));
     public Task<ActionResult<Wire.ApprovalRequestView>> StartApprovalRequestAsync(Wire.StartApprovalRequest body) =>
         AdaptRequest(() => requests.Start(ContractMapper.ToApplication(body)), true);
     public Task<ActionResult<Wire.ApprovalRequestView>> GetApprovalRequestAsync(Guid id) =>
