@@ -1220,3 +1220,58 @@ test('policy selection explains exclusions in both modes and survives workflow r
   await page.locator('#loadRequest').click();
   await verify(host);
 });
+
+test('draft simulation uses shared execution without publication or operational request',async({page,request})=>{
+  const code='DRAFT_'+require('node:crypto').randomUUID().replaceAll('-','');
+  const field={key:'category',label:'Category',kind:'string',operators:['EQ'],options:['A','B'],requiredInContext:true,requiredInRule:false};
+  expect((await request.post('/api/schemas',{data:{code,version:1,fields:[field]}})).ok()).toBeTruthy();
+  const requirement={type:'USER',target:'Alice'};
+  async function save(workflow){
+    const policy={name:workflow?'Draft workflow':'Draft combination',priority:10,criteria:[{key:'category',op:'EQ',values:['A']}]};
+    const data={code,schemaVersion:1,actor:'maker',policy};
+    if(workflow)data.workflow=[{id:'root',type:'Sequence',position:0},{id:'first',parentId:'root',type:'Approval',position:0,requirement},{id:'last',parentId:'root',type:'Approval',position:1,requirement:{type:'USER',target:'Bob'}}];
+    else policy.expression=requirement;
+    const response=await request.post('/api/rules',{data});
+    expect(response.ok(),await response.text()).toBeTruthy();
+    return response.json();
+  }
+  const combination=await save(false), workflow=await save(true);
+  await page.goto('/studio.html');
+  await navigate(page,'Simulator');
+  await page.locator('#type').selectOption({label:code+' v1'});
+  await page.locator('#simulationDraft').selectOption(combination.id+'/'+combination.version);
+  await page.locator('#context [data-key="category"]').selectOption('A');
+  await page.locator('#signers input[value="Alice"]').check();
+  await page.locator('#simulate').click();
+  await expect(page.locator('#decision')).toHaveText('Approved (true)');
+  await page.screenshot({path:test.info().outputPath('draft-combination-simulation.png'),fullPage:true});
+  await page.locator('#simulationDraft').selectOption(workflow.id+'/'+workflow.version);
+  await page.locator('#requestResource').fill(code);
+  const start=page.waitForResponse(r=>r.url().endsWith('/api/approval-simulations')&&r.request().method()==='POST');
+  await page.locator('#startRequest').click();
+  const started=await start;
+  expect(started.ok(),await started.text()).toBeTruthy();
+  const initial=await started.json();
+  await expect(page.locator('#requestStatus')).toContainText('Pending');
+  await expect(page.locator('#requestId')).toHaveValue('');
+  const sign=async(actor,id,status)=>{
+    await page.locator('#requestActor').fill(actor);
+    const step=page.locator('#requestStep');
+    const value=await step.locator('option').evaluateAll((options,id)=>options.find(o=>o.value.endsWith('/'+id))?.value,id);
+    await step.selectOption(value);
+    const pending=page.waitForResponse(r=>r.url().endsWith('/api/approval-simulations')&&r.request().method()==='POST');
+    await page.locator('#applyRequest').click();
+    const response=await pending;
+    expect(response.ok(),await response.text()).toBeTruthy();
+    await expect(page.locator('#requestStatus')).toContainText(status);
+    return response.json();
+  };
+  await sign('Alice','first','InProgress');
+  const final=await sign('Bob','last','Approved');
+  await expect(page.locator('#requestStatus')).toContainText('Draft simulation (not saved)');
+  expect((await request.get('/api/approval-requests/'+initial.id)).status()).toBe(404);
+  expect((await request.get('/api/approval-requests/'+final.id)).status()).toBe(404);
+  const rows=await (await request.get('/api/rules')).json();
+  expect(rows.filter(r=>[combination.id,workflow.id].includes(r.id)).map(r=>r.status)).toEqual(['Draft','Draft']);
+  await page.screenshot({path:test.info().outputPath('draft-workflow-simulation.png'),fullPage:true});
+});
