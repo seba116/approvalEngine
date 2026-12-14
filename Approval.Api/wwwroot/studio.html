@@ -561,15 +561,26 @@
         for(const f of draft.fields){
           const card=el('div',null,host);card.className='node';
           field(card,'Field key',f.key,v=>f.key=v);field(card,'Label',f.label,v=>f.label=v);
-          const kind=el('label','Type',card);select(kind,['string','number','boolean'],f.kind,v=>{f.kind=v;f.operators=['EQ'];sync();renderSchemaFields();});
-          field(card,'Operators (comma separated)',f.operators.join(', '),v=>f.operators=v.split(',').map(x=>x.trim()).filter(Boolean));
-          field(card,'Options (comma separated)',(f.options||[]).join(', '),v=>f.options=v.split(',').map(x=>x.trim()).filter(Boolean));
+          const allowed=k=>k==='number'?['EQ','NE','GT','GTE','LT','LTE','BETWEEN','IN']:k==='boolean'?['EQ','NE']:['EQ','NE','IN'];
+          const kind=el('label','Type',card);select(kind,['string','number','boolean'],f.kind,v=>{f.kind=v;f.operators=allowed(v);f.options=[];sync();renderSchemaFields();});
+          const menu=el('details',null,card);menu.className='node';
+          const summary=el('summary','Operators: '+f.operators.join(', '),menu);
+          for(const op of new Set([...allowed(f.kind),...f.operators])){
+            const l=el('label',op,menu),c=el('input',null,l);c.type='checkbox';c.checked=f.operators.includes(op);c.setAttribute('aria-label','Operator '+op);
+            c.onchange=()=>{f.operators=c.checked?[...f.operators,op]:f.operators.filter(x=>x!==op);summary.textContent='Operators: '+f.operators.join(', ');sync();};
+          }
+          const options=el('div',null,card);el('strong','Allowed values',options);
+          for(const [i,value] of (f.options||[]).entries()){
+            const line=el('div',null,options);field(line,'Option '+(i+1),value,v=>f.options[i]=v);
+            button(line,'Remove option '+(i+1),()=>{f.options.splice(i,1);sync();renderSchemaFields();});
+          }
+          button(options,'Add option',()=>{(f.options??=[]).push('');sync();renderSchemaFields();});
           for(const [key,label] of [['requiredInContext','Required in context'],['requiredInRule','Required in criteria']]){
             const l=el('label',label,card),c=el('input',null,l);c.type='checkbox';c.checked=!!f[key];c.onchange=()=>{f[key]=c.checked;sync();};
           }
           button(card,'Remove field',()=>{draft.fields.splice(draft.fields.indexOf(f),1);sync();renderSchemaFields();});
         }
-        button(host,'Add field',()=>{draft.fields.push({key:'',label:'',kind:'string',operators:['EQ'],options:[],requiredInContext:false,requiredInRule:false});sync();renderSchemaFields();});
+        button(host,'Add field',()=>{draft.fields.push({key:'',label:'',kind:'string',operators:['EQ','NE','IN'],options:[],requiredInContext:false,requiredInRule:false});sync();renderSchemaFields();});
       }
       $('newSchema').onclick=()=>{ $('schema').value=JSON.stringify({code:'',version:1,fields:[]},null,2);renderSchemaFields();$('schemaFields input').focus(); };
       $('schema').onchange=()=>run(async()=>renderSchemaFields());
