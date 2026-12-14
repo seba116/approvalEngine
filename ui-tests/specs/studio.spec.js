@@ -1023,6 +1023,14 @@ test('autonomous regression catalogue runs simple and nested workflows in batch'
   const results=JSON.parse((await host.textContent()).split('\n').slice(1).join('\n'));
   expect(results.map(r=>r.id)).toEqual(['REG-WF-01','REG-WF-02','REG-WF-03','REG-WF-04']);
   expect(results.every(r=>r.passed&&r.checks.every(c=>c.passed))).toBeTruthy();
+  await navigate(page,'Test Results');
+  await expect(page.locator('#workflowRunHistory summary').first()).toContainText('4/4 passed');
+  await page.reload();
+  await navigate(page,'Test Results');
+  await expect(page.locator('#workflowRunHistory summary').first()).toContainText('4/4 passed');
+  await page.locator('#workflowRunHistory summary').first().click();
+  await expect(page.locator('#workflowRunHistory pre').first()).toContainText('REG-WF-04');
+  await page.screenshot({path:test.info().outputPath('autonomous-regression-history.png'),fullPage:true});
 });
 
 test('autonomous nested canvas supports moving approvals between branches and prevents cycles',async({page})=>{
