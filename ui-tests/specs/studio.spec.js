@@ -887,6 +887,7 @@ test('unified designer saves autonomous workflow with local rules only',async({p
   await page.locator('#workflowTree').getByRole('button',{name:'Approval · step-1',exact:true}).click();
   await props.locator('select').nth(1).selectOption('USER');
   await props.locator('select').nth(2).selectOption('Alice');
+  await page.screenshot({path:test.info().outputPath('autonomous-workflow-canvas.png'),fullPage:true});
   const pending=page.waitForResponse(r=>r.url().endsWith('/api/rules')&&r.request().method()==='POST');
   await page.locator('#saveWorkflow').click();
   const response=await pending;
@@ -954,4 +955,23 @@ test('visual schema editor creates and versions fields without advanced JSON',as
   expect(response.ok()).toBeTruthy();
   const versions=(await response.json()).filter(s=>s.code===code).sort((a,b)=>a.version-b.version);
   expect(versions.map(s=>s.fields[0].options)).toEqual([['A','B'],['A','B','C']]);
+});
+
+test('shared signature editor supports nested combinations in both policy modes',async({page})=>{
+  await page.goto('/studio.html');
+  await navigate(page,'Approval Policies');
+  await page.locator('#newRule').click();
+  const simple=page.locator('#tree');
+  await simple.locator('select').first().selectOption('AND');
+  await simple.getByRole('button',{name:'Add child',exact:true}).click();
+  await simple.locator('select').nth(1).selectOption('OR');
+  await expect(simple.getByRole('button',{name:'Add child',exact:true})).toHaveCount(2);
+  await page.locator('#designPolicyWorkflow').click();
+  const props=page.locator('#studioProperties');
+  await expect(props.locator('select').nth(1)).toHaveValue('AND');
+  await expect(props.locator('select').nth(2)).toHaveValue('OR');
+  await expect(props.getByRole('button',{name:'Add requirement',exact:true})).toHaveCount(2);
+  await props.getByRole('button',{name:'Add requirement',exact:true}).first().click();
+  await expect(props.getByRole('button',{name:'Remove requirement',exact:true})).toHaveCount(4);
+  await page.screenshot({path:test.info().outputPath('shared-signature-editor.png'),fullPage:true});
 });
