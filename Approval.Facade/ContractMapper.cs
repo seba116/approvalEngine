@@ -48,7 +48,7 @@ internal static class ContractMapper
         new Criterion(c.Key, Operator(c.Op), c.Values.Select(Scalar).ToArray())).ToArray(), x.Expression is null ? null : ToDomain(x.Expression));
     static Node ToDomain(Wire.SignatureNode x) => new(NodeType(x.Type), x.Target, x.N ?? 1, x.Children?.Select(ToDomain).ToArray());
     public static App.SimulationRequest ToApplication(Wire.SimulationRequest x) => new(x.Code, x.SchemaVersion,
-        x.Context.ToDictionary(p => p.Key, p => Token(p.Value)), x.Signers.ToArray());
+        x.Context.ToDictionary(p => p.Key, p => Token(p.Value)), x.Signers.ToArray(), x.DraftId, x.DraftVersion);
 
     public static Wire.ApprovalSchema ToWire(Schema x) => new() { Code = x.Code, Version = x.Version,
         Fields = x.Fields.Select(f => new Wire.Field { Key = f.Key, Label = f.Label, Kind = ParseWire<Wire.FieldKind>(f.Kind.ToString()),
