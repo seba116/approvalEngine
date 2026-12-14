@@ -530,6 +530,7 @@
         await refresh()
       });
       $('type').onchange = () => {
+        directWorkflowPolicy=null;setPolicyMode(false);
         editing = null;
         criteria = [];
         renderRules();
@@ -789,6 +790,7 @@
         $('simplePolicyMode').setAttribute('aria-pressed',String(!workflow));
         $('designPolicyWorkflow').setAttribute('aria-pressed',String(workflow));
         const editor=$('workflowEditor');
+        $('legacyWorkflowDetails').closest('section').hidden=workflow||$('studioTitle').textContent!=='Approval Policies';
         if(workflow){$('directWorkflowHost').append(editor);$('saveWorkflow').textContent='Save workflow draft';}
         else{$('legacyWorkflowPicker').after(editor);$('saveWorkflow').textContent='Attach workflow to draft';}
       }
@@ -848,6 +850,7 @@
         el('label','Node type',props);
         select(props,kinds,selected.type,v=>{
           if(v===selected.type)return;
+          if(!directWorkflowPolicy){selected.type=v;selected.children=v==='Approval'?undefined:[];selected.expressionPath=v==='Approval'?'':undefined;renderWorkflow();return;}
           if(v==='Approval'){
             if((selected.children||[]).length){renderWorkflow();$('workflowFeedback').textContent='Remove or move child steps before converting to Approval.';return;}
             selected.type=v;delete selected.children;selected.expressionPath='';
