@@ -169,7 +169,7 @@
     </section>
     <section>
       <h2>Schemas and fields</h2>
-      <div id="schemaList"></div><hr><h3>Schema editor</h3><div id="schemaFields"></div><details><summary>Advanced JSON</summary><textarea id="schema"></textarea></details>
+      <div id="schemaList"></div><button id="newSchema">New schema</button><hr><h3>Schema editor</h3><div id="schemaFields"></div><details><summary>Advanced JSON</summary><textarea id="schema"></textarea></details>
       <button id="saveSchema">Register schema version</button>
     </section>
     <section>
@@ -265,7 +265,7 @@
             op: c.op,
             values: c.values
           })),
-          expression: root
+          ...(!directWorkflowPolicy?{expression:root}:{})
         }
       }
 
@@ -495,13 +495,13 @@
             draft.version=Math.max(...schemas.filter(x=>x.code===schema.code).map(x=>x.version))+1;
             $('schema').value=JSON.stringify(draft,null,2);renderSchemaFields();
           });
-          for(const f of schema.fields)el('p',f.key+' · '+f.kind+' · '+f.operators.join(', ')+(f.requiredInContext?' · required context':'')+(f.requiredInRule?' · required criterion':''),card);
+          for(const f of schema.fields)el('p',f.key+' · '+f.kind+' · '+f.operators.join(', ')+((f.options||[]).length?' · options: '+f.options.join(', '):'')+(f.requiredInContext?' · required context':'')+(f.requiredInRule?' · required criterion':''),card);
         }
       }
       function renderSchemaFields(){
         const draft=JSON.parse($('schema').value),host=$('schemaFields');host.replaceChildren();
         const sync=()=>{$('schema').value=JSON.stringify(draft,null,2);};
-        const field=(parent,label,value,change,type='text')=>{const l=el('label',label,parent);return input(l,value,v=>{change(v);sync();},type);};
+        const field=(parent,label,value,change,type='text')=>{const l=el('label',label,parent);const control=input(l,value,v=>{change(v);sync();},type);control.setAttribute('aria-label',label);return control;};
         field(host,'Schema code',draft.code,v=>draft.code=v);
         field(host,'Version',draft.version,v=>draft.version=Number(v),'number');
         for(const f of draft.fields){
@@ -517,6 +517,7 @@
         }
         button(host,'Add field',()=>{draft.fields.push({key:'',label:'',kind:'string',operators:['EQ'],options:[],requiredInContext:false,requiredInRule:false});sync();renderSchemaFields();});
       }
+      $('newSchema').onclick=()=>{ $('schema').value=JSON.stringify({code:'',version:1,fields:[]},null,2);renderSchemaFields();$('schemaFields input').focus(); };
       $('schema').onchange=()=>run(async()=>renderSchemaFields());
       renderSchemaFields();
       $('saveSchema').onclick = () => run(async() => {
