@@ -30,6 +30,38 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
         return Ok();
     }
 
+    public async Task<ApprovalResult> UpdateSchema(Schema body)
+    {
+        await using var tx = await approvalRepository.BeginTransactionAsync();
+        SchemaValidator.Validate(body);
+        var row = await approvalRepository.Find<SchemaRow>(body.Code, body.Version);
+        if (row == null) return BadRequest("Unknown schema version");
+        var old = row.ToSchema();
+        var rules = await approvalRepository.List<RuleRow>(r => r.Code == body.Code && r.SchemaVersion == body.Version && (r.Status == "Draft" || r.Status == "Published"));
+        var errors = new List<string>();
+        foreach (var rule in rules)
+        {
+            foreach (var criterion in rule.ToPolicy().Criteria)
+            {
+                var field = body.Fields.FirstOrDefault(f => f.Key == criterion.Key);
+                if (field == null || field.Kind != old.Fields.First(f => f.Key == criterion.Key).Kind ||
+                    !field.Operators.Contains(criterion.Op) ||
+                    criterion.Values.Any(v => field.Options.Length > 0 && !field.Options.Contains(v.OptionText)))
+                    errors.Add($"{rule.Name} v{rule.Version} ({rule.Status}): incompatible field {criterion.Key} / {criterion.Op}");
+            }
+            foreach (var field in body.Fields.Where(f => f.RequiredInRule))
+                if (!rule.Criteria.Any(c => c.FieldKey == field.Key))
+                    errors.Add($"{rule.Name} v{rule.Version}: missing required criterion {field.Key}");
+        }
+        if (errors.Count > 0) return BadRequest(string.Join("; ", errors));
+        row.Fields.Clear();
+        await approvalRepository.SaveChangesAsync();
+        row.Fields = SchemaRow.FromSchema(body).Fields;
+        await approvalRepository.SaveChangesAsync();
+        await tx.CommitAsync();
+        return Ok();
+    }
+
     public async Task<ApprovalResult> ListGroups() => Ok(await Groups());
     public async Task<ApprovalResult> SaveGroup(string id, IEnumerable<string> body)
     {
