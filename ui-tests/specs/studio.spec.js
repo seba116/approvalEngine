@@ -1275,3 +1275,40 @@ test('draft simulation uses shared execution without publication or operational 
   expect(rows.filter(r=>[combination.id,workflow.id].includes(r.id)).map(r=>r.status)).toEqual(['Draft','Draft']);
   await page.screenshot({path:test.info().outputPath('draft-workflow-simulation.png'),fullPage:true});
 });
+
+test('business workflow test case is authored graphically and replayed from server history',async({page,request})=>{
+  const code='CASE_'+require('node:crypto').randomUUID().replaceAll('-','');
+  const field={key:'category',label:'Category',kind:'string',operators:['EQ'],options:['A'],requiredInContext:true,requiredInRule:false};
+  expect((await request.post('/api/schemas',{data:{code,version:1,fields:[field]}})).ok()).toBeTruthy();
+  const saved=await request.post('/api/rules',{data:{code,schemaVersion:1,actor:'maker',policy:{name:code,priority:10,criteria:[{key:'category',op:'EQ',values:['A']}]},workflow:[{id:'root',type:'Sequence',position:0},{id:'first',parentId:'root',type:'Approval',position:0,requirement:{type:'USER',target:'Alice'}},{id:'last',parentId:'root',type:'Approval',position:1,requirement:{type:'USER',target:'Bob'}}]}});
+  expect(saved.ok(),await saved.text()).toBeTruthy();
+  const rule=await saved.json();
+  await page.goto('/studio.html');
+  await navigate(page,'Test Cases');
+  await page.locator('#type').selectOption({label:code+' v1'});
+  await page.locator('#context [data-key="category"]').selectOption('A');
+  await page.locator('#testName').fill(code);
+  await page.locator('#testSuite').fill(code);
+  await page.locator('#testMode').selectOption('workflow');
+  for(const [actor,step,status,outcome] of [['Bob','last','Pending','Refused'],['Alice','first','InProgress','Accepted'],['Bob','last','Approved','Accepted']]){
+    await page.locator('#addTestAction').click();
+    const row=page.locator('#testActions .node').last();
+    await row.getByLabel('Signer',{exact:true}).selectOption(actor);
+    await row.getByLabel('Approval step',{exact:true}).selectOption(step);
+    await row.getByLabel('Expected status',{exact:true}).selectOption(status);
+    await row.getByLabel('Expected outcome').selectOption(outcome);
+  }
+  await page.screenshot({path:test.info().outputPath('workflow-test-author.png'),fullPage:true});
+  await page.locator('#saveTest').click();
+  const card=page.locator('#testCases > div').filter({hasText:code});
+  await expect(card).toBeVisible();
+  await page.locator('#testDraft').selectOption(rule.id+'/'+rule.version);
+  await card.getByRole('button',{name:'Run case'}).click();
+  await expect(page.locator('#testResults')).toContainText('1/1 passed');
+  await page.reload();
+  await navigate(page,'Test Results');
+  await expect(page.locator('#testHistory')).toContainText(code);
+  await page.locator('#testHistory > div').filter({hasText:code}).getByRole('button',{name:'Details'}).first().click();
+  await expect(page.locator('#testResults')).toContainText('InProgress');
+  await page.screenshot({path:test.info().outputPath('workflow-test-server-history.png'),fullPage:true});
+});
