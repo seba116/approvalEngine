@@ -29,6 +29,17 @@ public class EngineTests
     static Criterion C(string key, CriterionOperator op, params FieldValue[] values) => new(key, op, values);
     static Dictionary<string, FieldValue> Context(params (string, FieldValue)[] values) => values.ToDictionary(x => x.Item1, x => x.Item2);
     static Schema S() => new("TEST", 1, [new("amount", "Amount", FieldKind.Number, [CriterionOperator.Gt, CriterionOperator.Between, CriterionOperator.Eq], [])]);
+    [Theory]
+    [InlineData(99999, false)]
+    [InlineData(100000, true)]
+    [InlineData(2147483647, true)]
+    public void UnboundedNumericBetween(int amount, bool expected)
+    {
+        var policy = P(C("amount", CriterionOperator.Between, new FieldValue.Number(100000)));
+        PolicyValidator.Validate(policy, S(), Groups());
+        Assert.Equal(expected, Engine.Match(policy, Context(("amount", new FieldValue.Number(amount)))));
+    }
+
     [Fact]
     public void BacktracksInsteadOfGreedyAllocation()
     {
@@ -199,4 +210,19 @@ public class EngineTests
     [Fact]
     public void ReversedRangeRejected() => Assert.Throws<ArgumentException>(() =>
         PolicyValidator.Validate(P(C("amount", CriterionOperator.Between, new FieldValue.Number(100), new FieldValue.Number(0))), S(), Groups()));
+    [Fact]
+    public void SelectionExplainsPriorityCriteriaAndTiedAlternatives()
+    {
+        var context = ContextProcessor.Prepare(S(), Context(("amount", new FieldValue.Number(100))));
+        RuleCandidate Rule(string name, int priority, decimal threshold, bool workflow = false) =>
+            new(Guid.NewGuid(), 1, "TEST", 1, P(C("amount", CriterionOperator.Gt, new FieldValue.Number(threshold))) with
+            { Name = name, Priority = priority, Expression = workflow ? null : P().Expression });
+        var rules = new[] { Rule("First", 10, 50), Rule("Workflow", 10, 50, true),
+            Rule("Lower", 5, 50), Rule("Mismatch", 20, 100) };
+        var explanation = Engine.ExplainSelection(context, rules);
+        Assert.Equal(new[] { "Selected", "Selected", "LowerPriority", "CriteriaNotMatched" }, explanation.Select(x => x.Reason));
+        Assert.False(explanation[3].Criteria.Single().Matched);
+        Assert.Equal(new FieldValue.Number(100), explanation[3].Criteria.Single().Actual);
+        Assert.Equal(Engine.SelectPolicies(context, rules).Select(x => x.Id), explanation.Where(x => x.Reason == "Selected").Select(x => x.Id));
+    }
 }

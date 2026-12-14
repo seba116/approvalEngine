@@ -17,6 +17,7 @@ builder.Services.AddDbContext<Store>(options =>
 });
 builder.Services.AddScoped<IApprovalRepository, EfApprovalRepository>();
 builder.Services.AddScoped<ApprovalService>();
+builder.Services.AddScoped<ApprovalRequestService>();
 builder.Services.AddScoped<Approval.Contracts.IApprovalController, ApprovalFacade>();
 builder.Services.AddControllers(options => options.Filters.Add(new Approval.Api.ContractValidationFilter())).AddApplicationPart(typeof(Approval.Contracts.IApprovalController).Assembly)
     .AddJsonOptions(options =>
@@ -31,7 +32,10 @@ using (var scope = app.Services.CreateScope())
     await DemoData.Initialize(scope.ServiceProvider.GetRequiredService<Store>(), ApprovalJson.CreateOptions());
 }
 
-app.UseDefaultFiles();
+var defaultFiles = new DefaultFilesOptions();
+defaultFiles.DefaultFileNames.Clear();
+defaultFiles.DefaultFileNames.Add("studio.html");
+app.UseDefaultFiles(defaultFiles);
 app.UseStaticFiles();
 app.MapControllers();
 app.Run();

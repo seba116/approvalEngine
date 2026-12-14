@@ -26,7 +26,7 @@ async function preview(p) {
 test.beforeEach(async({
   page
 }) => {
-  await page.goto('/');
+  await page.goto('/index.html');
   await expect(id(page, 'message')).toHaveText('OK');
 });
 test('approval flow controls the rule list and simulator fields', async({

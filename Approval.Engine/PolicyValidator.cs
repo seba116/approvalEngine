@@ -3,7 +3,7 @@ namespace Approval;
 public static class PolicyValidator
 {
     /// <summary>Checks a rule against its schema and current group memberships before saving or publishing it.</summary>
-    public static void Validate(Policy p, Schema s, IReadOnlyDictionary<string, string[]> groups)
+    public static void Validate(Policy p, Schema s, IReadOnlyDictionary<string, string[]> groups, bool autonomousWorkflow = false)
     {
         if (string.IsNullOrWhiteSpace(p.Name))
             throw new ArgumentException("Name required");
@@ -16,7 +16,7 @@ public static class PolicyValidator
         {
             var f = s.Fields.Single(x => x.Key == c.Key);
             if (!f.Operators.Contains(c.Op) || c.Values.Length == 0 ||
-                (c.Op == CriterionOperator.Between ? c.Values.Length != 2 : c.Op != CriterionOperator.In && c.Values.Length != 1))
+                (c.Op == CriterionOperator.Between ? (c.Values.Length != 2 && !(f.Kind == FieldKind.Number && c.Values.Length == 1)) : c.Op != CriterionOperator.In && c.Values.Length != 1))
                 throw new ArgumentException("Invalid criterion");
             foreach (var v in c.Values)
             {
@@ -32,6 +32,17 @@ public static class PolicyValidator
                 throw new ArgumentException("Invalid range: " + c.Key);
         }
 
+        if (autonomousWorkflow)
+        {
+            if (p.Expression is not null) throw new ArgumentException("Workflow must not have a global expression");
+            return;
+        }
+        if (p.Expression is null) throw new ArgumentException("Signature expression required");
+        ValidateExpression(p.Expression, groups);
+    }
+
+    public static void ValidateExpression(Node expression, IReadOnlyDictionary<string, string[]> groups)
+    {
         // Validate tree limits and signer references before searching for a combination.
         void Check(Node n, int depth)
         {
@@ -59,10 +70,10 @@ public static class PolicyValidator
                 throw new ArgumentException("Unknown node");
         }
 
-        Check(p.Expression, 0);
+        Check(expression, 0);
         // Even a valid tree can be impossible if multiple branches need the same signer.
         // Test whether any allocation exists with every configured member available.
-        if (!Engine.Resolve(p.Expression, groups.Values.SelectMany(x => x).ToHashSet(), groups).Any())
+        if (!Engine.Resolve(expression, groups.Values.SelectMany(x => x).ToHashSet(), groups).Any())
             throw new ArgumentException("Unsatisfiable expression");
     }
 }

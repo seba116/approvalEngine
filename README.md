@@ -309,3 +309,23 @@ Playwright starts the Release build on `127.0.0.1:5187` with a temporary SQLite 
 - Approval.Api hosts thin controllers and composes dependencies.
 
 The facade uses JSON converters to preserve polymorphic field values and decimal representations. It exposes the existing response shapes through the generated server stub. The application stores approval data in relational records.
+
+
+## Durable approval requests and ordered workflows
+
+The signature expression remains the final approval requirement. An optional versioned workflow controls when signatures can be collected. Approval leaves reference a subtree of the policy expression using a zero-based slash-separated path; an empty path references the root. Sequence, Parallel and Alternative compose these leaves. Existing policies without a workflow retain unordered signature collection. Equal highest-priority policies remain independent alternatives.
+
+Configure a draft using the Workflow builder before publishing it with a separate checker. Use the Approval request simulator to create a durable request for a resource ID and version, collect signatures, reload by request ID and inspect the audit history. The server reports active step IDs; actor eligibility and feasibility are checked again on every signature.
+
+| Operation | Endpoint |
+| --- | --- |
+| Attach draft workflow | POST /api/approval-requests/workflows/{ruleId}/{version} |
+| Start request | POST /api/approval-requests |
+| Retrieve request | GET /api/approval-requests/{id} |
+| Apply command | POST /api/approval-requests/{id}/commands |
+
+The OpenAPI contract defines the request and response models. NSwag generates the controller and DTOs; the existing facade maps them to application types. Commands include a unique command ID and expected request version. A replay with the same command payload returns the current request; a stale version or conflicting payload is rejected.
+
+Persistence uses normalized request, context, rule reference, workflow node, group membership and event tables. Requests retain exact policy versions and copied memberships and workflow definitions. Request events have an explicit ordering. No JSON snapshot or event storage is required.
+
+The original unordered simulator and business regression manager remain unchanged; the request simulator exercises temporal workflow behavior. Workflow attachment is currently once per draft version; create a new draft version to revise a definition. Feasibility search is bounded and may reject unusually complex configurations. This remains a demo: production requires authenticated actors, resource authorization, tenant isolation, start idempotency, automatic expiry and operational concurrency testing. Do not treat demo cancellation or rejection commands as production authorization.

@@ -11,6 +11,7 @@ public class TestCaseRow
     public string Code { get; set; } = "";
     public int SchemaVersion { get; set; }
     public bool ExpectedApproved { get; set; }
+    public string? WorkflowActionsJson { get; set; }
     public List<TestContextValueRow> ContextValues { get; set; } = [];
     public List<TestSignerRow> Signers { get; set; } = [];
 
@@ -19,6 +20,7 @@ public class TestCaseRow
         Code = test.Input.Code;
         SchemaVersion = test.Input.SchemaVersion;
         ExpectedApproved = test.ExpectedApproved;
+        WorkflowActionsJson = test.WorkflowActions is null ? null : JsonSerializer.Serialize(test.WorkflowActions, ApprovalJson.CreateOptions());
         ContextValues = [];
         foreach (var (key, value) in test.Input.Context)
             AddValue(key, value, null);
@@ -99,7 +101,7 @@ public class TestCaseRow
             writer.WriteEndObject();
         }
         var context = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(buffer.ToArray())!;
-        return new(Name, Suite, new(Code, SchemaVersion, context, Signers.OrderBy(signer => signer.Position).Select(signer => signer.Name).ToArray()), ExpectedApproved);
+        return new(Name, Suite, new(Code, SchemaVersion, context, Signers.OrderBy(signer => signer.Position).Select(signer => signer.Name).ToArray()), ExpectedApproved, WorkflowActionsJson is null ? null : JsonSerializer.Deserialize<WorkflowTestAction[]>(WorkflowActionsJson, ApprovalJson.CreateOptions()));
     }
 }
 
@@ -131,6 +133,8 @@ public class TestExecutionRow
     public Guid? DraftId { get; set; }
     public int? DraftVersion { get; set; }
     public string? Error { get; set; }
+    public string? WorkflowResultJson { get; set; }
+    public void SetWorkflowResult(WorkflowTestResult result) => WorkflowResultJson = JsonSerializer.Serialize(result, ApprovalJson.CreateOptions());
     public List<ExecutionDecisionRow> Decisions { get; set; } = [];
 
     public void SetDecisions(SimulationResult published, SimulationResult actual) =>
@@ -139,6 +143,8 @@ public class TestExecutionRow
     public object ToDetails()
     {
         var test = Case.ToBusinessCase();
+        if (WorkflowResultJson is not null)
+            return new { Test = test, Workflow = JsonSerializer.Deserialize<JsonElement>(WorkflowResultJson), DraftId, DraftVersion };
         if (Error != null)
             return new { Test = test, Error };
 

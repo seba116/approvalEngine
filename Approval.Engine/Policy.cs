@@ -22,4 +22,4 @@ public enum SignatureNodeType
 
 public record Criterion(string Key, CriterionOperator Op, FieldValue[] Values);
 public record Node(SignatureNodeType Type, string? Target = null, int N = 1, Node[]? Children = null);
-public record Policy(string Name, int Priority, Criterion[] Criteria, Node Expression);
+public record Policy(string Name, int Priority, Criterion[] Criteria, Node? Expression);

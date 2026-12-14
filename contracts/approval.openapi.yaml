@@ -29,6 +29,19 @@ paths:
           description: "Schema registered."
         "400":
           description: "Invalid schema."
+    put:
+      operationId: "updateSchema"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalSchema"
+      responses:
+        "200":
+          description: "Existing schema updated."
+        "400":
+          description: "Unknown schema or incompatible policy dependencies."
   /api/groups:
     get:
       operationId: "listGroups"
@@ -116,6 +129,32 @@ paths:
           description: "Draft published."
         "400":
           description: "Draft cannot be published with this checker or configuration."
+  "/api/rules/{id}/{version}/retire":
+    post:
+      operationId: "retireDraft"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "version"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishRequest"
+      responses:
+        "200":
+          description: "Policy withdrawn; historical versions retained."
+        "400":
+          description: "Policy is not active or actor is missing."
   /api/simulate:
     post:
       operationId: "simulateApproval"
@@ -217,6 +256,118 @@ paths:
                   $ref: "#/components/schemas/TestExecutionRow"
         "400":
           description: "No matching cases or invalid run request."
+  /api/approval-simulations:
+    post:
+      operationId: simulateApprovalRequest
+      description: Evaluate an isolated request and replay commands without persisting operational data.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalReplayRequest'
+      responses:
+        '200':
+          description: Simulated request state
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestView'
+        '400':
+          description: Invalid simulation or command
+        '409':
+          description: Infeasible or conflicting command
+  /api/approval-requests:
+    post:
+      operationId: startApprovalRequest
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartApprovalRequest'
+      responses:
+        '201':
+          description: Request created
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestView'
+        '400':
+          description: Invalid context or no matching policy
+        '409':
+          description: Conflict
+  '/api/approval-requests/{id}':
+    get:
+      operationId: getApprovalRequest
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Current request
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestView'
+        '404':
+          description: Unknown request
+  '/api/approval-requests/{id}/commands':
+    post:
+      operationId: applyApprovalCommand
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ApprovalRequestCommand'
+      responses:
+        '200':
+          description: Updated request or idempotent replay
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestView'
+        '400':
+          description: Invalid command or inactive step
+        '404':
+          description: Unknown request
+        '409':
+          description: Stale version, terminal request or infeasible signature
+  '/api/approval-requests/workflows/{ruleId}/{version}':
+    post:
+      operationId: configureApprovalWorkflow
+      parameters:
+        - name: ruleId
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: version
+          in: path
+          required: true
+          schema: {type: integer}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                $ref: '#/components/schemas/WorkflowDefinitionNode'
+      responses:
+        '204':
+          description: Workflow attached to draft policy version
+        '400':
+          description: Invalid workflow or policy is not a draft
+        '409':
+          description: Workflow already configured
 components:
   schemas:
     FieldKind:
@@ -303,7 +454,7 @@ components:
           type: "array"
           minItems: 1
           items: {}
-          description: "Value types are defined by the registered schema field identified by key. BETWEEN requires two inclusive bounds. IN takes one or more values. Other operators require one value."
+          description: "Value types are defined by the registered schema field identified by key. BETWEEN requires two inclusive bounds, or one inclusive lower bound for an unbounded numeric range. IN takes one or more values. Other operators require one value."
     SignatureNode:
       type: "object"
       required:
@@ -328,7 +479,6 @@ components:
         - "name"
         - "priority"
         - "criteria"
-        - "expression"
       properties:
         name:
           type: "string"
@@ -339,7 +489,10 @@ components:
           items:
             $ref: "#/components/schemas/Criterion"
         expression:
-          $ref: "#/components/schemas/SignatureNode"
+          allOf:
+            - $ref: "#/components/schemas/SignatureNode"
+          nullable: true
+          description: Required for unordered policies; omitted for autonomous workflow policies.
     DraftRequest:
       type: "object"
       required:
@@ -360,6 +513,11 @@ components:
           $ref: "#/components/schemas/Policy"
         actor:
           type: "string"
+        workflow:
+          type: array
+          description: Autonomous workflow saved atomically with the draft; mutually exclusive with policy.expression.
+          items:
+            $ref: "#/components/schemas/WorkflowDefinitionNode"
     RuleVersion:
       type: "object"
       required:
@@ -378,6 +536,7 @@ components:
             - "Draft"
             - "Published"
             - "Superseded"
+            - "Retired"
     RuleRow:
       type: "object"
       required:
@@ -408,9 +567,16 @@ components:
             - "Draft"
             - "Published"
             - "Superseded"
+            - "Retired"
         json:
           type: "string"
           description: "Serialized Policy JSON."
+        workflow:
+          type: "array"
+          nullable: true
+          description: "Version-specific workflow definition, including local requirements. Null for unordered policies."
+          items:
+            $ref: "#/components/schemas/WorkflowDefinitionNode"
         maker:
           type: "string"
         checker:
@@ -438,6 +604,13 @@ components:
           type: "object"
           description: "Field names, expected types, and required fields are defined by the schema identified by code and schemaVersion. Use GET /api/schemas to discover registered schemas."
           additionalProperties: {}
+        draftId:
+          type: string
+          format: uuid
+          nullable: true
+        draftVersion:
+          type: integer
+          nullable: true
         signers:
           type: "array"
           items:
@@ -465,6 +638,30 @@ components:
           items:
             type: "string"
           nullable: true
+    PolicySelectionExplanation:
+      type: object
+      required: [id, version, name, priority, reason, criteria]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: integer}
+        name: {type: string}
+        priority: {type: integer}
+        reason: {type: string, enum: [Selected, LowerPriority, CriteriaNotMatched]}
+        criteria:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriterionExplanation'
+    CriterionExplanation:
+      type: object
+      required: [key, operator, expected, actual, matched]
+      properties:
+        key: {type: string}
+        operator: {type: string}
+        expected:
+          type: array
+          items: {}
+        actual: {}
+        matched: {type: boolean}
     SimulationResult:
       type: "object"
       required:
@@ -485,6 +682,10 @@ components:
             $ref: "#/components/schemas/RuleVersion"
         groups:
           $ref: "#/components/schemas/Groups"
+        selection:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicySelectionExplanation'
     BusinessCase:
       type: "object"
       required:
@@ -501,6 +702,19 @@ components:
           $ref: "#/components/schemas/SimulationRequest"
         expectedApproved:
           type: "boolean"
+        workflowActions:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowTestAction'
+    WorkflowTestAction:
+      type: object
+      required: [actor, action, expectedStatus, expectedAccepted]
+      properties:
+        actor: {type: string}
+        action: {type: string}
+        stepId: {type: string, nullable: true}
+        expectedStatus: {type: string}
+        expectedAccepted: {type: boolean}
     TestCaseRow:
       type: "object"
       required:
@@ -572,3 +786,135 @@ components:
       properties:
         name:
           type: "string"
+
+    WorkflowNodeType:
+      type: string
+      enum: [Approval, Sequence, Parallel, Alternative]
+    WorkflowDefinitionNode:
+      type: object
+      required: [id, position, type]
+      properties:
+        id: {type: string}
+        parentId: {type: string, nullable: true}
+        position: {type: integer, minimum: 0}
+        type:
+          $ref: '#/components/schemas/WorkflowNodeType'
+        expressionPath:
+          type: string
+          nullable: true
+          description: Legacy reference into the policy expression; empty means root.
+        requirement:
+          $ref: "#/components/schemas/SignatureNode"
+          description: Direct signature rule for an autonomous Approval node.
+    WorkflowExecutionNode:
+      type: object
+      required: [id, type]
+      properties:
+        id: {type: string}
+        type:
+          $ref: '#/components/schemas/WorkflowNodeType'
+        requirement:
+          $ref: '#/components/schemas/SignatureNode'
+        children:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowExecutionNode'
+    ApprovalReplayRequest:
+      type: object
+      required: [input, commands]
+      properties:
+        input:
+          $ref: '#/components/schemas/StartApprovalRequest'
+        draftId: {type: string, format: uuid, nullable: true}
+        draftVersion: {type: integer, nullable: true}
+        commands:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalRequestCommand'
+    StartApprovalRequest:
+      type: object
+      required: [code, schemaVersion, context, resourceId, resourceVersion, actor]
+      properties:
+        code: {type: string}
+        schemaVersion: {type: integer}
+        context:
+          type: object
+          additionalProperties: {}
+        resourceId: {type: string}
+        resourceVersion: {type: string}
+        actor: {type: string, description: Demo actor; production requires authenticated identity.}
+    ApprovalRequestCommand:
+      type: object
+      required: [commandId, expectedVersion, action, actor]
+      properties:
+        commandId: {type: string, format: uuid}
+        expectedVersion: {type: integer, minimum: 1}
+        action: {type: string, enum: [sign, reject, cancel, expire]}
+        actor: {type: string}
+        stepId: {type: string, nullable: true}
+    ApprovalRequestEvent:
+      type: object
+      required: [commandId, action, actor, at]
+      properties:
+        commandId: {type: string, format: uuid}
+        action: {type: string}
+        actor: {type: string}
+        at: {type: string, format: date-time}
+        stepId: {type: string, nullable: true}
+    ApprovalRequestPolicy:
+      type: object
+      required: [id, version, code, schemaVersion, policy]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: integer}
+        code: {type: string}
+        schemaVersion: {type: integer}
+        policy:
+          $ref: '#/components/schemas/Policy'
+    ApprovalRequestSnapshot:
+      type: object
+      required: [code, schemaVersion, context, rules, groups]
+      properties:
+        code: {type: string}
+        schemaVersion: {type: integer}
+        context:
+          type: object
+          additionalProperties: {}
+        rules:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalRequestPolicy'
+        groups:
+          $ref: '#/components/schemas/Groups'
+        selection:
+          type: array
+          description: Selection diagnostics captured at request creation when available.
+          items:
+            $ref: '#/components/schemas/PolicySelectionExplanation'
+    ApprovalRequestStatus:
+      type: string
+      enum: [Pending, InProgress, Approved, Rejected, Cancelled, Expired]
+    ApprovalRequestView:
+      type: object
+      required: [id, resourceId, resourceVersion, version, status, snapshot, events, workflows, activeStepIds]
+      properties:
+        id: {type: string, format: uuid}
+        resourceId: {type: string}
+        resourceVersion: {type: string}
+        version: {type: integer}
+        status:
+          $ref: '#/components/schemas/ApprovalRequestStatus'
+        snapshot:
+          $ref: '#/components/schemas/ApprovalRequestSnapshot'
+        events:
+          type: array
+          items:
+            $ref: '#/components/schemas/ApprovalRequestEvent'
+        activeStepIds:
+          type: array
+          description: Workflow steps currently open for signature; actor eligibility is checked separately.
+          items: {type: string}
+        workflows:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowExecutionNode'

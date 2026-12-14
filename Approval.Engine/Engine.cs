@@ -3,6 +3,9 @@ namespace Approval;
 public record RuleCandidate(Guid Id, int Version, string Code, int SchemaVersion, Policy Policy);
 public record RuleEvaluation(Guid Id, int Version, string Name, int Priority, IReadOnlySet<string>? Used);
 
+public record CriterionExplanation(string Key, CriterionOperator Operator, FieldValue[] Expected, FieldValue? Actual, bool Matched);
+public record PolicySelectionExplanation(Guid Id, int Version, string Name, int Priority, string Reason, CriterionExplanation[] Criteria);
+
 public record ApprovalDecision(IReadOnlyList<RuleEvaluation> Selected)
 {
     public bool Approved => Selected.Any(rule => rule.Used != null);
@@ -18,24 +21,39 @@ public static class Engine
         IEnumerable<string> signers,
         IReadOnlyDictionary<string, string[]> groups)
     {
+        var matches = SelectPolicies(context, rules);
+        var available = signers.ToHashSet();
+        var selected = matches
+            .Select(rule => new RuleEvaluation(rule.Id, rule.Version, rule.Policy.Name, rule.Policy.Priority,
+                rule.Policy.Expression is null ? null : Resolve(rule.Policy.Expression, available, groups).FirstOrDefault()))
+            .ToArray();
+
+        return new ApprovalDecision(selected);
+    }
+
+    public static IReadOnlyList<RuleCandidate> SelectPolicies(
+        ApprovalContext context, IReadOnlyList<RuleCandidate> rules)
+    {
         if (rules.Any(rule => rule.Code != context.Code))
             throw new ArgumentException("Rule use case does not match context");
         if (rules.Any(rule => rule.SchemaVersion != context.SchemaVersion))
             throw new ArgumentException("Mixed schema versions");
-
         var matches = rules.Where(rule => Match(rule.Policy, context.Values)).ToArray();
-        if (matches.Length == 0)
-            return new ApprovalDecision([]);
-
-        // Only the highest-priority matching rules can approve. Tied rules are independent alternatives.
+        if (matches.Length == 0) return [];
         var priority = matches.Max(rule => rule.Policy.Priority);
-        var available = signers.ToHashSet();
-        var selected = matches.Where(rule => rule.Policy.Priority == priority)
-            .Select(rule => new RuleEvaluation(rule.Id, rule.Version, rule.Policy.Name, priority,
-                Resolve(rule.Policy.Expression, available, groups).FirstOrDefault()))
-            .ToArray();
+        return matches.Where(rule => rule.Policy.Priority == priority).ToArray();
+    }
 
-        return new ApprovalDecision(selected);
+    public static PolicySelectionExplanation[] ExplainSelection(ApprovalContext context, IReadOnlyList<RuleCandidate> rules)
+    {
+        var selected = SelectPolicies(context, rules);
+        return rules.Select(r => {
+            var criteria = r.Policy.Criteria.Select(c => new CriterionExplanation(c.Key, c.Op, c.Values,
+                context.Values.GetValueOrDefault(c.Key), context.Values.ContainsKey(c.Key) && Match(r.Policy with { Criteria = [c] }, context.Values))).ToArray();
+            return new PolicySelectionExplanation(r.Id, r.Version, r.Policy.Name, r.Policy.Priority,
+                selected.Any(x => x.Id == r.Id && x.Version == r.Version) ? "Selected" :
+                criteria.All(c => c.Matched) ? "LowerPriority" : "CriteriaNotMatched", criteria);
+        }).ToArray();
     }
 
     /// <summary>Matches a rule when all its criteria pass. An empty criteria list matches any validated context.</summary>
@@ -61,7 +79,7 @@ public static class Engine
             CriterionOperator.Lt => Compare(c.Values.Single()) < 0,
             CriterionOperator.Lte => Compare(c.Values.Single()) <= 0,
             // Both bounds are inclusive.
-            CriterionOperator.Between => Compare(c.Values[0]) >= 0 && Compare(c.Values[1]) <= 0,
+            CriterionOperator.Between => Compare(c.Values[0]) >= 0 && (c.Values.Length == 1 || Compare(c.Values[1]) <= 0),
             _ => throw new ArgumentException("Operator")
         };
     });
