@@ -215,10 +215,10 @@
       <label>Configuration <select id="testDraft"><option value="">Published</option></select></label>
       <button id="runSuite">Run suite</button>
       <button id="runAllTests">Run all saved cases (published)</button>
-      <div id="testCases"></div>
+      <label>Find test cases <input id="testCaseSearch" type="search" placeholder="Name or suite"></label><div id="testCases"></div>
       <h3>Independent workflow scenarios</h3><p>Use a test database: each run retains uniquely named test configuration and requests.</p><div id="workflowCases"></div><button id="runWorkflowCases">Run all workflow scenarios</button><pre id="workflowCaseResults"></pre>
       <h3>Execution results</h3>
-      <pre id="testResults"></pre>
+      <div id="businessTestResults" aria-live="polite"></div><details><summary>Technical result details</summary><pre id="testResults"></pre></details>
       <h3>Execution history</h3>
       <div id="testHistory"></div>
     </section>
@@ -716,6 +716,7 @@
       }
       $('testMode').onchange=renderTestActions;
       $('addTestAction').onclick=()=>{testActions.push({actor:Object.values(groups).flat()[0]||'',action:'sign',stepId:'',expectedStatus:'InProgress',expectedAccepted:true});renderTestActions();};
+      $('testCaseSearch').oninput=()=>{const q=$('testCaseSearch').value.toLowerCase();for(const line of $('testCases').children)line.hidden=!line.textContent.toLowerCase().includes(q);};
       async function refreshTests() {
         let cases = await api('test-cases'), rows = await api('rules'), history = await api('test-executions');
         let draft = $('testDraft'), old = draft.value;
@@ -746,15 +747,39 @@
             $('testMode').value=q.workflowActions?'workflow':'combination';testActions=structuredClone(q.workflowActions||[]);renderTestActions()
           })
         }
+        $('testCaseSearch').oninput();
         $('testHistory').replaceChildren();
         for (let h of history.reverse()) {
           let line = el('div', (h.passed ? 'PASS' : 'FAIL') + ' · ' + h.at + ' · ' +(cases.find(t => t.id === h.caseId)?.name ?? h.caseId) + ' ', $('testHistory'));
           button(line, 'Details', () => {
-            $('testResults').textContent = JSON.stringify(testExecutionDetails(h), null, 2)
+            renderBusinessResults([h]);$('testResults').textContent = JSON.stringify(testExecutionDetails(h), null, 2)
           })
         }
       }
 
+      function renderBusinessResults(rows){
+        const host=$('businessTestResults');host.replaceChildren();
+        el('h3',rows.filter(r=>r.passed).length+'/'+rows.length+' passed',host);
+        for(const row of rows){
+          const d=testExecutionDetails(row), card=el('div',null,host);card.className='node';
+          el('strong',(row.passed?'PASS':'FAIL')+' · '+(d.test?.name||d.Test?.Name||row.caseId),card);
+          const workflow=d.workflow||d.Workflow;
+          const checks=workflow?.checks||workflow?.Checks||[];
+          if(d.error||d.Error)el('p',d.error||d.Error,card);
+          for(const [i,c] of checks.entries()){
+            const e=c.expected||c.Expected||{}, get=(o,k)=>o[k]??o[k[0].toUpperCase()+k.slice(1)];
+            const line=el('div',null,card);line.className='test-check';
+            el('strong',(get(c,'passed')?'PASS':'FAIL')+' · Action '+(i+1)+' · '+(get(e,'actor')||'')+' · '+(get(e,'action')||''),line);
+            el('div','Expected: '+(get(e,'expectedAccepted')?'Accepted':'Refused')+' / '+get(e,'expectedStatus'),line);
+            el('div','Actual: '+(get(c,'accepted')?'Accepted':'Refused')+' / '+get(c,'status'),line);
+            if(get(c,'error'))el('p',get(c,'error'),line);
+          }
+          if(!checks.length&&!d.error&&!d.Error){
+            const actual=d.actual||d.Actual, expected=d.test||d.Test;
+            if(actual&&expected)el('p','Expected: '+((expected.expectedApproved??expected.ExpectedApproved)?'Approved':'Not approved')+' · Actual: '+((actual.approved??actual.Approved)?'Approved':'Not approved'),card);
+          }
+        }
+      }
       function testExecutionDetails(row) {
         return {caseId: row.caseId, passed: row.passed, error: row.error || null, ...(row.json ? JSON.parse(row.json) : {})};
       }
@@ -766,6 +791,7 @@
           draftId: draftId || null,
           draftVersion: draftVersion ? Number(draftVersion) : null
         });
+        renderBusinessResults(rows);
         $('testResults').textContent = rows.filter(x => x.passed).length + '/' + rows.length + ' passed\n' + JSON.stringify(rows.map(testExecutionDetails), null, 2);
         await refreshTests()
       }
@@ -1200,7 +1226,7 @@
       testPart('author',testSection.querySelector('p'),$('saveTest'));
       testPart('run',$('refreshTests'),$('testCases'));
       testPart('workflow',$('workflowCases').previousElementSibling.previousElementSibling,$('workflowCaseResults'));
-      testPart('results',$('testResults').previousElementSibling,$('testHistory'));
+      testPart('results',$('businessTestResults').previousElementSibling,$('testHistory'));
       el('h3','Workflow regression history',testParts.results);const workflowHistory=el('div',null,testParts.results);workflowHistory.id='workflowRunHistory';renderWorkflowHistory();
       const studioPages=[
         ['Schemas',[6]],['Approval Policies',[0,1,3,4]],['Simulator',[0,2,5]],
