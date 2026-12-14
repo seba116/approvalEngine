@@ -29,6 +29,17 @@ public class EngineTests
     static Criterion C(string key, CriterionOperator op, params FieldValue[] values) => new(key, op, values);
     static Dictionary<string, FieldValue> Context(params (string, FieldValue)[] values) => values.ToDictionary(x => x.Item1, x => x.Item2);
     static Schema S() => new("TEST", 1, [new("amount", "Amount", FieldKind.Number, [CriterionOperator.Gt, CriterionOperator.Between, CriterionOperator.Eq], [])]);
+    [Theory]
+    [InlineData(99999, false)]
+    [InlineData(100000, true)]
+    [InlineData(2147483647, true)]
+    public void UnboundedNumericBetween(int amount, bool expected)
+    {
+        var policy = P(C("amount", CriterionOperator.Between, new FieldValue.Number(100000)));
+        PolicyValidator.Validate(policy, S(), Groups());
+        Assert.Equal(expected, Engine.Match(policy, Context(("amount", new FieldValue.Number(amount)))));
+    }
+
     [Fact]
     public void BacktracksInsteadOfGreedyAllocation()
     {
