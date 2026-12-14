@@ -812,7 +812,16 @@
         el('p',selected.id,props);
         el('label','Node type',props);
         select(props,kinds,selected.type,v=>{
-          selected.type=v;selected.children=v==='Approval'?undefined:[];selected.expressionPath=v==='Approval'?'':undefined;if(v==='Approval'&&directWorkflowPolicy)selected.requirement=defaultWorkflowRequirement();renderWorkflow();
+          if(v===selected.type)return;
+          if(v==='Approval'){
+            if((selected.children||[]).length){renderWorkflow();$('workflowFeedback').textContent='Remove or move child steps before converting to Approval.';return;}
+            selected.type=v;delete selected.children;selected.expressionPath='';
+            if(directWorkflowPolicy)selected.requirement=defaultWorkflowRequirement();
+          }else if(selected.type==='Approval'){
+            const child={...selected,id:'step-'+(++workflowCounter)};
+            selected.type=v;selected.children=[child];delete selected.expressionPath;delete selected.requirement;
+          }else selected.type=v;
+          renderWorkflow();
         });
         if(selected.type==='Approval'&&directWorkflowPolicy){
           el('label','Step combination rule',props);
