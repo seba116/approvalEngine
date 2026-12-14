@@ -855,7 +855,7 @@ test('REG-WF-01 catalogue replays independent workflow twice',async({page,reques
   const ids=[];
   for(let i=0;i<2;i++){
     page.once('dialog',d=>d.accept());
-    await page.locator('#workflowCases').getByRole('button',{name:'Run workflow case',exact:true}).click();
+    await page.locator('#workflowCases > div').filter({hasText:'REG-WF-01'}).getByRole('button',{name:'Run workflow case',exact:true}).click();
     await expect(host).toContainText('1/1 passed',{timeout:30000});
     const result=JSON.parse((await host.textContent()).split('\n').slice(1).join('\n'))[0];
     expect(result.checks.every(c=>c.passed)).toBeTruthy();
@@ -1010,4 +1010,17 @@ test('autonomous canvas reorders existing steps without losing signature require
   await expect(canvas.locator('.workflow-heading')).toHaveText(['Sequence · root','Approval · step-2','Approval · step-1']);
   await expect(props.locator('select').nth(2)).toHaveValue('Bob');
   await page.screenshot({path:test.info().outputPath('autonomous-canvas-reordered.png'),fullPage:true});
+});
+
+test('autonomous regression catalogue runs sequence parallel and alternative in batch',async({page})=>{
+  await page.goto('/studio.html');
+  await navigate(page,'Regression Tests');
+  await expect(page.locator('#workflowCases > div')).toHaveCount(3);
+  page.once('dialog',d=>d.accept());
+  await page.locator('#runWorkflowCases').click();
+  const host=page.locator('#workflowCaseResults');
+  await expect(host).toContainText('3/3 passed',{timeout:30000});
+  const results=JSON.parse((await host.textContent()).split('\n').slice(1).join('\n'));
+  expect(results.map(r=>r.id)).toEqual(['REG-WF-01','REG-WF-02','REG-WF-03']);
+  expect(results.every(r=>r.passed&&r.checks.every(c=>c.passed))).toBeTruthy();
 });
