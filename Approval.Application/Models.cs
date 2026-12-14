@@ -6,6 +6,6 @@ public record DraftRequest(Guid? Id, string Code, int SchemaVersion, Policy Poli
 public record PublishRequest(string Name);
 public record SimulationRequest(string Code, int SchemaVersion, Dictionary<string, JsonElement> Context, string[] Signers);
 public record RuleVersion(Guid Id, int Version, string Status);
-public record SimulationResult(bool Approved, IReadOnlyList<RuleEvaluation> Selected, RuleVersion[] Configuration, Dictionary<string, string[]> Groups);
+public record SimulationResult(bool Approved, IReadOnlyList<RuleEvaluation> Selected, RuleVersion[] Configuration, Dictionary<string, string[]> Groups, PolicySelectionExplanation[]? Selection = null);
 public record BusinessCase(string Name, string Suite, SimulationRequest Input, bool ExpectedApproved);
 public record TestRunRequest(Guid? CaseId, string? Suite, Guid? DraftId, int? DraftVersion);
