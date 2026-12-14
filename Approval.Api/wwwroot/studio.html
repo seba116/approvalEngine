@@ -631,7 +631,7 @@
             el('summary',p.name+' · v'+p.version+' · priority '+p.priority+' — '+(reasons[p.reason]||p.reason),card);
             for(const c of p.criteria||[]){
               const field=current().fields.find(f=>f.key===c.key);
-              el('p',(c.matched?'✓ ':'✗ ')+(field?.label||c.key)+' · actual: '+JSON.stringify(c.actual)+' · expected: '+c.operator+' '+JSON.stringify(c.expected),card);
+              el('p',(c.matched?'✓ ':'✗ ')+(field?.label||c.key)+' · actual: '+JSON.stringify(c.actual)+' · expected: '+String(c.operator).toUpperCase()+' '+JSON.stringify(c.expected),card);
             }
             if(!p.criteria?.length)el('p','Applies to all contexts',card);
           }
