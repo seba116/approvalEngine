@@ -975,3 +975,21 @@ test('shared signature editor supports nested combinations in both policy modes'
   await expect(props.getByRole('button',{name:'Remove requirement',exact:true})).toHaveCount(4);
   await page.screenshot({path:test.info().outputPath('shared-signature-editor.png'),fullPage:true});
 });
+
+test('autonomous canvas reorders existing steps without losing signature requirements',async({page})=>{
+  await page.goto('/studio.html');
+  await navigate(page,'Approval Policies');
+  await page.locator('#newRule').click();
+  await page.locator('#designPolicyWorkflow').click();
+  const props=page.locator('#studioProperties'),canvas=page.locator('#workflowTree');
+  await props.locator('select').first().selectOption('Sequence');
+  await props.getByRole('button',{name:'Add approval step',exact:true}).click();
+  await props.locator('select').nth(1).selectOption('USER');
+  await props.locator('select').nth(2).selectOption('Bob');
+  const first=canvas.getByRole('button',{name:'Approval · step-1',exact:true});
+  const second=canvas.getByRole('button',{name:'Approval · step-2',exact:true});
+  await second.dragTo(first);
+  await expect(canvas.locator('.workflow-heading')).toHaveText(['Sequence · root','Approval · step-2','Approval · step-1']);
+  await expect(props.locator('select').nth(2)).toHaveValue('Bob');
+  await page.screenshot({path:test.info().outputPath('autonomous-canvas-reordered.png'),fullPage:true});
+});
