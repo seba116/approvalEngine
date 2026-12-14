@@ -161,7 +161,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
 
         // 4. Return the decision with the configuration used for this evaluation.
         return new SimulationResult(decision.Approved, decision.Selected,
-            rows.Select(x => new RuleVersion(x.Id, x.Version, x.Status)).ToArray(), groups);
+            rows.Select(x => new RuleVersion(x.Id, x.Version, x.Status)).ToArray(), groups, Engine.ExplainSelection(context, candidates));
     }
 
     FieldValue ReadContextValue(string key, JsonElement value)
