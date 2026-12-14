@@ -612,7 +612,7 @@
         renderCriteria();
         renderTree()
       };
-      function showPolicySelection(host, selected, candidates, membership){
+      function showPolicySelection(host, selected, candidates, membership, explanation){
         host.replaceChildren();
         el('h3','Selected approval policies',host);
         if(!selected.length)el('p','No policy matches this context.',host);
@@ -623,7 +623,19 @@
           if(p.policy?.expression)signatureDiagram(p.policy.expression,card,membership);
           if(p.used)el('p','Allocated signatures: '+p.used.join(', '),card);
         }
-        if(candidates){
+        if(explanation?.length){
+          el('h4','Why these policies apply',host);
+          const reasons={Selected:'Selected',LowerPriority:'Lower priority',CriteriaNotMatched:'Criteria not matched'};
+          for(const p of explanation){
+            const card=el('details',null,host);card.className='node';
+            el('summary',p.name+' · v'+p.version+' · priority '+p.priority+' — '+(reasons[p.reason]||p.reason),card);
+            for(const c of p.criteria||[]){
+              const field=current().fields.find(f=>f.key===c.key);
+              el('p',(c.matched?'✓ ':'✗ ')+(field?.label||c.key)+' · actual: '+JSON.stringify(c.actual)+' · expected: '+c.operator+' '+JSON.stringify(c.expected),card);
+            }
+            if(!p.criteria?.length)el('p','Applies to all contexts',card);
+          }
+        }else if(candidates){
           const others=candidates.filter(r=>!selected.some(p=>p.id===r.id&&p.version===r.version));
           if(others.length){
             el('h4','Other evaluated policy versions',host);
@@ -649,7 +661,7 @@
           const result = await api('simulate', 'POST', testInput());
           if (request !== simulationRequest) return;
           $('decision').textContent = result.approved ? 'Approved (true)' : 'Denied (false)';
-          showPolicySelection($('policySelection'),result.selected||[],result.configuration||[],result.groups||groups);
+          showPolicySelection($('policySelection'),result.selected||[],result.configuration||[],result.groups||groups,result.selection);
           $('result').textContent = JSON.stringify(result, null, 2);
           $('resultDetails').hidden = false;
         } catch (error) {
