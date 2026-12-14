@@ -97,6 +97,25 @@
       .workflow-feedback{color:#a12727;font-size:14px}
       .signature-member.signed{background:#e5f6ea;border-color:#78bba5;color:#17643c}
       [hidden]{display:none!important}\n      .policy-modes{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.policy-modes button[aria-pressed=true]{background:#214b83;color:white}.policy-modes button{padding:10px 16px} #directWorkflowHost .workflow-workspace{margin-top:16px}
+      /* Expanded designer keeps the canvas and signature inspector side by side. */
+      #directWorkflowHost .workflow-workspace{grid-template-columns: minmax(120px,145px) minmax(0,1fr) minmax(240px,300px);gap:12px}
+      #directWorkflowHost .studio-canvas{padding:12px;overflow:auto}
+      #directWorkflowHost .workflow-block{padding:9px}
+      #directWorkflowHost .workflow-children{padding-left:6px;margin-left:0}
+      #directWorkflowHost .studio-panel{padding:12px}
+      #directWorkflowHost .studio-panel:last-child{position:sticky;top:12px;max-height:calc(100vh - 40px);overflow:auto}
+      #directWorkflowHost .node,#tree .node{margin:6px 0;padding:8px;min-width:0}
+      #directWorkflowHost .node select,#tree .node select{max-width:100%}
+      #directWorkflowHost .workflow-heading{width:100%;margin:0 0 6px}
+      #directWorkflowHost .combination{padding:6px;margin:6px 0}
+      #directWorkflowHost .signature-leaf{padding:6px}
+      #directWorkflowHost .signature-branches{gap:5px}
+      #directWorkflowHost .workflow-children>.workflow-block{flex-basis:125px}
+      .designer-expanded .studio-nav{display:none}
+      .designer-expanded .studio-main{margin-left:0;max-width:none;padding:16px}
+      .designer-expanded #directWorkflowHost .workflow-workspace{grid-template-columns:150px minmax(0,1fr) minmax(260px,340px)}
+      @media(max-width:1100px){#directWorkflowHost .workflow-workspace,.designer-expanded #directWorkflowHost .workflow-workspace{grid-template-columns:130px minmax(0,1fr)}#directWorkflowHost .studio-panel:last-child{position:static;max-height:none;grid-column:1/-1}}
+      @media(max-width:750px){#directWorkflowHost .workflow-workspace,.designer-expanded #directWorkflowHost .workflow-workspace{display:block}}
     </style>
   </head>
   <body><nav class='studio-nav' aria-label='Studio navigation'><h2>Approval Engine</h2><div id='studioNav'></div></nav><main class='studio-main'>
@@ -136,7 +155,7 @@
       <h3>3 · Who &amp; in which order?</h3>
       <div class="policy-modes"><button id="simplePolicyMode" aria-pressed="true">Combination rule · unordered</button><button id="designPolicyWorkflow" aria-pressed="false">Workflow · ordered or parallel</button></div>
       <div id="simplePolicyPanel"><p>Define who must sign, without an imposed order.</p><div id="tree"></div><button id="saveRule">Save draft</button><details><summary>Definition preview</summary><pre id="preview"></pre></details></div>
-      <div id="directWorkflowHost"></div>
+      <button id="expandDesigner" hidden aria-pressed="false">Expand designer</button><div id="directWorkflowHost"></div>
       <button id="newRule">New rule</button>
     </section>
     <section>
@@ -792,7 +811,10 @@
         renderSignatureCombination(n,host,{redraw:renderWorkflow,changed:renderWorkflow,addLabel:'Add requirement',removeLabel:'Remove requirement'},remove);
       }
       $('simplePolicyMode').onclick=()=>{directWorkflowPolicy=null;setPolicyMode(false);};
+      $('expandDesigner').onclick=()=>{const expanded=document.body.classList.toggle('designer-expanded');$('expandDesigner').setAttribute('aria-pressed',String(expanded));$('expandDesigner').textContent=expanded?'Restore navigation':'Expand designer';};
       function setPolicyMode(workflow){
+        $('expandDesigner').hidden=!workflow;
+        if(!workflow){document.body.classList.remove('designer-expanded');$('expandDesigner').setAttribute('aria-pressed','false');$('expandDesigner').textContent='Expand designer';}
         $('simplePolicyPanel').hidden=workflow;
         $('simplePolicyMode').setAttribute('aria-pressed',String(!workflow));
         $('designPolicyWorkflow').setAttribute('aria-pressed',String(workflow));
