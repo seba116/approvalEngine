@@ -116,6 +116,32 @@ paths:
           description: "Draft published."
         "400":
           description: "Draft cannot be published with this checker or configuration."
+  "/api/rules/{id}/{version}/retire":
+    post:
+      operationId: "retireDraft"
+      parameters:
+        - name: "id"
+          in: "path"
+          required: true
+          schema:
+            type: "string"
+            format: "uuid"
+        - name: "version"
+          in: "path"
+          required: true
+          schema:
+            type: "integer"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PublishRequest"
+      responses:
+        "200":
+          description: "Policy withdrawn; historical versions retained."
+        "400":
+          description: "Policy is not active or actor is missing."
   /api/simulate:
     post:
       operationId: "simulateApproval"
