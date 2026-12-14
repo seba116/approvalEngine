@@ -792,6 +792,11 @@ components:
             $ref: '#/components/schemas/ApprovalRequestPolicy'
         groups:
           $ref: '#/components/schemas/Groups'
+        selection:
+          type: array
+          description: Selection diagnostics captured at request creation when available.
+          items:
+            $ref: '#/components/schemas/PolicySelectionExplanation'
     ApprovalRequestStatus:
       type: string
       enum: [Pending, InProgress, Approved, Rejected, Cancelled, Expired]
