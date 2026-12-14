@@ -536,6 +536,7 @@ components:
             - "Draft"
             - "Published"
             - "Superseded"
+            - "Retired"
     RuleRow:
       type: "object"
       required:
@@ -566,6 +567,7 @@ components:
             - "Draft"
             - "Published"
             - "Superseded"
+            - "Retired"
         json:
           type: "string"
           description: "Serialized Policy JSON."
