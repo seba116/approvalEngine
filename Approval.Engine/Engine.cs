@@ -3,6 +3,9 @@ namespace Approval;
 public record RuleCandidate(Guid Id, int Version, string Code, int SchemaVersion, Policy Policy);
 public record RuleEvaluation(Guid Id, int Version, string Name, int Priority, IReadOnlySet<string>? Used);
 
+public record CriterionExplanation(string Key, CriterionOperator Operator, FieldValue[] Expected, FieldValue Actual, bool Matched);
+public record PolicySelectionExplanation(Guid Id, int Version, string Name, int Priority, string Reason, CriterionExplanation[] Criteria);
+
 public record ApprovalDecision(IReadOnlyList<RuleEvaluation> Selected)
 {
     public bool Approved => Selected.Any(rule => rule.Used != null);
@@ -39,6 +42,18 @@ public static class Engine
         if (matches.Length == 0) return [];
         var priority = matches.Max(rule => rule.Policy.Priority);
         return matches.Where(rule => rule.Policy.Priority == priority).ToArray();
+    }
+
+    public static PolicySelectionExplanation[] ExplainSelection(ApprovalContext context, IReadOnlyList<RuleCandidate> rules)
+    {
+        var selected = SelectPolicies(context, rules);
+        return rules.Select(r => {
+            var criteria = r.Policy.Criteria.Select(c => new CriterionExplanation(c.Key, c.Op, c.Values,
+                context.Values[c.Key], Match(r.Policy with { Criteria = [c] }, context.Values))).ToArray();
+            return new PolicySelectionExplanation(r.Id, r.Version, r.Policy.Name, r.Policy.Priority,
+                selected.Any(x => x.Id == r.Id && x.Version == r.Version) ? "Selected" :
+                criteria.All(c => c.Matched) ? "LowerPriority" : "CriteriaNotMatched", criteria);
+        }).ToArray();
     }
 
     /// <summary>Matches a rule when all its criteria pass. An empty criteria list matches any validated context.</summary>
