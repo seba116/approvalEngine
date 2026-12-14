@@ -35,6 +35,7 @@ public sealed class ApprovalFacade(App.ApprovalService service, App.ApprovalRequ
     public Task<IActionResult> SaveGroupAsync(string id, IEnumerable<string> body) => Adapt(() => service.SaveGroup(id, body));
     public Task<ActionResult<ICollection<Wire.RuleRow>>> ListRulesAsync() => Adapt<ICollection<Wire.RuleRow>>(service.ListRules, x => ((IEnumerable<App.RuleRow>)x).Select(ContractMapper.ToWire).ToArray());
     public Task<ActionResult<Wire.RuleRow>> SaveDraftAsync(Wire.DraftRequest body) => Adapt(() => service.SaveDraft(new(body.Id, body.Code, body.SchemaVersion, ContractMapper.ToDomain(body.Policy), body.Actor, body.Workflow?.Select(ContractMapper.ToApplication).ToArray())), x => ContractMapper.ToWire((App.RuleRow)x));
+    public Task<IActionResult> RetireDraftAsync(Guid id, int version, Wire.PublishRequest body) => Adapt(() => service.RetireDraft(id, version, new(body.Name)));
     public Task<IActionResult> PublishDraftAsync(Guid id, int version, Wire.PublishRequest body) => Adapt(() => service.PublishDraft(id, version, new(body.Name)));
     public Task<ActionResult<Wire.SimulationResult>> SimulateApprovalAsync(Wire.SimulationRequest body) => Adapt(() => service.SimulateApproval(ContractMapper.ToApplication(body)), x => ContractMapper.ToWire((App.SimulationResult)x));
     public Task<ActionResult<ICollection<Wire.TestCaseRow>>> ListTestCasesAsync() => Adapt<ICollection<Wire.TestCaseRow>>(service.ListTestCases, x => ((IEnumerable<App.TestCaseRow>)x).Select(ContractMapper.ToWire).ToArray());
