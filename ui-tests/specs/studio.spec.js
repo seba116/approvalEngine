@@ -10,7 +10,7 @@ test('unified navigation exposes configuration and testing without classic link'
   await page.goto('/studio.html');
   await expect(page.locator('#studioTitle')).toHaveText('Schemas');
   await expect(page.locator('#schemaFields')).toBeVisible();
-  for(const [name,selector] of [['Approval Policies','#saveRule'],['Simulator','#startRequest'],['Test Cases','#saveTest'],['Regression Tests','#runAllTests'],['Test Results','#testHistory'],['Groups & signers','#saveGroup']]){
+  for(const [name,selector] of [['Approval Policies','#saveRule'],['Simulator','#startRequest'],['Test Cases','#saveTest'],['Regression Tests','#runAllTests'],['Test Results','#workflowRunHistory'],['Groups & signers','#saveGroup']]){
     await navigate(page,name);
     await expect(page.locator(selector)).toBeVisible();
   }
@@ -47,7 +47,8 @@ test('studio renders nested combination rules inside approval steps',async({page
 });
 
 test('studio captures complex sequence parallel alternative workflow',async({page,request})=>{
-  await page.goto('/');
+  await page.goto('/studio.html');
+  await navigate(page,'Groups & signers');
   await page.locator('#groupName').fill('StudioDemoSigners');
   await page.locator('#members').fill('TreasuryDemo, RiskDemo, ComplianceDemo, LegalDemo, LegalBackupDemo, DirectorDemo, ExecutiveDemo');
   await page.locator('#saveGroup').click();
