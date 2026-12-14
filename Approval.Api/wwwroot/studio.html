@@ -620,8 +620,9 @@
         $('testCases').replaceChildren();
         for (let t of cases) {
           let q = JSON.parse(t.json), line = el('div', t.suite + ' / ' + t.name + ' — expected ' +(q.expectedApproved ? 'Approved' : 'Not approved') + ' ', $('testCases'));
-          button(line, 'Run case', () => run(() => executeTests(t.id, null)));
+          button(line, 'Run case', () => {studioPage(4);return run(() => executeTests(t.id, null));});
           button(line, 'Load inputs', () => {
+            studioPage(3);
             let idx = schemas.findIndex(s => s.code === q.input.code && s.version === q.input.schemaVersion);
             if (idx < 0) return;
             $('type').value = idx;
@@ -681,8 +682,8 @@
           rename(expression);
           await api('schemas','POST',{...f.schema,code});
           await api('groups/'+code,'PUT',f.members.map(actor));
-          const rule=await api('rules','POST',{code,schemaVersion:1,actor:'maker',policy:{name:f.id+' '+suffix,priority:100,criteria:[],expression}});
-          await api('approval-requests/workflows/'+rule.id+'/'+rule.version,'POST',f.nodes);
+          const workflow=f.nodes.map(({expressionPath,...node})=>{if(node.type==='Approval'){let requirement=expression;for(const index of (expressionPath||'').split('/').filter(Boolean))requirement=requirement.children[Number(index)];return {...node,requirement};}return node;});
+          const rule=await api('rules','POST',{code,schemaVersion:1,actor:'maker',policy:{name:f.id+' '+suffix,priority:100,criteria:[]},workflow});
           await api('rules/'+rule.id+'/'+rule.version+'/publish','POST',{name:'checker'});
           let view=await api('approval-requests','POST',{code,schemaVersion:1,context:f.context,resourceId:suffix,resourceVersion:'1',actor:'maker'});
           requestId=view.id;
