@@ -180,7 +180,9 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
     {
         try
         {
-            return Ok(await Evaluate(q));
+            if (q.DraftId.HasValue != q.DraftVersion.HasValue || q.DraftVersion is <= 0)
+                return BadRequest("Draft identity and positive version must be supplied together");
+            return Ok(await Evaluate(q, q.DraftId, q.DraftVersion));
         }
         catch (Exception e)
         {
