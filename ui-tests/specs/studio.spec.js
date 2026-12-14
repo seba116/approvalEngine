@@ -1165,3 +1165,58 @@ test('business user creates schema and nested workflow publishes and approves en
   await sign('FinalOne','step-7','Approved');
   await page.screenshot({path:test.info().outputPath('business-complete-approval.png'),fullPage:true});
 });
+
+test('policy selection explains exclusions in both modes and survives workflow reload', async ({page,request})=>{
+  const code='WHY_'+require('node:crypto').randomUUID().replaceAll('-','');
+  const field={key:'category',label:'Category',kind:'string',operators:['EQ'],options:['A','B'],requiredInContext:true,requiredInRule:false};
+  expect((await request.post('/api/schemas',{data:{code,version:1,fields:[field]}})).ok()).toBeTruthy();
+  async function publish(name,priority,value,workflow=false){
+    const requirement={type:'USER',target:'Alice'};
+    const policy={name,priority,criteria:[{key:'category',op:'EQ',values:[value]}]};
+    const data={code,schemaVersion:1,actor:'maker',policy};
+    if(workflow)data.workflow=[{id:'root',type:'Approval',position:0,requirement}];
+    else policy.expression=requirement;
+    const saved=await request.post('/api/rules',{data});
+    expect(saved.ok(),await saved.text()).toBeTruthy();
+    const rule=await saved.json();
+    expect((await request.post('/api/rules/'+rule.id+'/'+rule.version+'/publish',{data:{name:'checker'}})).ok()).toBeTruthy();
+  }
+  await publish('Preferred',10,'A');
+  await publish('Lower',5,'A');
+  await publish('Mismatch',20,'B');
+  await page.goto('/studio.html');
+  await navigate(page,'Simulator');
+  await page.locator('#type').selectOption({label:code+' v1'});
+  await page.locator('#context [data-key="category"]').selectOption('A');
+  async function verify(host){
+    await expect(host.getByText('Why these policies apply',{exact:true})).toBeVisible();
+    for(const [name,reason] of [['Preferred','Selected'],['Lower','Lower priority'],['Mismatch','Criteria not matched']]){
+      const summary=host.locator('summary').filter({hasText:new RegExp('^'+name+' ·.* — '+reason+'$')});
+      await expect(summary).toBeVisible();
+      await summary.click();
+      await expect(summary.locator('..')).toContainText('Category');
+      await expect(summary.locator('..')).toContainText('actual: "A"');
+    }
+    await expect(host.locator('details').filter({hasText:'Mismatch'})).toContainText('expected: EQ ["B"]');
+  }
+  await page.locator('#simulate').click();
+  await verify(page.locator('#policySelection'));
+  await page.locator('#policySelection').screenshot({path:test.info().outputPath('combination-selection-explanation.png')});
+  await publish('Workflow alternative',10,'A',true);
+  await page.reload();
+  await navigate(page,'Simulator');
+  await page.locator('#type').selectOption({label:code+' v1'});
+  await page.locator('#context [data-key="category"]').selectOption('A');
+  await page.locator('#startRequest').click();
+  await expect(page.locator('#requestStatus')).toContainText('Pending');
+  const id=await page.locator('#requestId').inputValue();
+  const host=page.locator('#requestSteps');
+  await verify(host);
+  await expect(host.locator('summary').filter({hasText:/^Workflow alternative ·.* — Selected$/})).toBeVisible();
+  await host.screenshot({path:test.info().outputPath('workflow-selection-explanation.png')});
+  await page.reload();
+  await navigate(page,'Simulator');
+  await page.locator('#requestId').fill(id);
+  await page.locator('#loadRequest').click();
+  await verify(host);
+});
