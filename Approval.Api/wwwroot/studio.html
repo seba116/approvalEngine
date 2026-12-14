@@ -93,7 +93,7 @@
       .workflow-arrow{text-align:center;color:#7185a5;margin:5px}.step-state{font-size:12px;font-weight:600;color:#64748b}.step-open{color:#17643c}.step-closed{opacity:.8}
       .workflow-block[data-kind="Parallel"]>.workflow-children,.workflow-block[data-kind="Alternative"]>.workflow-children{display:flex;flex-wrap:wrap;gap:8px;border-left:0;border-top:2px solid #aebed8;padding:8px 0 0;margin:8px 0}
       .workflow-children>.workflow-block{min-width:0;flex:1 1 150px}
-      .workflow-heading{font-weight:650;text-align:left;max-width:100%;overflow-wrap:anywhere}
+      .workflow-dropzone{border:1px dashed #9aaecb;border-radius:7px;padding:8px;text-align:center;color:#526784;font-size:12px;margin-top:8px;background:#ffffffa8}.workflow-dropzone.drop-active,.workflow-heading.drop-active{outline:2px solid #3268df;background:#e3edff}.workflow-heading[draggable=true]{cursor:grab}.workflow-heading{font-weight:650;text-align:left;max-width:100%;overflow-wrap:anywhere}
       .workflow-feedback{color:#a12727;font-size:14px}
       .signature-member.signed{background:#e5f6ea;border-color:#78bba5;color:#17643c}
       [hidden]{display:none!important}\n      .policy-modes{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.policy-modes button[aria-pressed=true]{background:#214b83;color:white}.policy-modes button{padding:10px 16px} #directWorkflowHost .workflow-workspace{margin-top:16px}
@@ -831,7 +831,7 @@
           const row=el('div',null,parent);row.className='workflow-block'+(n===selected?' selected':'');row.dataset.kind=n.type;
           const heading=el('button',n.type+' · '+n.id,row);heading.className='workflow-heading';
           if(directWorkflowPolicy&&n!==workflowRoot){heading.draggable=true;heading.ondragstart=e=>{e.stopPropagation();e.dataTransfer.setData('application/x-approval-step',n.id);e.dataTransfer.effectAllowed='move';};}
-          if(directWorkflowPolicy&&n!==workflowRoot){heading.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-approval-step')){e.preventDefault();e.stopPropagation();}};heading.ondrop=e=>{const id=e.dataTransfer.getData('application/x-approval-step');if(!id)return;e.preventDefault();e.stopPropagation();const target=locate(n.id);if(target?.parent)moveStep(id,target.parent,n);};}
+          if(directWorkflowPolicy&&n!==workflowRoot){heading.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-approval-step')){e.preventDefault();e.stopPropagation();heading.classList.add('drop-active');}};heading.ondragleave=()=>heading.classList.remove('drop-active');heading.ondrop=e=>{const id=e.dataTransfer.getData('application/x-approval-step');if(!id)return;e.preventDefault();e.stopPropagation();const target=locate(n.id);if(target?.parent)moveStep(id,target.parent,n);};}
           el('div',n.type==='Approval'?expressionLabel(requirement(n)):descriptions[kinds.indexOf(n.type)],row).className='muted';heading.onclick=()=>{studioSelected=n.id;renderWorkflow();};
           if(n.type==='Approval')signatureDiagram(requirement(n),row,groups);
           else{
@@ -839,6 +839,12 @@
             row.ondrop=e=>{e.preventDefault();e.stopPropagation();const id=e.dataTransfer.getData('application/x-approval-step');if(id&&directWorkflowPolicy){moveStep(id,n);return;}const kind=e.dataTransfer.getData('text/plain');if(kinds.includes(kind))add(n,kind);};
             const children=el('div',null,row);children.className='workflow-children';
             (n.children||[]).forEach((c,i)=>{if(i&&n.type==='Sequence')el('div','↓',children).className='workflow-arrow';draw(c,children);});
+            if(directWorkflowPolicy){
+              const zone=el('div','Drop step here · '+n.type,row);zone.className='workflow-dropzone';zone.dataset.parent=n.id;
+              zone.ondragover=e=>{e.preventDefault();e.stopPropagation();zone.classList.add('drop-active');};
+              zone.ondragleave=()=>zone.classList.remove('drop-active');
+              zone.ondrop=e=>{e.preventDefault();e.stopPropagation();zone.classList.remove('drop-active');const id=e.dataTransfer.getData('application/x-approval-step');if(id)moveStep(id,n);else{const kind=e.dataTransfer.getData('text/plain');if(kinds.includes(kind))add(n,kind);}};
+            }
           }
         }
         draw(workflowRoot,host);
