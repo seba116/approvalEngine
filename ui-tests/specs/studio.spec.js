@@ -921,3 +921,34 @@ test('autonomous designer blocks an empty local combination rule',async({page})=
   await props.getByRole('button',{name:'Add requirement',exact:true}).click();
   await expect(page.locator('#saveWorkflow')).toBeEnabled();
 });
+
+test('visual schema editor creates and versions fields without advanced JSON',async({page,request})=>{
+  const code='VIS_'+require('node:crypto').randomUUID().replace(/-/g,'').slice(0,12);
+  await page.goto('/studio.html');
+  await page.locator('#newSchema').click();
+  const editor=page.locator('#schemaFields');
+  await editor.getByLabel('Schema code',{exact:true}).fill(code);
+  await editor.getByRole('button',{name:'Add field',exact:true}).click();
+  await editor.getByLabel('Field key',{exact:true}).fill('category');
+  await editor.getByLabel('Label',{exact:true}).fill('Category');
+  await editor.getByLabel('Options (comma separated)',{exact:true}).fill('A,B');
+  await editor.getByLabel('Required in context',{exact:true}).check();
+  const save=async()=>{
+    const pending=page.waitForResponse(r=>r.url().endsWith('/api/schemas')&&r.request().method()==='POST');
+    await page.locator('#saveSchema').click();
+    const response=await pending;
+    expect(response.ok(),await response.text()).toBeTruthy();
+    await expect(page.locator('#message')).toHaveText('OK');
+  };
+  await save();
+  const card=page.locator('#schemaList > div').filter({hasText:code+' · v1'});
+  await expect(card).toContainText('options: A, B');
+  await card.getByRole('button',{name:'Edit as new version'}).click();
+  await expect(editor.getByLabel('Version',{exact:true})).toHaveValue('2');
+  await editor.getByLabel('Options (comma separated)',{exact:true}).fill('A,B,C');
+  await save();
+  const response=await request.get('/api/schemas');
+  expect(response.ok()).toBeTruthy();
+  const versions=(await response.json()).filter(s=>s.code===code).sort((a,b)=>a.version-b.version);
+  expect(versions.map(s=>s.fields[0].options)).toEqual([['A','B'],['A','B','C']]);
+});
