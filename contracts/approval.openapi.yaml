@@ -29,6 +29,19 @@ paths:
           description: "Schema registered."
         "400":
           description: "Invalid schema."
+    put:
+      operationId: "updateSchema"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/ApprovalSchema"
+      responses:
+        "200":
+          description: "Existing schema updated."
+        "400":
+          description: "Unknown schema or incompatible policy dependencies."
   /api/groups:
     get:
       operationId: "listGroups"
