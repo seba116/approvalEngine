@@ -12,6 +12,7 @@ public sealed record RequestView(Guid Id, string ResourceId, string ResourceVers
 
 public sealed class ApprovalRequestRow
 {
+    public string? SelectionJson { get; set; }
     public Guid Id { get; set; }
     public string Customer { get; set; } = "demo";
     public string ResourceId { get; set; } = "";
@@ -133,7 +134,8 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         return new(row.Id, row.ResourceId, row.ResourceVersion, row.Version, row.Status,
             new RequestSnapshot(row.Code, row.SchemaVersion,
                 row.Context.ToDictionary(x => x.Key, x => x.ToValue()), rules.ToArray(),
-                row.Groups.ToDictionary(x => x.Name, x => x.Members.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray())),
+                row.Groups.ToDictionary(x => x.Name, x => x.Members.Select(m => m.Name).OrderBy(n => n, StringComparer.Ordinal).ToArray()),
+                row.SelectionJson is null ? null : System.Text.Json.JsonSerializer.Deserialize<PolicySelectionExplanation[]>(row.SelectionJson, ApprovalJson.CreateOptions())),
             row.Events.OrderBy(x => x.Position).Select(x =>
                 new RequestEvent(x.CommandId, x.Action, x.Actor, x.At, x.StepId)).ToArray(), workflows.ToArray());
     }
@@ -223,6 +225,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             Id = Guid.NewGuid(), ResourceId = input.ResourceId, ResourceVersion = input.ResourceVersion,
             Version = 1, Status = RequestStatus.Pending,
             Code = context.Code, SchemaVersion = context.SchemaVersion,
+            SelectionJson = System.Text.Json.JsonSerializer.Serialize(selection, ApprovalJson.CreateOptions()),
             Context = context.Values.Select(x => RequestContextRow.From(x.Key, x.Value)).ToList(),
             Rules = selected.Select(x => new RequestRuleRow { RuleId = x.Id, RuleVersion = x.Version,
                 WorkflowNodes = definitions.Where(d => d.RuleId == x.Id && d.RuleVersion == x.Version)
@@ -237,8 +240,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         repository.Add(row);
         await repository.SaveChangesAsync();
         await tx.CommitAsync();
-        var view = await View(row);
-        return view with { Snapshot = view.Snapshot with { Selection = selection } };
+        return await View(row);
     }
 
     private async Task<ApprovalRequestRow> Find(Guid id)
