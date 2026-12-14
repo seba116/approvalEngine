@@ -50,6 +50,9 @@ static class ApprovalDatabase
                     await db.Database.ExecuteSqlRawAsync(sql.Replace("CREATE INDEX ", "CREATE INDEX IF NOT EXISTS ")
                         .Replace("CREATE UNIQUE INDEX ", "CREATE UNIQUE INDEX IF NOT EXISTS "));
             }
+            var finalRequestColumns = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('ApprovalRequests')").ToListAsync();
+            if (!finalRequestColumns.Contains("SelectionJson"))
+                await db.Database.ExecuteSqlRawAsync("ALTER TABLE ApprovalRequests ADD COLUMN SelectionJson TEXT NULL");
             await tx.CommitAsync();
         }
         finally
