@@ -423,6 +423,29 @@
         for (const r of rows) {
           const p = JSON.parse(r.json);
           const line = el('div', p.name + ' v' + r.version + ' — ' + r.status + ' · schema v' + r.schemaVersion + ' ', host);
+          const summary=el('details',null,line);
+          el('summary','View policy details',summary);
+          el('p','Priority: '+p.priority+' · '+(p.expression?'Combination Rule':'Workflow'),summary);
+          el('strong','When — application conditions',summary);
+          const schema=schemas.find(x=>x.code===r.code&&x.version===r.schemaVersion);
+          if(!(p.criteria||[]).length)el('p','All contexts for this schema',summary);
+          for(const c of p.criteria||[]){
+            const field=schema?.fields.find(f=>f.key===c.key);
+            el('p',(field?.label||c.key)+' '+c.op+' '+(c.values||[]).map(v=>String(v)).join(', '),summary);
+          }
+          el('strong','Who & Order — signature requirements',summary);
+          if(p.expression)signatureDiagram(p.expression,summary,groups);
+          if(r.workflow?.length){
+            const draw=(n,parent)=>{
+              const card=el('div',null,parent);card.className='node';
+              el('strong',n.type==='Approval'?'Approval · '+n.id:n.type,card);
+              if(n.type==='Approval'){
+                if(n.requirement)signatureDiagram(n.requirement,card,groups);
+                else el('p','Legacy expression reference: '+(n.expressionPath||'root'),card);
+              }else for(const child of r.workflow.filter(c=>c.parentId===n.id).sort((a,b)=>a.position-b.position))draw(child,card);
+            };
+            for(const n of r.workflow.filter(n=>n.parentId==null))draw(n,summary);
+          }
           button(line, 'Load as new version', () => {
             editing = r.id;
             $('type').value = schemas.findIndex(s => s.code === r.code && s.version === r.schemaVersion);
