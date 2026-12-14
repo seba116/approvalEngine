@@ -3,6 +3,8 @@ async function navigate(page,name){
   await page.getByRole('button',{name,exact:true}).click();
 }
 async function legacyWorkflow(page){
+  const url=new URL(page.url());
+  if(!url.searchParams.has('legacy')){url.searchParams.set('legacy','1');await page.evaluate(href=>history.replaceState(null,'',href),url.href);}
   await navigate(page,'Approval Policies');
   await page.locator('#legacyWorkflowDetails').evaluate(e=>e.open=true);
 }
@@ -10,6 +12,8 @@ test('unified navigation exposes configuration and testing without classic link'
   await page.goto('/studio.html');
   await expect(page.locator('#studioTitle')).toHaveText('Schemas');
   await expect(page.locator('#schemaFields')).toBeVisible();
+  await navigate(page,'Approval Policies');
+  await expect(page.locator('#legacyWorkflowDetails')).toBeHidden();
   for(const [name,selector] of [['Approval Policies','#saveRule'],['Simulator','#startRequest'],['Test Cases','#saveTest'],['Regression Tests','#runAllTests'],['Test Results','#workflowRunHistory'],['Groups & signers','#saveGroup']]){
     await navigate(page,name);
     await expect(page.locator(selector)).toBeVisible();
