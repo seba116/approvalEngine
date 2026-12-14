@@ -140,6 +140,7 @@
       <label>Find signers <input id="signerSearch" type="search" placeholder="Search by name"></label><div id="signers" aria-label="Available signers"></div>
       <button id="simulate">Evaluate</button>
       <p><output id="decision" aria-live="polite"></output></p>
+      <div id="policySelection" aria-live="polite"></div>
       <details id="resultDetails" hidden>
         <summary>Result details</summary>
         <pre id="result"></pre>
@@ -611,7 +612,30 @@
         renderCriteria();
         renderTree()
       };
+      function showPolicySelection(host, selected, candidates, membership){
+        host.replaceChildren();
+        el('h3','Selected approval policies',host);
+        if(!selected.length)el('p','No policy matches this context.',host);
+        else el('p','Matching policies with the highest priority are retained. Equal priorities remain alternatives.',host);
+        for(const p of selected){
+          const card=el('div',null,host);card.className='node';
+          el('strong',p.name+' · v'+p.version+' · priority '+p.priority,card);
+          if(p.policy?.expression)signatureDiagram(p.policy.expression,card,membership);
+          if(p.used)el('p','Allocated signatures: '+p.used.join(', '),card);
+        }
+        if(candidates){
+          const others=candidates.filter(r=>!selected.some(p=>p.id===r.id&&p.version===r.version));
+          if(others.length){
+            el('h4','Other evaluated policy versions',host);
+            for(const r of others){
+              const stored=ruleRows.find(x=>x.id===r.id&&x.version===r.version);
+              el('p',(stored?JSON.parse(stored.json).name:r.id)+' · v'+r.version+' — Not selected (criteria or priority)',host);
+            }
+          }
+        }
+      }
       function clearDecision(message = '') {
+        $('policySelection').replaceChildren();
         $('decision').textContent = message;
         $('result').textContent = '';
         $('resultDetails').open = false;
@@ -625,6 +649,7 @@
           const result = await api('simulate', 'POST', testInput());
           if (request !== simulationRequest) return;
           $('decision').textContent = result.approved ? 'Approved (true)' : 'Denied (false)';
+          showPolicySelection($('policySelection'),result.selected||[],result.configuration||[],result.groups||groups);
           $('result').textContent = JSON.stringify(result, null, 2);
           $('resultDetails').hidden = false;
         } catch (error) {
@@ -1027,6 +1052,7 @@
         $('requestStatus').textContent=view.status+' · version '+view.version;
         const steps=$('requestSteps'), picker=$('requestStep'), history=$('requestHistory');
         steps.replaceChildren(); picker.replaceChildren(); history.replaceChildren();
+        showPolicySelection(steps,snapshot.rules.map(r=>({...r,name:r.policy.name,priority:r.policy.priority})),null,snapshot.groups);
         const legacy=el('option','Unordered policy / no step',picker); legacy.value='';
         function draw(n,parent) {
           const row=el('div',null,parent); row.className='workflow-block';row.dataset.kind=n.type;
