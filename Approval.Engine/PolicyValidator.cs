@@ -16,7 +16,7 @@ public static class PolicyValidator
         {
             var f = s.Fields.Single(x => x.Key == c.Key);
             if (!f.Operators.Contains(c.Op) || c.Values.Length == 0 ||
-                (c.Op == CriterionOperator.Between ? c.Values.Length != 2 : c.Op != CriterionOperator.In && c.Values.Length != 1))
+                (c.Op == CriterionOperator.Between ? (c.Values.Length != 2 && !(f.Kind == FieldKind.Number && c.Values.Length == 1)) : c.Op != CriterionOperator.In && c.Values.Length != 1))
                 throw new ArgumentException("Invalid criterion");
             foreach (var v in c.Values)
             {
