@@ -110,4 +110,47 @@ public class ExclusivePolicyModeTests
             Assert.Equal(RequestStatus.Approved, request.Status);
         }
     }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task DraftReplayUsesSameTransitionsWithoutPersistingRequests(bool combination)
+    {
+        await using var connection = new SqliteConnection("Data Source=:memory:;Foreign Keys=True");
+        await connection.OpenAsync();
+        var options = new DbContextOptionsBuilder<Store>().UseSqlite(connection).Options;
+        await using var db = new Store(options);
+        await DemoData.Initialize(db, ApprovalJson.CreateOptions());
+        var repository = new EfApprovalRepository(db);
+        var configuration = new ApprovalService(repository);
+        var service = new ApprovalRequestService(repository);
+        var draft = await configuration.SaveDraft(new DraftRequest(null, "PAYMENT_VALIDATION", 1,
+            PolicyFor(combination), "Maker", combination ? null : Definition()));
+        Assert.True(draft.Success, draft.Error);
+        var row = Assert.IsType<RuleRow>(draft.Value);
+        var input = new StartApprovalRequest("PAYMENT_VALIDATION", 1,
+            new() { ["amount"] = new FieldValue.Number(100), ["currency"] = new FieldValue.Text("EUR") },
+            "draft-replay", "1", "Maker");
+        var preview = await service.Simulate(input, row.Id, row.Version, []);
+        Assert.Equal(row.Id, Assert.Single(preview.Snapshot.Rules).Id);
+        Assert.Equal(RequestStatus.Pending, preview.Status);
+        var steps = combination ? null : Assert.Single(preview.Workflows!).Children;
+        var first = new RequestCommand(Guid.NewGuid(), 1, "sign", "Alice", steps?[0].Id);
+        var commands = combination ? new[] { first } :
+            new[] { first, new RequestCommand(Guid.NewGuid(), 2, "sign", "Bob", steps![1].Id) };
+        if (!combination)
+            await Assert.ThrowsAsync<ArgumentException>(() => service.Simulate(input, row.Id, row.Version,
+                [new(Guid.NewGuid(), 1, "sign", "Bob", steps![1].Id)]));
+        var simulated = await service.Simulate(input, row.Id, row.Version, commands);
+        Assert.Equal(RequestStatus.Approved, simulated.Status);
+        await Assert.ThrowsAsync<KeyNotFoundException>(() => service.Get(simulated.Id));
+        Assert.Equal("Draft", row.Status);
+        Assert.True((await configuration.PublishDraft(row.Id, row.Version, new PublishRequest("Checker"))).Success);
+        var actual = await service.Start(input);
+        foreach (var command in commands) actual = await service.Apply(actual.Id, command);
+        Assert.Equal(simulated.Status, actual.Status);
+        Assert.Equal(simulated.Version, actual.Version);
+        Assert.Equal(simulated.Events.Select(e => (e.Action, e.Actor, e.StepId)),
+            actual.Events.Select(e => (e.Action, e.Actor, e.StepId)));
+    }
 }
