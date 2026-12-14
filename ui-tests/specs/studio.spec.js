@@ -1314,5 +1314,14 @@ test('business workflow test case is authored graphically and replayed from serv
   await expect(page.locator('#testHistory')).toContainText(code);
   await page.locator('#testHistory > div').filter({hasText:code}).getByRole('button',{name:'Details'}).first().click();
   await expect(page.locator('#testResults')).toContainText('InProgress');
+  await expect(page.locator('#businessTestResults')).toContainText('PASS');
+  await expect(page.locator('#businessTestResults')).toContainText('Expected: Refused / Pending');
+  await expect(page.locator('#businessTestResults')).toContainText('Actual: Accepted / Approved');
+  await expect(page.locator('#testResults')).toBeHidden();
   await page.screenshot({path:test.info().outputPath('workflow-test-server-history.png'),fullPage:true});
+  await navigate(page,'Test Cases');
+  await page.locator('#testCaseSearch').fill(code);
+  await expect(page.locator('#testCases > div:visible')).toHaveCount(1);
+  await page.locator('#testCaseSearch').fill('nonexistent-'+code);
+  await expect(page.locator('#testCases > div:visible')).toHaveCount(0);
 });
