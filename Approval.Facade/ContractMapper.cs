@@ -71,7 +71,7 @@ internal static class ContractMapper
     public static Wire.SimulationResult ToWire(App.SimulationResult x) => new() { Approved = x.Approved,
         Selected = x.Selected.Select(r => new Wire.SelectedRule { Id = r.Id, Version = r.Version, Name = r.Name, Priority = r.Priority, Used = r.Used?.ToList() }).ToList(),
         Configuration = x.Configuration.Select(r => new Wire.RuleVersion { Id = r.Id, Version = r.Version, Status = ParseWire<Wire.RuleVersionStatus>(r.Status) }).ToList(),
-        Groups = MapGroups(x.Groups) };
+        Groups = MapGroups(x.Groups), Selection = x.Selection?.Select(p => new Wire.PolicySelectionExplanation { Id = p.Id, Version = p.Version, Name = p.Name, Priority = p.Priority, Reason = ParseWire<Wire.PolicySelectionExplanationReason>(p.Reason), Criteria = p.Criteria.Select(c => new Wire.CriterionExplanation { Key = c.Key, Operator = c.Operator.ToString(), Expected = c.Expected.Select(ScalarWire).ToList(), Actual = ScalarWire(c.Actual), Matched = c.Matched }).ToList() }).ToList() };
     public static App.StartApprovalRequest ToApplication(Wire.StartApprovalRequest x) => new(
         x.Code, x.SchemaVersion, x.Context.ToDictionary(p => p.Key, p => Scalar(p.Value)),
         x.ResourceId, x.ResourceVersion, x.Actor);
