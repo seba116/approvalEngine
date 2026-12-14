@@ -333,52 +333,33 @@
         preview()
       }
 
-      function renderTree() {
-        let host = $('tree');
-        host.replaceChildren();
-        function draw(n, parent, remove) {
-          let row = el('div', null, parent);
-          row.className = 'node';
-          select(row, ['AND', 'OR', 'USER', 'N_OF', 'ALL_OF'], n.type, v => {
-            n.type = v;
-            n.children = ['AND', 'OR'].includes(v) ? [{
-              type: 'N_OF',
-              target: Object.keys(groups)[0],
-              n: 1
-            }] : undefined;
-            n.target = v === 'USER' ? Object.values(groups).flat()[0] : Object.keys(groups)[0];
-            renderTree()
-          });
-          if (remove) button(row, 'Remove', remove);
-          if (['AND', 'OR'].includes(n.type)) {
-            n.children ??=[];
-            for (let child of n.children) draw(child, row, () => {
-              n.children = n.children.filter(x => x !== child);
-              renderTree()
-            });
-            button(row, 'Add child', () => {
-              n.children.push({
-                type: 'N_OF',
-                target: Object.keys(groups)[0],
-                n: 1
-              });
-              renderTree()
-            })
-          } else {
-            let opts = n.type === 'USER' ? [...new Set(Object.values(groups).flat())] : Object.keys(groups);
-            if (!opts.includes(n.target)) n.target = opts[0];
-            select(row, opts, n.target, v => {
-              n.target = v;
-              preview()
-            });
-            if (n.type === 'N_OF') input(row, n.n, v => {
-              n.n = Number(v);
-              preview()
-            }, 'number')
+      // One signature combination editor for policy and autonomous step requirements.
+      function renderSignatureCombination(n,host,{redraw,changed,addLabel,removeLabel},remove){
+        const row=el('div',null,host);row.className='node';
+        select(row,['AND','OR','USER','N_OF','ALL_OF'],n.type,v=>{
+          Object.keys(n).forEach(k=>delete n[k]);n.type=v;
+          if(v==='AND'||v==='OR')n.children=[defaultWorkflowRequirement()];
+          else {n.target=v==='USER'?Object.values(groups).flat()[0]:Object.keys(groups)[0];if(v==='N_OF')n.n=1;}
+          redraw();
+        });
+        if(remove)button(row,removeLabel,remove);
+        if(n.type==='AND'||n.type==='OR'){
+          n.children??=[];
+          for(const child of n.children)renderSignatureCombination(child,row,{redraw,changed,addLabel,removeLabel},()=>{n.children=n.children.filter(c=>c!==child);redraw();});
+          button(row,addLabel,()=>{n.children.push(defaultWorkflowRequirement());redraw();});
+        }else{
+          const options=n.type==='USER'?[...new Set(Object.values(groups).flat())]:Object.keys(groups);
+          select(row,options,n.target,v=>{n.target=v;changed();});
+          if(n.type==='N_OF'){
+            const control=input(row,n.n,v=>{n.n=Number(v);},'number');
+            control.onchange=changed;
           }
         }
-        draw(root, host);
-        preview()
+      }
+      function renderTree(){
+        const host=$('tree');host.replaceChildren();
+        renderSignatureCombination(root,host,{redraw:renderTree,changed:preview,addLabel:'Add child',removeLabel:'Remove'});
+        preview();
       }
 
       function renderContext() {
@@ -768,21 +749,7 @@
 
       function defaultWorkflowRequirement(){return {type:'N_OF',target:Object.keys(groups)[0],n:1};}
       function editWorkflowRequirement(n,host,remove){
-        const row=el('div',null,host);row.className='node';
-        select(row,['AND','OR','USER','N_OF','ALL_OF'],n.type,v=>{
-          Object.keys(n).forEach(k=>delete n[k]);n.type=v;
-          if(v==='AND'||v==='OR')n.children=[defaultWorkflowRequirement()];
-          else {n.target=v==='USER'?Object.values(groups).flat()[0]:Object.keys(groups)[0];if(v==='N_OF')n.n=1;}
-          renderWorkflow();
-        });
-        if(remove)button(row,'Remove requirement',remove);
-        if(n.type==='AND'||n.type==='OR'){
-          for(const child of n.children)editWorkflowRequirement(child,row,()=>{n.children=n.children.filter(c=>c!==child);renderWorkflow();});
-          button(row,'Add requirement',()=>{n.children.push(defaultWorkflowRequirement());renderWorkflow();});
-        }else{
-          select(row,n.type==='USER'?[...new Set(Object.values(groups).flat())]:Object.keys(groups),n.target,v=>{n.target=v;renderWorkflow();});
-          if(n.type==='N_OF'){const control=input(row,n.n,v=>{n.n=Number(v);},'number');control.onchange=()=>renderWorkflow();}
-        }
+        renderSignatureCombination(n,host,{redraw:renderWorkflow,changed:renderWorkflow,addLabel:'Add requirement',removeLabel:'Remove requirement'},remove);
       }
       $('simplePolicyMode').onclick=()=>{directWorkflowPolicy=null;setPolicyMode(false);};
       function setPolicyMode(workflow){
