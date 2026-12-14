@@ -135,7 +135,7 @@
       <button id="addCriterion">Add criterion</button>
       <h3>3 · Who &amp; in which order?</h3>
       <div class="policy-modes"><button id="simplePolicyMode" aria-pressed="true">Combination rule · unordered</button><button id="designPolicyWorkflow" aria-pressed="false">Workflow · ordered or parallel</button></div>
-      <div id="simplePolicyPanel"><p>Define who must sign, without an imposed order.</p><div id="tree"></div><button id="saveRule">Save draft</button><pre id="preview"></pre></div>
+      <div id="simplePolicyPanel"><p>Define who must sign, without an imposed order.</p><div id="tree"></div><button id="saveRule">Save draft</button><details><summary>Definition preview</summary><pre id="preview"></pre></details></div>
       <div id="directWorkflowHost"></div>
       <button id="newRule">New rule</button>
     </section>
@@ -671,19 +671,17 @@
       $('runSuite').onclick = () => run(() => executeTests(null, $('testSuite').value));
       $('runAllTests').onclick = () => run(() => executeTests(null, null, true));
 
-      const workflowCases=[{id:'REG-WF-01',name:'Sequential approval',schema:{version:1,fields:[{key:'category',label:'Category',kind:'string',operators:['EQ'],options:['A'],requiredInContext:true,requiredInRule:false}]},members:['Alice','Bob'],context:{category:'A'},expression:{type:'AND',children:[{type:'USER',target:'Alice'},{type:'USER',target:'Bob'}]},nodes:[{id:'root',type:'Sequence',parentId:null,position:0},{id:'first',type:'Approval',parentId:'root',position:0,expressionPath:'0'},{id:'last',type:'Approval',parentId:'root',position:1,expressionPath:'1'}],initial:{status:'Pending',version:1,active:['first']},actions:[{actor:'Bob',step:'last',http:400,status:'Pending',version:1,active:['first']},{actor:'Alice',step:'first',http:200,status:'InProgress',version:2,active:['last']},{actor:'Bob',step:'last',http:200,status:'Approved',version:3,active:[]}]}];
+      const workflowCases=[{id:'REG-WF-01',name:'Sequential approval',schema:{version:1,fields:[{key:'category',label:'Category',kind:'string',operators:['EQ'],options:['A'],requiredInContext:true,requiredInRule:false}]},members:['Alice','Bob'],context:{category:'A'},nodes:[{id:'root',type:'Sequence',parentId:null,position:0},{id:'first',type:'Approval',parentId:'root',position:0,requirement:{type:'USER',target:'Alice'}},{id:'last',type:'Approval',parentId:'root',position:1,requirement:{type:'USER',target:'Bob'}}],initial:{status:'Pending',version:1,active:['first']},actions:[{actor:'Bob',step:'last',http:400,status:'Pending',version:1,active:['first']},{actor:'Alice',step:'first',http:200,status:'InProgress',version:2,active:['last']},{actor:'Bob',step:'last',http:200,status:'Approved',version:3,active:[]}]}];
       async function replayWorkflowCase(f){
         const suffix=crypto.randomUUID().replaceAll('-',''),code='REG_'+suffix,actor=n=>n+'_'+suffix,checks=[];
         let requestId=null;
         function canonical(value){if(Array.isArray(value))return value.map(canonical);if(value!==null&&typeof value==='object')return Object.fromEntries(Object.keys(value).sort().map(k=>[k,canonical(value[k])]));return value;}
         function check(label,actual,expected){const passed=JSON.stringify(canonical(actual))===JSON.stringify(canonical(expected));checks.push({label,actual,expected,passed});if(!passed)throw Error(label+' mismatch');}
         try{
-          const expression=structuredClone(f.expression);
           function rename(n){if(n.type==='USER')n.target=actor(n.target);(n.children||[]).forEach(rename);}
-          rename(expression);
           await api('schemas','POST',{...f.schema,code});
           await api('groups/'+code,'PUT',f.members.map(actor));
-          const workflow=f.nodes.map(({expressionPath,...node})=>{if(node.type==='Approval'){let requirement=expression;for(const index of (expressionPath||'').split('/').filter(Boolean))requirement=requirement.children[Number(index)];return {...node,requirement};}return node;});
+          const workflow=structuredClone(f.nodes);for(const node of workflow)if(node.requirement)rename(node.requirement);
           const rule=await api('rules','POST',{code,schemaVersion:1,actor:'maker',policy:{name:f.id+' '+suffix,priority:100,criteria:[]},workflow});
           await api('rules/'+rule.id+'/'+rule.version+'/publish','POST',{name:'checker'});
           let view=await api('approval-requests','POST',{code,schemaVersion:1,context:f.context,resourceId:suffix,resourceVersion:'1',actor:'maker'});
