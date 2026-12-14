@@ -569,6 +569,30 @@ components:
           items:
             type: "string"
           nullable: true
+    PolicySelectionExplanation:
+      type: object
+      required: [id, version, name, priority, reason, criteria]
+      properties:
+        id: {type: string, format: uuid}
+        version: {type: integer}
+        name: {type: string}
+        priority: {type: integer}
+        reason: {type: string, enum: [Selected, LowerPriority, CriteriaNotMatched]}
+        criteria:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriterionExplanation'
+    CriterionExplanation:
+      type: object
+      required: [key, operator, expected, actual, matched]
+      properties:
+        key: {type: string}
+        operator: {type: string}
+        expected:
+          type: array
+          items: {}
+        actual: {}
+        matched: {type: boolean}
     SimulationResult:
       type: "object"
       required:
@@ -589,6 +613,10 @@ components:
             $ref: "#/components/schemas/RuleVersion"
         groups:
           $ref: "#/components/schemas/Groups"
+        selection:
+          type: array
+          items:
+            $ref: '#/components/schemas/PolicySelectionExplanation'
     BusinessCase:
       type: "object"
       required:
