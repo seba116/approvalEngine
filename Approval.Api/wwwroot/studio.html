@@ -116,7 +116,8 @@
       .designer-expanded #directWorkflowHost .workflow-workspace{grid-template-columns:150px minmax(0,1fr) minmax(260px,340px)}
       @media(max-width:1100px){#directWorkflowHost .workflow-workspace,.designer-expanded #directWorkflowHost .workflow-workspace{grid-template-columns:130px minmax(0,1fr)}#directWorkflowHost .studio-panel:last-child{position:static;max-height:none;grid-column:1/-1}}
       @media(max-width:750px){#directWorkflowHost .workflow-workspace,.designer-expanded #directWorkflowHost .workflow-workspace{display:block}}
-    </style>
+    .group-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:12px 0}.group-card{border:1px solid #d5dbe5;border-radius:8px;padding:12px;display:grid;gap:8px}.group-members{display:flex;flex-wrap:wrap;gap:5px}.group-members span{border:1px solid #d5dbe5;border-radius:12px;padding:3px 8px;font-size:.85rem}.group-card button{justify-self:start}
+</style>
   </head>
   <body><nav class='studio-nav' aria-label='Studio navigation'><h2>Approval Engine</h2><div id='studioNav'></div></nav><main class='studio-main'>
     <h1 id='studioTitle'>Approval Studio</h1>
@@ -193,9 +194,12 @@
     </section>
     <section>
       <h2>Corporate groups</h2>
-      <div id="groups"></div>
-      <input id="groupName" placeholder="Group ID">
-      <input id="members" placeholder="Members, comma separated">
+      <p>Select a group to edit its members, or enter a new group name below.</p>
+      <div id="groupCards" class="group-cards"></div>
+      <details><summary>Technical group data</summary><pre id="groups"></pre></details>
+      <label>Group name <input id="groupName" placeholder="Group ID"></label>
+      <label>Signers <input id="members" placeholder="Members, comma separated"></label>
+      <p class="muted">Separate signer names with commas. Signers can belong to multiple groups.</p>
       <button id="saveGroup">Save group</button>
     </section>
     <section>
@@ -455,6 +459,14 @@
         const selected = schemas.findIndex(schema => schema.code === previous?.code && schema.version === previous.version);
         $('type').value = Math.max(selected, 0);
         $('groups').textContent = JSON.stringify(groups);
+        const cards=$('groupCards');cards.replaceChildren();
+        for(const [name,members] of Object.entries(groups)){
+          const card=el('div',null,cards);card.className='group-card';
+          el('strong',name,card);el('span',members.length+' signers',card).className='muted';
+          const list=el('div',null,card);list.className='group-members';
+          for(const member of members)el('span',member,list);
+          button(card,'Edit group',()=>{$('groupName').value=name;$('members').value=members.join(', ');$('members').focus();});
+        }
         renderRules();
         refreshWorkflowDrafts();
         renderCriteria();
