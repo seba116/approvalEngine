@@ -544,12 +544,17 @@
           requiredInRule: false
         }]
       }, null, 2);
+      let schemaEditing=false;
       function renderSchemaList(){
         const host=$('schemaList');host.replaceChildren();
         for(const schema of schemas){
           const card=el('div',null,host);card.className='node';
           el('strong',schema.code+' · v'+schema.version,card);
+          button(card,'Edit',()=>{
+            schemaEditing=true;$('schema').value=JSON.stringify(schema,null,2);renderSchemaFields();$('schemaFields').scrollIntoView({block:'start'});
+          });
           button(card,'Edit as new version',()=>{
+            schemaEditing=false;
             const draft=JSON.parse(JSON.stringify(schema));
             draft.version=Math.max(...schemas.filter(x=>x.code===schema.code).map(x=>x.version))+1;
             $('schema').value=JSON.stringify(draft,null,2);renderSchemaFields();
@@ -561,12 +566,13 @@
         const draft=JSON.parse($('schema').value),host=$('schemaFields');host.replaceChildren();
         const sync=()=>{$('schema').value=JSON.stringify(draft,null,2);};
         const field=(parent,label,value,change,type='text')=>{const l=el('label',label,parent);const control=input(l,value,v=>{change(v);sync();},type);control.setAttribute('aria-label',label);return control;};
-        field(host,'Schema code',draft.code,v=>draft.code=v);
-        field(host,'Version',draft.version,v=>draft.version=Number(v),'number');
+        field(host,'Schema code',draft.code,v=>draft.code=v).disabled=schemaEditing;
+        field(host,'Version',draft.version,v=>draft.version=Number(v),'number').disabled=schemaEditing;
+        $('saveSchema').textContent=schemaEditing?'Save changes':'Save schema';
         for(const f of draft.fields){
           const card=el('div',null,host);card.className='node';
           field(card,'Field key',f.key,v=>f.key=v);field(card,'Label',f.label,v=>f.label=v);
-          const allowed=k=>k==='number'?['EQ','NE','GT','GTE','LT','LTE','BETWEEN','IN']:k==='boolean'?['EQ','NE']:['EQ','NE','IN'];
+          const allowed=k=>k==='number'?['EQ','GT','GTE','LT','LTE','BETWEEN','IN']:k==='boolean'?['EQ']:['EQ','IN'];
           const kind=el('label','Type',card);select(kind,['string','number','boolean'],f.kind,v=>{f.kind=v;f.operators=allowed(v);f.options=[];sync();renderSchemaFields();});
           const menu=el('details',null,card);menu.className='node';
           const summary=el('summary','Operators: '+f.operators.join(', '),menu);
@@ -585,13 +591,13 @@
           }
           button(card,'Remove field',()=>{draft.fields.splice(draft.fields.indexOf(f),1);sync();renderSchemaFields();});
         }
-        button(host,'Add field',()=>{draft.fields.push({key:'',label:'',kind:'string',operators:['EQ','NE','IN'],options:[],requiredInContext:false,requiredInRule:false});sync();renderSchemaFields();});
+        button(host,'Add field',()=>{draft.fields.push({key:'',label:'',kind:'string',operators:['EQ','IN'],options:[],requiredInContext:false,requiredInRule:false});sync();renderSchemaFields();});
       }
-      $('newSchema').onclick=()=>{ $('schema').value=JSON.stringify({code:'',version:1,fields:[]},null,2);renderSchemaFields();$('schemaFields input').focus(); };
+      $('newSchema').onclick=()=>{ schemaEditing=false; $('schema').value=JSON.stringify({code:'',version:1,fields:[]},null,2);renderSchemaFields();$('schemaFields input').focus(); };
       $('schema').onchange=()=>run(async()=>renderSchemaFields());
       renderSchemaFields();
       $('saveSchema').onclick = () => run(async() => {
-        await api('schemas', 'POST', JSON.parse($('schema').value));
+        await api('schemas', schemaEditing?'PUT':'POST', JSON.parse($('schema').value));
         await refresh()
       });
       $('saveGroup').onclick = () => run(async() => {
