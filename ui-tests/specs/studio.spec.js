@@ -1024,3 +1024,32 @@ test('autonomous regression catalogue runs sequence parallel and alternative in 
   expect(results.map(r=>r.id)).toEqual(['REG-WF-01','REG-WF-02','REG-WF-03']);
   expect(results.every(r=>r.passed&&r.checks.every(c=>c.passed))).toBeTruthy();
 });
+
+test('autonomous nested canvas supports moving approvals between branches and prevents cycles',async({page})=>{
+  await page.goto('/studio.html');
+  await navigate(page,'Approval Policies');
+  await page.locator('#newRule').click();
+  await page.locator('#designPolicyWorkflow').click();
+  const props=page.locator('#studioProperties'),canvas=page.locator('#workflowTree');
+  const node=(type,id)=>canvas.getByRole('button',{name:type+' · '+id,exact:true});
+  await props.locator('select').first().selectOption('Sequence');
+  await page.locator('#studioPalette').getByRole('button',{name:/^Parallel/}).click();
+  await props.getByRole('button',{name:'Add approval step',exact:true}).click();
+  await props.locator('select').nth(1).selectOption('USER');
+  await props.locator('select').nth(2).selectOption('Bob');
+  await node('Parallel','step-2').click();
+  await page.locator('#studioPalette').getByRole('button',{name:/^Alternative/}).click();
+  await props.getByRole('button',{name:'Add approval step',exact:true}).click();
+  await props.locator('select').nth(1).selectOption('USER');
+  await props.locator('select').nth(2).selectOption('Alice');
+  await node('Approval','step-3').dragTo(canvas.locator('[data-parent="step-4"]'));
+  const alternative=node('Alternative','step-4').locator('..');
+  await expect(alternative.locator('.workflow-heading')).toHaveText(['Alternative · step-4','Approval · step-5','Approval · step-3']);
+  await expect(props.locator('select').nth(2)).toHaveValue('Bob');
+  await node('Parallel','step-2').dragTo(canvas.locator('[data-parent="step-4"]'));
+  await expect(canvas.locator('.workflow-heading')).toHaveText(['Sequence · root','Approval · step-1','Parallel · step-2','Alternative · step-4','Approval · step-5','Approval · step-3']);
+  await node('Parallel','step-2').click();
+  await props.getByRole('button',{name:'Add approval step',exact:true}).click();
+  await expect(page.locator('#saveWorkflow')).toBeEnabled();
+  await page.screenshot({path:test.info().outputPath('autonomous-nested-canvas.png'),fullPage:true});
+});
