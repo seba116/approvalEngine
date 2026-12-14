@@ -1064,7 +1064,7 @@
         $('requestStatus').textContent=view.status+' · version '+view.version;
         const steps=$('requestSteps'), picker=$('requestStep'), history=$('requestHistory');
         steps.replaceChildren(); picker.replaceChildren(); history.replaceChildren();
-        showPolicySelection(steps,snapshot.rules.map(r=>({...r,name:r.policy.name,priority:r.policy.priority})),null,snapshot.groups);
+        showPolicySelection(steps,snapshot.rules.map(r=>({...r,name:r.policy.name,priority:r.policy.priority})),null,snapshot.groups,snapshot.selection);
         const legacy=el('option','Unordered policy / no step',picker); legacy.value='';
         function draw(n,parent) {
           const row=el('div',null,parent); row.className='workflow-block';row.dataset.kind=n.type;
