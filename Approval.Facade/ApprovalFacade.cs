@@ -30,6 +30,7 @@ public sealed class ApprovalFacade(App.ApprovalService service, App.ApprovalRequ
     }
 
     public Task<ActionResult<ICollection<Wire.ApprovalSchema>>> ListSchemasAsync() => Adapt<ICollection<Wire.ApprovalSchema>>(service.ListSchemas, x => ((IEnumerable<Schema>)x).Select(ContractMapper.ToWire).ToArray());
+    public Task<IActionResult> UpdateSchemaAsync(Wire.ApprovalSchema body) => Adapt(() => service.UpdateSchema(ContractMapper.ToDomain(body)));
     public Task<IActionResult> RegisterSchemaAsync(Wire.ApprovalSchema body) => Adapt(() => service.RegisterSchema(ContractMapper.ToDomain(body)));
     public Task<ActionResult<IDictionary<string, ICollection<string>>>> ListGroupsAsync() => Adapt<IDictionary<string, ICollection<string>>>(service.ListGroups, x => ((Dictionary<string,string[]>)x).ToDictionary(p => p.Key, p => (ICollection<string>)p.Value));
     public Task<IActionResult> SaveGroupAsync(string id, IEnumerable<string> body) => Adapt(() => service.SaveGroup(id, body));
