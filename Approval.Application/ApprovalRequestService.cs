@@ -288,6 +288,36 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         return await View(row);
     }
 
+    public async Task<WorkflowTestResult> RunScenario(StartApprovalRequest input, Guid? draftId, int? draftVersion, WorkflowTestAction[] actions)
+    {
+        if (actions.Length > 100) throw new ArgumentException("Maximum 100 scenario actions");
+        var row = await Prepare(input, draftId, draftVersion);
+        var checks = new List<WorkflowTestCheck>();
+        foreach (var action in actions)
+        {
+            var before = await View(row);
+            string? step = action.StepId;
+            if (step is not null && !step.Contains('/'))
+            {
+                IEnumerable<WorkflowNode> Flatten(WorkflowNode n) =>
+                    new[] { n }.Concat((n.Children ?? []).SelectMany(Flatten));
+                var matches = (before.Workflows ?? []).SelectMany(Flatten)
+                    .Where(n => n.Id.EndsWith("/" + step, StringComparison.Ordinal)).ToArray();
+                if (matches.Length != 1) throw new ArgumentException("Scenario step is missing or ambiguous: " + step);
+                step = matches[0].Id;
+            }
+            string? error = null;
+            try { await Transition(row, new RequestCommand(Guid.NewGuid(), row.Version, action.Action, action.Actor, step)); }
+            catch (ArgumentException e) { error = e.Message; }
+            catch (InvalidOperationException e) { error = e.Message; }
+            var accepted = error is null;
+            var passed = accepted == action.ExpectedAccepted && row.Status.ToString() == action.ExpectedStatus
+                && (accepted || row.Version == before.Version);
+            checks.Add(new(action, accepted, row.Status.ToString(), row.Version, error, passed));
+        }
+        return new(await View(row), checks.ToArray());
+    }
+
     private async Task Transition(ApprovalRequestRow row, RequestCommand command)
     {
         if (command.CommandId == Guid.Empty || string.IsNullOrWhiteSpace(command.Actor))
@@ -391,3 +421,6 @@ public sealed class PublishedWorkflowRow
     public int RuleVersion { get; set; }
     public List<RequestWorkflowNodeRow> Nodes { get; set; } = [];
 }
+
+public record WorkflowTestCheck(WorkflowTestAction Expected, bool Accepted, string Status, int Version, string? Error, bool Passed);
+public record WorkflowTestResult(RequestView View, WorkflowTestCheck[] Checks);
