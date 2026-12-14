@@ -79,7 +79,7 @@ public static class Engine
             CriterionOperator.Lt => Compare(c.Values.Single()) < 0,
             CriterionOperator.Lte => Compare(c.Values.Single()) <= 0,
             // Both bounds are inclusive.
-            CriterionOperator.Between => Compare(c.Values[0]) >= 0 && Compare(c.Values[1]) <= 0,
+            CriterionOperator.Between => Compare(c.Values[0]) >= 0 && (c.Values.Length == 1 || Compare(c.Values[1]) <= 0),
             _ => throw new ArgumentException("Operator")
         };
     });
