@@ -53,6 +53,12 @@ static class ApprovalDatabase
             var finalRequestColumns = await db.Database.SqlQueryRaw<string>("SELECT name AS Value FROM pragma_table_info('ApprovalRequests')").ToListAsync();
             if (!finalRequestColumns.Contains("SelectionJson"))
                 await db.Database.ExecuteSqlRawAsync("ALTER TABLE ApprovalRequests ADD COLUMN SelectionJson TEXT NULL");
+            foreach (var (table, column) in new[] { ("TestCases", "WorkflowActionsJson"), ("TestExecutions", "WorkflowResultJson") })
+            {
+                var fields = await db.Database.SqlQueryRaw<string>($"SELECT name AS Value FROM pragma_table_info('{table}')").ToListAsync();
+                if (!fields.Contains(column))
+                    await db.Database.ExecuteSqlRawAsync($"ALTER TABLE {table} ADD COLUMN {column} TEXT NULL");
+            }
             await tx.CommitAsync();
         }
         finally
