@@ -441,6 +441,11 @@
       $('signerSearch').oninput=()=>{const q=$('signerSearch').value.trim().toLowerCase();for(const label of $('signers').children)label.hidden=!label.textContent.toLowerCase().includes(q);};
 
       $('showInactivePolicies').onchange=renderRules;
+      function criterionDisplay(operator,values){
+        const op=String(operator).toUpperCase(),v=values||[];
+        if(op==='BETWEEN')return 'BETWEEN '+String(v[0]??'—')+' and '+(v.length===1?'∞':String(v[1]??'—'));
+        return op+' '+v.map(String).join(', ');
+      }
       function renderRules() {
         const code = current().code;
         const host = $('rules');
@@ -461,7 +466,7 @@
           if(!(p.criteria||[]).length)el('p','All contexts for this schema',summary);
           for(const c of p.criteria||[]){
             const field=schema?.fields.find(f=>f.key===c.key);
-            el('p',(field?.label||c.key)+' '+c.op+' '+(c.values||[]).map(v=>String(v)).join(', ')+(String(c.op).toUpperCase()==='BETWEEN'&&c.values.length===1?' – ∞':''),summary);
+            el('p',(field?.label||c.key)+' '+criterionDisplay(c.op,c.values),summary);
           }
           el('strong','Who & Order — signature requirements',summary);
           if(p.expression)signatureDiagram(p.expression,summary,groups);
@@ -682,7 +687,7 @@
             el('summary',p.name+' · v'+p.version+' · priority '+p.priority+' — '+(reasons[p.reason]||p.reason),card);
             for(const c of p.criteria||[]){
               const field=current().fields.find(f=>f.key===c.key);
-              el('p',(c.matched?'✓ ':'✗ ')+(field?.label||c.key)+' · actual: '+JSON.stringify(c.actual)+' · expected: '+String(c.operator).toUpperCase()+' '+JSON.stringify(c.expected),card);
+              el('p',(c.matched?'✓ ':'✗ ')+(field?.label||c.key)+' · actual: '+JSON.stringify(c.actual)+' · expected: '+criterionDisplay(c.operator,c.expected),card);
             }
             if(!p.criteria?.length)el('p','Applies to all contexts',card);
           }
