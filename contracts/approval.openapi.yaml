@@ -542,6 +542,13 @@ components:
           type: "object"
           description: "Field names, expected types, and required fields are defined by the schema identified by code and schemaVersion. Use GET /api/schemas to discover registered schemas."
           additionalProperties: {}
+        draftId:
+          type: string
+          format: uuid
+          nullable: true
+        draftVersion:
+          type: integer
+          nullable: true
         signers:
           type: "array"
           items:
