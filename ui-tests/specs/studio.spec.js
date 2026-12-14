@@ -157,7 +157,8 @@ test('studio administration registers schema versions and restores typed fields'
   const schema={code,version:1,fields:[field]};
   await page.goto('/studio.html');
   await navigate(page,'Schemas');
-  await page.locator('details:has(#schema) summary').click();
+  await page.locator('details:has(#schema)').evaluate(details=>{details.open=true;});
+  await expect(page.locator('#schema')).toBeVisible();
   await page.locator('#schema').fill('{invalid json');
   await page.locator('#saveSchema').click();
   await expect(page.locator('#message')).not.toHaveText('OK');
@@ -245,7 +246,8 @@ async function campaignSetup(page,request,kind='USER',publish=true){
   };
   await page.goto('/studio.html');
   await nav('Schemas');
-  await page.locator('details:has(#schema) summary').click();
+  await page.locator('details:has(#schema)').evaluate(details=>{details.open=true;});
+  await expect(page.locator('#schema')).toBeVisible();
   await page.locator('#schema').fill(JSON.stringify({code,version:1,fields:[{key:'category',label:'Category',kind:'string',operators:['EQ','IN'],options:['A','B'],requiredInContext:true,requiredInRule:false}]}));
   await submit('#saveSchema','/api/schemas');
   await nav('Groups & signers');
@@ -784,7 +786,8 @@ test('VER-01 schema versions isolate published policies and workflow priorities'
   const c=await campaignSetup(page,request,'USER',false);
   const first=await selectionPolicy(page,c,'Schema one '+c.key,100,'A',c.alice);
   await c.nav('Schemas');
-  await page.locator('details:has(#schema) summary').click();
+  await page.locator('details:has(#schema)').evaluate(details=>{details.open=true;});
+  await expect(page.locator('#schema')).toBeVisible();
   await page.locator('#schema').fill(JSON.stringify({code:c.code,version:2,fields:[{key:'category',label:'Category',kind:'string',operators:['EQ','IN'],options:['A','B'],requiredInContext:true,requiredInRule:false}]}));
   await c.submit('#saveSchema','/api/schemas');
   await c.nav('Approval Policies');
