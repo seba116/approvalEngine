@@ -222,6 +222,24 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository)
             var test = row.ToBusinessCase();
             try
             {
+                if (test.WorkflowActions is not null)
+                {
+                    var input = new StartApprovalRequest(test.Input.Code, test.Input.SchemaVersion,
+                        test.Input.Context.ToDictionary(p => p.Key, p => ReadContextValue(p.Key, p.Value)),
+                        "regression-" + row.Id, "1", "regression");
+                    var result = await new ApprovalRequestService(approvalRepository)
+                        .RunScenario(input, q.DraftId, q.DraftVersion, test.WorkflowActions);
+                    var passedWorkflow = result.Checks.All(c => c.Passed)
+                        && (result.View.Status == RequestStatus.Approved) == test.ExpectedApproved;
+                    var workflowExecution = new TestExecutionRow
+                    {
+                        Id = Guid.NewGuid(), Customer = "demo", CaseId = row.Id, Case = row,
+                        Passed = passedWorkflow, DraftId = q.DraftId, DraftVersion = q.DraftVersion
+                    };
+                    workflowExecution.SetWorkflowResult(result);
+                    runs.Add(workflowExecution);
+                    continue;
+                }
                 // Capture the published baseline and compare the selected configuration to the expected decision.
                 var published = await Evaluate(test.Input);
                 var actual = q.DraftId.HasValue ? await Evaluate(test.Input, q.DraftId, q.DraftVersion) : published;
