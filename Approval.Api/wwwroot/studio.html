@@ -481,6 +481,11 @@
             renderContext();
             $('name').focus();
           });
+          if (['Draft','Published'].includes(r.status)) button(line,r.status==='Draft'?'Withdraw draft':'Retire policy',()=>run(async()=>{
+            if(!confirm('Withdraw '+p.name+' v'+r.version+'? Historical records will be retained.'))return;
+            await api('rules/'+r.id+'/'+r.version+'/retire','POST',{name:$('maker').value});
+            await refresh();
+          }));
           if (r.status === 'Draft') button(line, 'Publish', () => run(async() => {
             await api('rules/' + r.id + '/' + r.version + '/publish', 'POST', {
               name: $('checker').value
