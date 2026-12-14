@@ -451,11 +451,10 @@ components:
         op:
           $ref: "#/components/schemas/CriterionOperator"
         values:
-          description: "BETWEEN on numeric fields accepts one lower bound for an unbounded upper range, or two inclusive bounds."
           type: "array"
           minItems: 1
           items: {}
-          description: "Value types are defined by the registered schema field identified by key. BETWEEN requires two inclusive bounds. IN takes one or more values. Other operators require one value."
+          description: "Value types are defined by the registered schema field identified by key. BETWEEN requires two inclusive bounds, or one inclusive lower bound for an unbounded numeric range. IN takes one or more values. Other operators require one value."
     SignatureNode:
       type: "object"
       required:
