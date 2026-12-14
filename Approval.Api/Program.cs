@@ -32,7 +32,10 @@ using (var scope = app.Services.CreateScope())
     await DemoData.Initialize(scope.ServiceProvider.GetRequiredService<Store>(), ApprovalJson.CreateOptions());
 }
 
-app.UseDefaultFiles();
+var defaultFiles = new DefaultFilesOptions();
+defaultFiles.DefaultFileNames.Clear();
+defaultFiles.DefaultFileNames.Add("studio.html");
+app.UseDefaultFiles(defaultFiles);
 app.UseStaticFiles();
 app.MapControllers();
 app.Run();
