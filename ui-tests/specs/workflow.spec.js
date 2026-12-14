@@ -9,7 +9,7 @@ test('persistent ordered workflow rejects early signatures and survives reload',
   }});
   expect(draft.ok()).toBeTruthy();
   const rule=await draft.json();
-  await page.goto('/');
+  await page.goto('/index.html');
   await page.locator('#workflowDraft').selectOption(rule.id+'/'+rule.version);
   await page.locator('#workflowTree select').first().selectOption('Sequence');
   await page.getByRole('button',{name:'Add workflow step',exact:true}).click();
