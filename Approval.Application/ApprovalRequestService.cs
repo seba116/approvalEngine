@@ -198,16 +198,45 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
 
     public async Task<RequestView> Start(StartApprovalRequest input)
     {
+        await using var tx = await repository.BeginTransactionAsync();
+        var row = await Prepare(input);
+        repository.Add(row);
+        await repository.SaveChangesAsync();
+        await tx.CommitAsync();
+        return await View(row);
+    }
+
+    public async Task<RequestView> Simulate(StartApprovalRequest input, Guid? draftId, int? draftVersion, RequestCommand[] commands)
+    {
+        if (draftId.HasValue != draftVersion.HasValue || draftVersion is <= 0)
+            throw new ArgumentException("Draft identity and positive version must be supplied together");
+        if (commands.Length > 100) throw new ArgumentException("At most 100 simulation commands");
+        var row = await Prepare(input, draftId, draftVersion);
+        foreach (var command in commands)
+            await Transition(row, command);
+        return await View(row);
+    }
+
+    private async Task<ApprovalRequestRow> Prepare(StartApprovalRequest input, Guid? draftId = null, int? draftVersion = null)
+    {
         if (string.IsNullOrWhiteSpace(input.ResourceId) ||
             string.IsNullOrWhiteSpace(input.ResourceVersion) || string.IsNullOrWhiteSpace(input.Actor))
             throw new ArgumentException("Resource identity, version and actor are required");
-        await using var tx = await repository.BeginTransactionAsync();
         var schema = await repository.Find<SchemaRow>(input.Code, input.SchemaVersion)
             ?? throw new ArgumentException("Unknown schema");
         var context = ContextProcessor.Prepare(schema.ToSchema(), input.Context);
-        var rules = (await repository.List<RuleRow>(r => r.Customer == "demo" &&
-            r.Code == input.Code && r.SchemaVersion == input.SchemaVersion && r.Status == "Published"))
-            .Select(r => new RuleCandidate(r.Id, r.Version, r.Code, r.SchemaVersion, r.ToPolicy())).ToArray();
+        var rows = await repository.List<RuleRow>(r => r.Customer == "demo" &&
+            r.Code == input.Code && r.SchemaVersion == input.SchemaVersion && r.Status == "Published");
+        if (draftId.HasValue)
+        {
+            var draft = await repository.Find<RuleRow>(draftId.Value, draftVersion!.Value);
+            if (draft is null || draft.Customer != "demo" || draft.Code != input.Code ||
+                draft.SchemaVersion != input.SchemaVersion || draft.Status != "Draft")
+                throw new ArgumentException("Invalid draft");
+            rows.RemoveAll(r => r.Id == draft.Id);
+            rows.Add(draft);
+        }
+        var rules = rows.Select(r => new RuleCandidate(r.Id, r.Version, r.Code, r.SchemaVersion, r.ToPolicy())).ToArray();
         var selected = Engine.SelectPolicies(context, rules).ToArray();
         var selection = Engine.ExplainSelection(context, rules);
         if (selected.Length == 0) throw new ArgumentException("No matching policy");
@@ -237,10 +266,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             Events = [new RequestEventRow { Position = 0, CommandId = Guid.NewGuid(),
                 Action = "start", Actor = input.Actor, At = DateTimeOffset.UtcNow }]
         };
-        repository.Add(row);
-        await repository.SaveChangesAsync();
-        await tx.CommitAsync();
-        return await View(row);
+        return row;
     }
 
     private async Task<ApprovalRequestRow> Find(Guid id)
@@ -254,17 +280,25 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
 
     public async Task<RequestView> Apply(Guid id, RequestCommand command)
     {
-        if (command.CommandId == Guid.Empty || string.IsNullOrWhiteSpace(command.Actor))
-            throw new ArgumentException("Command ID and actor required");
         await using var tx = await repository.BeginTransactionAsync();
         var row = await Find(id);
+        await Transition(row, command);
+        await repository.SaveChangesAsync();
+        await tx.CommitAsync();
+        return await View(row);
+    }
+
+    private async Task Transition(ApprovalRequestRow row, RequestCommand command)
+    {
+        if (command.CommandId == Guid.Empty || string.IsNullOrWhiteSpace(command.Actor))
+            throw new ArgumentException("Command ID and actor required");
         var view = await View(row);
         var previous = view.Events.FirstOrDefault(e => e.CommandId == command.CommandId);
         if (previous is not null)
         {
             if (previous.Actor != command.Actor || previous.Action != command.Action || previous.StepId != command.StepId)
                 throw new InvalidOperationException("Command ID reused with different payload");
-            return view;
+            return;
         }
         if (row.Version != command.ExpectedVersion)
             throw new InvalidOperationException("Stale request version");
@@ -316,9 +350,6 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         row.Events.Add(new RequestEventRow { Position = row.Version, CommandId = command.CommandId,
             Action = command.Action, Actor = command.Actor, At = events[^1].At, StepId = command.StepId });
         row.Version++;
-        await repository.SaveChangesAsync();
-        await tx.CommitAsync();
-        return await View(row);
     }
 
     private static string Prefix(Guid id, int version) => $"{id:N}/{version}/";
