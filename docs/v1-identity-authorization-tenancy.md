@@ -1,6 +1,6 @@
 # M1.03 — Identity, authorization and tenant isolation
 
-Status: owner-approved architectural direction; implementation and security acceptance pending. Baseline b5534a800fa798dc3a177361abdd8830ecb59c6e, CI 49597304510 (152 tests). Governing issues #6 and #24.
+Status: owner-approved architecture implemented in the M1.03 branch. The current implementation and deployment limitations are described in [Secure host configuration](v1-secure-host-configuration.md); exact acceptance evidence and status are maintained in #24. Baseline b5534a800fa798dc3a177361abdd8830ecb59c6e, CI 49597304510 (152 tests). Governing issues #6 and #24.
 
 ## Approved constraints
 Native multi-tenancy, dedicated instance possible, portable cloud/on-premise deployment, interchangeable OIDC provider. One engine. No production exposure until mandatory controls pass. Preserve existing business semantics and historical attribution.
@@ -21,7 +21,7 @@ Native multi-tenancy, dedicated instance possible, portable cloud/on-premise dep
 4. Adapt Studio login and tenant selection, permission-aware controls, compatibility tests; server remains authoritative.
 5. Verify full CI and negative security scenarios before closing M1.03. Do not claim production readiness.
 
-## Acceptance matrix (planned, not run)
+## Acceptance matrix (requirements; see #24 for executed evidence)
 SEC-01 anonymous/invalid token; SEC-02 forged body actor; SEC-03 unauthorized publication; SEC-04 same principal maker/checker despite aliases; SEC-05 unauthorized/ineligible rejection; SEC-06 cross-tenant read/write/list/foreign-key/simulation/audit denial; SEC-07 admin without business authority; SEC-08 revoked membership/permission; SEC-09 isolated simulation; SEC-10 audited refusals and atomic accepted evidence. Add migration preservation, service principal and missing production configuration cases. Preserve 152 baseline tests; no silent weakening.
 
-Technical choices above are proposed implementation defaults, not completed security controls. Exact provider configuration, migration schema and permission mapping require implementation and verification. No source changes in this design checkpoint.
+The design text above records the original architectural proposal. The branch now includes the secure shared engine, tenant-qualified persistence and offline migration, API and Studio controls. Real provider registration, TLS deployment, historical identity reconciliation and production cutover must be verified separately; do not infer production readiness from automated repository acceptance.

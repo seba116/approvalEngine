@@ -150,6 +150,45 @@ public sealed class SecuredApiTests
     }
 
     [Fact]
+    public void MissingSecureIdentityConfigurationAndDemoProductionConnectionFailClosed()
+    {
+        using var host = new Host();
+        using var missing = host.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, c) =>
+            c.AddInMemoryCollection(new Dictionary<string, string?> { ["Approval:Issuer"] = "" })));
+        var missingError = Record.Exception(() => { using var client = missing.CreateClient(); });
+        Assert.NotNull(missingError);
+        Assert.Contains("Secure OIDC issuer", missingError.ToString());
+        using var unsafeDemo = host.WithWebHostBuilder(b => b.ConfigureAppConfiguration((_, c) =>
+            c.AddInMemoryCollection(new Dictionary<string, string?> { ["Approval:Mode"] = "Demo" })));
+        var demoError = Record.Exception(() => { using var client = unsafeDemo.CreateClient(); });
+        Assert.NotNull(demoError);
+        Assert.Contains("production Approval is forbidden", demoError.ToString());
+    }
+
+    [Fact]
+    public async Task ServicePrincipalHasOnlyItsExplicitTenantGrants()
+    {
+        using var host = new Host();
+        await host.Initialize();
+        var service = Guid.NewGuid();
+        await host.Write("INSERT INTO SecurityPrincipals(Id,Issuer,Subject,Kind) VALUES($id,$issuer,$subject,$kind)",
+            ("$id", service.ToString("D")), ("$issuer", Issuer), ("$subject", "integration-service"), ("$kind", (int)PrincipalKind.Service));
+        await host.Write("INSERT INTO SecurityMemberships(TenantId,PrincipalId,Active) VALUES($tenant,$id,1)",
+            ("$tenant", host.A.ToString("D")), ("$id", service.ToString("D")));
+        await host.Write("INSERT INTO SecurityGrants(TenantId,PrincipalId,Permission) VALUES($tenant,$id,$permission)",
+            ("$tenant", host.A.ToString("D")), ("$id", service.ToString("D")), ("$permission", (int)ApprovalPermission.ReadSchema));
+        using var caller = host.Client("integration-service", host.A);
+        Assert.Equal(HttpStatusCode.OK, (await caller.GetAsync("/api/schemas")).StatusCode);
+        var session = await caller.GetFromJsonAsync<JsonElement>("/auth/session");
+        Assert.Equal(service, session.GetProperty("principalId").GetGuid());
+        Assert.Single(session.GetProperty("tenants").EnumerateArray());
+        var schema = new Schema("service", 1, [new Field("amount", "Amount", FieldKind.Number, [CriterionOperator.Between], [])]);
+        Assert.Equal(HttpStatusCode.Forbidden, (await caller.PostAsJsonAsync("/api/schemas", schema, Json)).StatusCode);
+        using var wrongTenant = host.Client("integration-service", host.B);
+        Assert.Equal(HttpStatusCode.Forbidden, (await wrongTenant.GetAsync("/api/schemas")).StatusCode);
+    }
+
+    [Fact]
     public async Task SecureHostRejectsAnonymousWrongTokenAndWrongTenant()
     {
         using var host = new Host();
@@ -198,6 +237,7 @@ public sealed class SecuredApiTests
         var draft = await created.Content.ReadFromJsonAsync<JsonElement>();
         var id = draft.GetProperty("id").GetGuid();
         var publish = $"/api/rules/{id}/1/publish";
+        Assert.Equal(HttpStatusCode.BadRequest, (await other.PostAsJsonAsync(publish, new { name = host.Maker.ToString("D") })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await maker.PostAsJsonAsync(publish, new { name = host.Maker.ToString("D") })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync(publish, new { name = host.Outsider.ToString("D") })).StatusCode);
         (await checker.PostAsJsonAsync(publish, new { name = host.Checker.ToString("D") })).EnsureSuccessStatusCode();
@@ -213,6 +253,8 @@ public sealed class SecuredApiTests
         var url = $"/api/approval-requests/{requestId}";
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(url)).StatusCode);
         var cmdUrl = url + "/commands";
+        Assert.Equal(HttpStatusCode.NotFound, (await other.PostAsJsonAsync(cmdUrl,
+            new { commandId = Guid.NewGuid(), expectedVersion = 1, action = "sign", actor = host.Maker.ToString("D") })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync(cmdUrl,
             new { commandId = Guid.NewGuid(), expectedVersion = 1, action = "reject", actor = host.Outsider.ToString("D") })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync(cmdUrl,
@@ -229,6 +271,10 @@ public sealed class SecuredApiTests
             context = new { amount = 5 }, signers = new[] { host.Checker.ToString("D") } });
         simulation.EnsureSuccessStatusCode();
         Assert.True((await simulation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("approved").GetBoolean());
+        var foreignSimulation = await other.PostAsJsonAsync("/api/simulate", new { code = schema.Code, schemaVersion = 1,
+            context = new { amount = 5 }, signers = new[] { host.Checker.ToString("D") } });
+        foreignSimulation.EnsureSuccessStatusCode();
+        Assert.False((await foreignSimulation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("approved").GetBoolean());
         Assert.Equal(1L, await host.Count("SELECT COUNT(*) FROM ApprovalRequests"));
 
         // The persistent regression catalogue and its results are tenant-scoped;
