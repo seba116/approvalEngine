@@ -1,3 +1,5 @@
+using Approval.Application.Security;
+
 namespace Approval.Application;
 
 public enum RequestStatus { Pending, InProgress, Approved, Rejected, Cancelled, Expired }
@@ -116,8 +118,9 @@ public sealed class RequestEventRow
 
 }
 
-public sealed class ApprovalRequestService(IApprovalRepository repository)
+public sealed class ApprovalRequestService(IApprovalRepository repository, ApprovalExecutionScope? execution = null)
 {
+    private ApprovalExecutionScope Scope => execution ?? ApprovalExecutionScope.Demo;
     private async Task<RequestView> View(ApprovalRequestRow row)
     {
         var rules = new List<RuleCandidate>();
@@ -143,13 +146,14 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
     // Configuration is attached once to an unpublished policy version, then frozen by publication.
     public async Task ConfigureWorkflow(Guid ruleId, int version, RequestWorkflowNodeRow[] nodes)
     {
+        Scope.Demand(ApprovalPermission.EditPolicy);
         await using var tx = await repository.BeginTransactionAsync();
         var rule = await repository.Find<RuleRow>(ruleId, version);
-        if (rule is null || rule.Customer != "demo" || rule.Status != "Draft")
+        if (rule is null || rule.Customer != Scope.Customer || rule.Status != "Draft")
             throw new ArgumentException("Workflow configuration requires a draft policy");
         if (await repository.Find<PublishedWorkflowRow>(ruleId, version) is not null)
             throw new InvalidOperationException("Workflow already configured for this version");
-        ValidateWorkflow(nodes, rule.ToPolicy().Expression, (await repository.List<GroupRow>(g => g.Customer == "demo")).ToDictionary(g => g.Id, g => g.GetMembers()));
+        ValidateWorkflow(nodes, rule.ToPolicy().Expression, (await repository.List<GroupRow>(g => g.Customer == Scope.Customer)).ToDictionary(g => g.Id, g => g.GetMembers()));
         repository.Add(new PublishedWorkflowRow { RuleId = ruleId, RuleVersion = version, Nodes = nodes.ToList() });
         await repository.SaveChangesAsync();
         await tx.CommitAsync();
@@ -198,8 +202,10 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
 
     public async Task<RequestView> Start(StartApprovalRequest input)
     {
+        Scope.Demand(ApprovalPermission.StartRequest);
+        input = input with { Actor = Scope.AssertActor(input.Actor) };
         await using var tx = await repository.BeginTransactionAsync();
-        var row = await Prepare(input);
+        var row = await Prepare(input, requireAuthenticatedPolicy: Scope.Secured);
         repository.Add(row);
         await repository.SaveChangesAsync();
         await tx.CommitAsync();
@@ -208,6 +214,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
 
     public async Task<RequestView> Simulate(StartApprovalRequest input, Guid? draftId, int? draftVersion, RequestCommand[] commands)
     {
+        Scope.Demand(ApprovalPermission.Simulate);
         if (draftId.HasValue != draftVersion.HasValue || draftVersion is <= 0)
             throw new ArgumentException("Draft identity and positive version must be supplied together");
         if (commands.Length > 100) throw new ArgumentException("At most 100 simulation commands");
@@ -217,7 +224,8 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         return await View(row);
     }
 
-    private async Task<ApprovalRequestRow> Prepare(StartApprovalRequest input, Guid? draftId = null, int? draftVersion = null)
+    private async Task<ApprovalRequestRow> Prepare(StartApprovalRequest input, Guid? draftId = null, int? draftVersion = null,
+        bool requireAuthenticatedPolicy = false)
     {
         if (string.IsNullOrWhiteSpace(input.ResourceId) ||
             string.IsNullOrWhiteSpace(input.ResourceVersion) || string.IsNullOrWhiteSpace(input.Actor))
@@ -225,12 +233,14 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         var schema = await repository.Find<SchemaRow>(input.Code, input.SchemaVersion)
             ?? throw new ArgumentException("Unknown schema");
         var context = ContextProcessor.Prepare(schema.ToSchema(), input.Context);
-        var rows = await repository.List<RuleRow>(r => r.Customer == "demo" &&
+        var rows = await repository.List<RuleRow>(r => r.Customer == Scope.Customer &&
             r.Code == input.Code && r.SchemaVersion == input.SchemaVersion && r.Status == "Published");
+        if (requireAuthenticatedPolicy && rows.Any(r => !repository.HasAuthenticatedPublication(r)))
+            throw new InvalidOperationException("Published configuration requires authenticated identity reconciliation.");
         if (draftId.HasValue)
         {
             var draft = await repository.Find<RuleRow>(draftId.Value, draftVersion!.Value);
-            if (draft is null || draft.Customer != "demo" || draft.Code != input.Code ||
+            if (draft is null || draft.Customer != Scope.Customer || draft.Code != input.Code ||
                 draft.SchemaVersion != input.SchemaVersion || draft.Status != "Draft")
                 throw new ArgumentException("Invalid draft");
             rows.RemoveAll(r => r.Id == draft.Id);
@@ -240,7 +250,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         var selected = Engine.SelectPolicies(context, rules).ToArray();
         var selection = Engine.ExplainSelection(context, rules);
         if (selected.Length == 0) throw new ArgumentException("No matching policy");
-        var groups = (await repository.List<GroupRow>(g => g.Customer == "demo"))
+        var groups = (await repository.List<GroupRow>(g => g.Customer == Scope.Customer))
             .ToDictionary(g => g.Id, g => g.GetMembers());
         var definitions = await repository.List<PublishedWorkflowRow>();
         if (!selected.Any(rule => {
@@ -251,7 +261,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         })) throw new InvalidOperationException("No selected policy has a feasible approval path");
         var row = new ApprovalRequestRow
         {
-            Id = Guid.NewGuid(), ResourceId = input.ResourceId, ResourceVersion = input.ResourceVersion,
+            Id = Guid.NewGuid(), Customer = Scope.Customer, ResourceId = input.ResourceId, ResourceVersion = input.ResourceVersion,
             Version = 1, Status = RequestStatus.Pending,
             Code = context.Code, SchemaVersion = context.SchemaVersion,
             SelectionJson = System.Text.Json.JsonSerializer.Serialize(selection, ApprovalJson.CreateOptions()),
@@ -272,16 +282,24 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
     private async Task<ApprovalRequestRow> Find(Guid id)
     {
         var row = await repository.Find<ApprovalRequestRow>(id);
-        return row is not null && row.Customer == "demo" ? row :
+        return row is not null && row.Customer == Scope.Customer ? row :
             throw new KeyNotFoundException("Unknown approval request");
     }
 
-    public async Task<RequestView> Get(Guid id) => await View(await Find(id));
+    public async Task<RequestView> Get(Guid id)
+    {
+        Scope.Demand(ApprovalPermission.ReadRequest);
+        return await View(await Find(id));
+    }
 
     public async Task<RequestView> Apply(Guid id, RequestCommand command)
     {
+        Scope.DemandCommand(command.Action);
+        command = command with { Actor = Scope.AssertActor(command.Actor) };
         await using var tx = await repository.BeginTransactionAsync();
         var row = await Find(id);
+        if (Scope.Secured && !repository.HasTrustedRequestIdentity(row))
+            throw new UnauthorizedAccessException("Historical request requires explicit identity reconciliation.");
         await Transition(row, command);
         await repository.SaveChangesAsync();
         await tx.CommitAsync();
@@ -290,6 +308,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
 
     public async Task<WorkflowTestResult> RunScenario(StartApprovalRequest input, Guid? draftId, int? draftVersion, WorkflowTestAction[] actions)
     {
+        Scope.Demand(ApprovalPermission.RunTests);
         if (actions.Length > 100) throw new ArgumentException("Maximum 100 scenario actions");
         var row = await Prepare(input, draftId, draftVersion);
         var checks = new List<WorkflowTestCheck>();
@@ -310,6 +329,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
             try { await Transition(row, new RequestCommand(Guid.NewGuid(), row.Version, action.Action, action.Actor, step)); }
             catch (ArgumentException e) { error = e.Message; }
             catch (InvalidOperationException e) { error = e.Message; }
+            catch (UnauthorizedAccessException e) { error = e.Message; }
             var accepted = error is null;
             var passed = accepted == action.ExpectedAccepted && row.Status.ToString() == action.ExpectedStatus
                 && (accepted || row.Version == before.Version);
@@ -370,13 +390,30 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
                 workflows.Any(w => Workflow.IsComplete(w, history, snapshot.Groups, Final(w)))
                 ? RequestStatus.Approved : RequestStatus.InProgress;
         }
-        else row.Status = command.Action switch
+        else
+        {
+            if (Scope.Secured && command.Action == "reject")
+            {
+                var explicitRules = row.Rules.Where(r => r.WorkflowNodes.Count > 0)
+                    .Select(r => (r.RuleId, r.RuleVersion)).ToHashSet();
+                var legacyEligible = command.StepId is null && snapshot.Rules
+                    .Where(r => !explicitRules.Contains((r.Id, r.Version)))
+                    .Any(r => Eligible(r.Policy.Expression!, command.Actor, snapshot.Groups));
+                var history = view.Events.Where(e => e.Action == "sign" && e.StepId != null)
+                    .Select(e => new WorkflowSignature(e.StepId!, e.Actor)).ToArray();
+                var workflowEligible = (view.Workflows ?? []).Any(w => Workflow.ActiveSteps(w, history, snapshot.Groups)
+                    .Any(n => (command.StepId is null || n.Id == command.StepId) && Eligible(n.Requirement!, command.Actor, snapshot.Groups)));
+                if (!legacyEligible && !workflowEligible)
+                    throw new UnauthorizedAccessException("Actor is not eligible to reject this request.");
+            }
+            row.Status = command.Action switch
         {
             "reject" => RequestStatus.Rejected,
             "cancel" => RequestStatus.Cancelled,
             "expire" => RequestStatus.Expired,
             _ => throw new ArgumentException("Unknown command")
         };
+        }
         row.Events.Add(new RequestEventRow { Position = row.Version, CommandId = command.CommandId,
             Action = command.Action, Actor = command.Actor, At = events[^1].At, StepId = command.StepId });
         row.Version++;
@@ -405,8 +442,8 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         return Build(rows.Single(n => n.ParentId == null));
     }
 
-    private static bool Eligible(Node node, string actor, Dictionary<string, string[]> groups) =>
-        node.Type switch
+    private static bool Eligible(Node? node, string actor, Dictionary<string, string[]> groups) =>
+        node?.Type switch
         {
             SignatureNodeType.User => node.Target == actor,
             SignatureNodeType.NOf or SignatureNodeType.AllOf =>

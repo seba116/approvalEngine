@@ -23,7 +23,8 @@ module.exports = defineConfig({
     reuseExistingServer: false,
     timeout: 120000,
     env: {
-      ConnectionStrings__Approval: 'Data Source=' + path.join(os.tmpdir(), 'approval-ui-' + process.pid + '-' + Date.now() + '.db')
+      Approval__Mode: 'Demo',
+      ConnectionStrings__DemoApproval: 'Data Source=' + path.join(os.tmpdir(), 'approval-ui-' + process.pid + '-' + Date.now() + '.db')
     }
   }
 });

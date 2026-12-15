@@ -192,11 +192,55 @@
         return e
       }
 
+      // Studio uses a server-managed OIDC session. Demo mode is reported
+      // by the server, not chosen from browser input.
+      let authenticatedSession;
+      async function initAuthentication(){
+        const response=await fetch('/auth/session',{credentials:'same-origin',cache:'no-store'});
+        if(response.ok){
+          const session=await response.json();
+          if(session.mode==='Demo') return authenticatedSession=session;
+          const panel=document.createElement('div');panel.setAttribute('role','region');panel.setAttribute('aria-label','Authenticated tenant');
+          panel.style.cssText='padding:10px;background:#eef3f8;color:#182a3a;position:sticky;top:0;z-index:20';
+          document.body.prepend(panel);
+          const title=document.createElement('strong');title.textContent='Authenticated workspace ';panel.append(title);
+          const label=document.createElement('label');label.textContent='Tenant ';panel.append(label);
+          const picker=document.createElement('select');label.append(picker);
+          const none=document.createElement('option');none.value='';none.textContent='Select a tenant';picker.append(none);
+          for(const tenant of session.tenants){const option=document.createElement('option');option.value=tenant.id;option.textContent=tenant.name;picker.append(option);}
+          const saved=sessionStorage.getItem('approvalTenant');
+          session.tenant=session.tenants.find(t=>t.id===saved)||null;
+          picker.value=session.tenant?.id||'';
+          picker.onchange=()=>{sessionStorage.setItem('approvalTenant',picker.value);location.reload();};
+          const signout=document.createElement('button');signout.textContent='Sign out';signout.onclick=async()=>{
+            const result=await fetch('/auth/logout',{method:'POST',headers:{'X-Approval-CSRF':session.csrf},credentials:'same-origin'});
+            if(result.ok){sessionStorage.removeItem('approvalTenant');location.reload();}
+          };panel.append(signout);
+          for(const id of ['maker','checker','requestActor']){const field=document.getElementById(id);if(field){field.value=session.principalId;field.readOnly=true;}}
+          authenticatedSession=session;
+          const required={saveSchema:'ManageSchema',newSchema:'ManageSchema',saveGroup:'ManageGroup',saveRule:'EditPolicy',
+            newRule:'EditPolicy',saveWorkflow:'EditPolicy',designPolicyWorkflow:'EditPolicy',simulate:'Simulate',
+            startRequest:'StartRequest',loadRequest:'ReadRequest',saveTest:'ManageTests',refreshTests:'ReadTests',runSuite:'RunTests',runAllTests:'RunTests'};
+          for(const [id,permission] of Object.entries(required)){const control=document.getElementById(id);if(control&&!allows(permission))control.disabled=true;}
+          const scenarios=document.getElementById('runWorkflowCases');if(scenarios){scenarios.disabled=true;scenarios.title='Built-in persistent scenarios are restricted to the isolated demo host.';}
+          if(!session.tenant){const help=document.createElement('span');help.textContent=' Select a tenant to continue.';panel.append(help);}
+          return session;
+        }
+        const panel=document.createElement('div');panel.setAttribute('role','status');
+        panel.style.cssText='padding:12px;background:#eef3f8;color:#182a3a;position:sticky;top:0;z-index:20';
+        const login=document.createElement('a');login.href='/auth/login';login.textContent='Sign in to Approval Studio';panel.append(login);document.body.prepend(panel);
+        return authenticatedSession={mode:'Secure',tenant:null};
+      }
+      function allows(permission){return authenticatedSession?.mode==='Demo'||!!authenticatedSession?.tenant?.permissions.includes(permission);}
+      const authReady=initAuthentication();
       async function api(path, method = 'GET', body) {
+        const security=await authReady;
+        if(security.mode!=='Demo'&&!security.tenant)throw Error('Sign in and select a tenant.');
+        const securityHeaders=security.mode==='Demo'?{}:{'X-Approval-Tenant':security.tenant.id,'X-Approval-CSRF':security.csrf};
         let r = await fetch('/api/' + path, {
           method,
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',...securityHeaders
           },
           body: body === undefined ? undefined : JSON.stringify(body)
         });
@@ -231,6 +275,7 @@
       }
 
       function renderCriteria() {
+        if(!current()){$('criteria').replaceChildren();return;}
         for (let f of current().fields.filter(f => f.requiredInRule)) if (!criteria.some(c => c.key === f.key)) criteria.push({
           key: f.key,
           op: f.operators.includes('BETWEEN') ? 'BETWEEN' : f.operators[0],
@@ -336,6 +381,7 @@
 
       function renderContext() {
         const schema = current();
+        if(!schema){$('context').replaceChildren();return;}
         $('simulationScope').textContent = 'Published rules for ' + schema.code + ' v' + schema.version;
         simulationRequest++;
         clearDecision();
@@ -359,6 +405,7 @@
       }
 
       function renderRules() {
+        if(!current()){$('rules').replaceChildren();$('rulesScope').textContent='No schema selected';return;}
         const code = current().code;
         const host = $('rules');
         const rows = ruleRows.filter(rule => rule.code === code);
@@ -391,7 +438,8 @@
 
       async function refresh() {
         const previous = current();
-        [schemas, groups, ruleRows] = await Promise.all([api('schemas'), api('groups'), api('rules')]);
+        await authReady;
+        [schemas, groups, ruleRows] = await Promise.all([allows('ReadSchema')?api('schemas'):[], allows('ReadGroup')?api('groups'):{}, allows('ReadPolicy')?api('rules'):[]]);
         $('type').replaceChildren();
         schemas.forEach((schema, index) => {
           const option = el('option', schema.code + ' v' + schema.version, $('type'));
@@ -510,7 +558,9 @@
       }
 
       async function refreshTests() {
-        let cases = await api('test-cases'), rows = await api('rules'), history = await api('test-executions');
+        await authReady;
+        if(!allows('ReadTests'))return;
+        let cases = await api('test-cases'), rows = allows('ReadPolicy')?await api('rules'):[], history = await api('test-executions');
         let draft = $('testDraft'), old = draft.value;
         draft.replaceChildren();
         let base = el('option', 'Published', draft);

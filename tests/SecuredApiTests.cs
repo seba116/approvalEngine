@@ -1,0 +1,234 @@
+using Approval;
+using Approval.Application;
+using Approval.Application.Security;
+using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
+using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
+using Microsoft.Data.Sqlite;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using Microsoft.IdentityModel.Protocols;
+using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using Microsoft.IdentityModel.Tokens;
+using System.IdentityModel.Tokens.Jwt;
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using Xunit;
+
+public sealed class SecuredApiTests
+{
+    private const string Issuer = "https://identity.example.test";
+    private const string Audience = "approval-api";
+    private static readonly SymmetricSecurityKey Key = new(Encoding.UTF8.GetBytes("test-only-signing-key-with-at-least-32-bytes!"));
+    private static readonly System.Text.Json.JsonSerializerOptions Json = ApprovalJson.CreateOptions();
+
+    private sealed class Host : WebApplicationFactory<Program>
+    {
+        private readonly string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".db");
+        public string Cs => new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, ForeignKeys = true }.ToString();
+        public Guid A { get; } = Guid.NewGuid();
+        public Guid B { get; } = Guid.NewGuid();
+        public Guid Maker { get; } = Guid.NewGuid();
+        public Guid Checker { get; } = Guid.NewGuid();
+        public Guid Outsider { get; } = Guid.NewGuid();
+
+        protected override void ConfigureWebHost(IWebHostBuilder builder)
+        {
+            builder.UseEnvironment("Production");
+            builder.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["Approval:Mode"] = "Secure", ["ConnectionStrings:Approval"] = Cs,
+                ["Approval:Authority"] = Issuer, ["Approval:Issuer"] = Issuer,
+                ["Approval:Audience"] = Audience, ["Approval:StudioClientId"] = "approval-studio"
+            }));
+            // Real JWT handler and signature/issuer/audience validation; replace
+            // only discovery with local deterministic test metadata/signing key.
+            builder.ConfigureTestServices(services => services.PostConfigure<JwtBearerOptions>(
+                JwtBearerDefaults.AuthenticationScheme, o =>
+                {
+                    var config = new OpenIdConnectConfiguration { Issuer = Issuer };
+                    config.SigningKeys.Add(Key);
+                    o.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(config);
+                    o.TokenValidationParameters.IssuerSigningKey = Key;
+                    o.TokenValidationParameters.ValidAlgorithms = [SecurityAlgorithms.HmacSha256];
+                }));
+        }
+
+        public async Task Initialize()
+        {
+            using var start = CreateClient();
+            foreach (var tenant in new[] { A, B })
+                await Write("INSERT INTO SecurityTenants(Id,Name) VALUES ($id,$id)", ("$id", tenant.ToString("D")));
+            foreach (var (id, subject) in new[] { (Maker, "maker"), (Checker, "checker"), (Outsider, "outsider") })
+                await Write("INSERT INTO SecurityPrincipals(Id,Issuer,Subject,Kind) VALUES ($id,$issuer,$subject,1)",
+                    ("$id", id.ToString("D")), ("$issuer", Issuer), ("$subject", subject));
+            await Grant(Maker, A, Enum.GetValues<ApprovalPermission>());
+            await Grant(Maker, B, Enum.GetValues<ApprovalPermission>());
+            await Grant(Checker, A, [ApprovalPermission.ReadPolicy, ApprovalPermission.PublishPolicy,
+                ApprovalPermission.RetirePolicy, ApprovalPermission.ReadRequest, ApprovalPermission.SignRequest, ApprovalPermission.RejectRequest]);
+            await Grant(Outsider, A, [ApprovalPermission.ReadRequest, ApprovalPermission.SignRequest, ApprovalPermission.RejectRequest]);
+        }
+
+        private async Task Grant(Guid principal, Guid tenant, IEnumerable<ApprovalPermission> grants)
+        {
+            await Write("INSERT INTO SecurityMemberships(TenantId,PrincipalId,Active) VALUES($tenant,$id,1)",
+                ("$tenant", tenant.ToString("D")), ("$id", principal.ToString("D")));
+            foreach (var grant in grants)
+                await Write("INSERT INTO SecurityGrants(TenantId,PrincipalId,Permission) VALUES($tenant,$id,$permission)",
+                    ("$tenant", tenant.ToString("D")), ("$id", principal.ToString("D")), ("$permission", (int)grant));
+        }
+
+        public HttpClient Client(string? subject = null, Guid? tenant = null, string issuer = Issuer, string audience = Audience,
+            SecurityKey? key = null)
+        {
+            var c = CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+            if (subject is not null)
+            {
+                var token = new JwtSecurityToken(issuer, audience, [new Claim("sub", subject)],
+                    DateTime.UtcNow.AddMinutes(-1), DateTime.UtcNow.AddMinutes(5),
+                    new SigningCredentials(key ?? Key, SecurityAlgorithms.HmacSha256));
+                c.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", new JwtSecurityTokenHandler().WriteToken(token));
+            }
+            if (tenant.HasValue) c.DefaultRequestHeaders.Add("X-Approval-Tenant", tenant.Value.ToString("D"));
+            return c;
+        }
+
+        public async Task<long> Count(string sql)
+        {
+            await using var db = new SqliteConnection(Cs);
+            await db.OpenAsync();
+            await using var cmd = db.CreateCommand();
+            cmd.CommandText = sql;
+            return Convert.ToInt64(await cmd.ExecuteScalarAsync());
+        }
+
+        public async Task Write(string sql, params (string Name, object Value)[] parameters)
+        {
+            await using var db = new SqliteConnection(Cs);
+            await db.OpenAsync();
+            await using var cmd = db.CreateCommand();
+            cmd.CommandText = sql;
+            foreach (var (name, value) in parameters) cmd.Parameters.AddWithValue(name, value);
+            await cmd.ExecuteNonQueryAsync();
+        }
+
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing) File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public async Task SecureHostRejectsAnonymousWrongTokenAndWrongTenant()
+    {
+        using var host = new Host();
+        await host.Initialize();
+        using var anonymous = host.Client();
+        Assert.Equal(HttpStatusCode.Unauthorized, (await anonymous.GetAsync("/api/schemas")).StatusCode);
+        using var badIssuer = host.Client("maker", host.A, "https://wrong.example.test");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await badIssuer.GetAsync("/api/schemas")).StatusCode);
+        using var badAudience = host.Client("maker", host.A, audience: "approval-studio");
+        Assert.Equal(HttpStatusCode.Unauthorized, (await badAudience.GetAsync("/api/schemas")).StatusCode);
+        using var badSignature = host.Client("maker", host.A, key: new SymmetricSecurityKey(new byte[64]));
+        Assert.Equal(HttpStatusCode.Unauthorized, (await badSignature.GetAsync("/api/schemas")).StatusCode);
+        using var unknown = host.Client("unregistered", host.A);
+        Assert.Equal(HttpStatusCode.Forbidden, (await unknown.GetAsync("/api/schemas")).StatusCode);
+        using var missingTenant = host.Client("maker");
+        Assert.Equal(HttpStatusCode.Forbidden, (await missingTenant.GetAsync("/api/schemas")).StatusCode);
+        using var wrongMembership = host.Client("checker", host.B);
+        Assert.Equal(HttpStatusCode.Forbidden, (await wrongMembership.GetAsync("/api/rules")).StatusCode);
+        using var valid = host.Client("maker", host.A);
+        Assert.Empty((await valid.GetFromJsonAsync<JsonElement>("/api/schemas")).EnumerateArray());
+        var session = await valid.GetFromJsonAsync<JsonElement>("/auth/session");
+        Assert.Equal(host.Maker.ToString("D"), session.GetProperty("principalId").GetString());
+        Assert.Equal(2, session.GetProperty("tenants").GetArrayLength());
+        Assert.True(await host.Count("SELECT COUNT(*) FROM SecurityRefusals") >= 7);
+    }
+
+    [Fact]
+    public async Task AuthenticatedPolicyAndRequestLifecyclePreservesScopeAndSeparation()
+    {
+        using var host = new Host();
+        await host.Initialize();
+        using var maker = host.Client("maker", host.A);
+        using var checker = host.Client("checker", host.A);
+        using var outsider = host.Client("outsider", host.A);
+        using var other = host.Client("maker", host.B);
+        var schema = new Schema("invoice", 1, [new Field("amount", "Amount", FieldKind.Number, [CriterionOperator.Between], [])]);
+        (await maker.PostAsJsonAsync("/api/schemas", schema, Json)).EnsureSuccessStatusCode();
+        (await other.PostAsJsonAsync("/api/schemas", schema with { Fields = [new Field("amount", "Other", FieldKind.Number, [CriterionOperator.Between], [])] }, Json)).EnsureSuccessStatusCode();
+        (await maker.PutAsJsonAsync("/api/groups/reviewers", new[] { host.Checker.ToString("D") })).EnsureSuccessStatusCode();
+        var policy = new Policy("Review", 0, [], new Node(SignatureNodeType.User, host.Checker.ToString("D")));
+        Assert.Equal(HttpStatusCode.Forbidden, (await maker.PostAsJsonAsync("/api/rules",
+            new { code = schema.Code, schemaVersion = 1, policy, actor = host.Checker.ToString("D") }, Json)).StatusCode);
+        var created = await maker.PostAsJsonAsync("/api/rules",
+            new { code = schema.Code, schemaVersion = 1, policy, actor = host.Maker.ToString("D") }, Json);
+        created.EnsureSuccessStatusCode();
+        var draft = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var id = draft.GetProperty("id").GetGuid();
+        var publish = $"/api/rules/{id}/1/publish";
+        Assert.Equal(HttpStatusCode.Forbidden, (await maker.PostAsJsonAsync(publish, new { name = host.Maker.ToString("D") })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync(publish, new { name = host.Outsider.ToString("D") })).StatusCode);
+        (await checker.PostAsJsonAsync(publish, new { name = host.Checker.ToString("D") })).EnsureSuccessStatusCode();
+        Assert.Empty((await other.GetFromJsonAsync<JsonElement>("/api/rules")).EnumerateArray());
+        Assert.Equal(1L, await host.Count("SELECT COUNT(*) FROM Rules WHERE Status='Published' AND MakerPrincipalId IS NOT NULL AND CheckerPrincipalId IS NOT NULL"));
+
+        var input = new { code = schema.Code, schemaVersion = 1, context = new { amount = 5 },
+            resourceId = "invoice-1", resourceVersion = "1", actor = host.Maker.ToString("D") };
+        var start = await maker.PostAsJsonAsync("/api/approval-requests", input);
+        start.EnsureSuccessStatusCode();
+        var view = await start.Content.ReadFromJsonAsync<JsonElement>();
+        var requestId = view.GetProperty("id").GetGuid();
+        var url = $"/api/approval-requests/{requestId}";
+        Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(url)).StatusCode);
+        var cmdUrl = url + "/commands";
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync(cmdUrl,
+            new { commandId = Guid.NewGuid(), expectedVersion = 1, action = "reject", actor = host.Outsider.ToString("D") })).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync(cmdUrl,
+            new { commandId = Guid.NewGuid(), expectedVersion = 1, action = "sign", actor = host.Checker.ToString("D") })).StatusCode);
+        var signed = await checker.PostAsJsonAsync(cmdUrl,
+            new { commandId = Guid.NewGuid(), expectedVersion = 1, action = "sign", actor = host.Checker.ToString("D") });
+        signed.EnsureSuccessStatusCode();
+        Assert.Equal("Approved", (await signed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+
+        var simulation = await maker.PostAsJsonAsync("/api/simulate", new { code = schema.Code, schemaVersion = 1,
+            context = new { amount = 5 }, signers = new[] { host.Checker.ToString("D") } });
+        simulation.EnsureSuccessStatusCode();
+        Assert.True((await simulation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("approved").GetBoolean());
+        Assert.Equal(1L, await host.Count("SELECT COUNT(*) FROM ApprovalRequests"));
+        await host.Write("DELETE FROM SecurityGrants WHERE TenantId=$tenant AND PrincipalId=$principal AND Permission=$permission",
+            ("$tenant", host.A.ToString("D")), ("$principal", host.Checker.ToString("D")), ("$permission", (int)ApprovalPermission.RetirePolicy));
+        Assert.Equal(HttpStatusCode.Forbidden, (await checker.PostAsJsonAsync($"/api/rules/{id}/1/retire",
+            new { name = host.Checker.ToString("D") })).StatusCode);
+        (await maker.PostAsJsonAsync($"/api/rules/{id}/1/retire", new { name = host.Maker.ToString("D") })).EnsureSuccessStatusCode();
+        Assert.True(await host.Count("SELECT COUNT(*) FROM Audit WHERE ActorPrincipalId IS NOT NULL") >= 6);
+        Assert.True(await host.Count("SELECT COUNT(*) FROM SecurityRefusals") >= 6);
+    }
+
+    [Fact]
+    public async Task CookieCommandsRequireAntiforgeryEvenForAnAuthenticatedPrincipal()
+    {
+        using var host = new Host();
+        await host.Initialize();
+        using var cookie = host.Client(tenant: host.A);
+        var scheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        var options = host.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme);
+        var identity = new ClaimsIdentity([new Claim("approval:issuer", Issuer), new Claim("approval:subject", "maker")], scheme);
+        var ticket = options.TicketDataFormat.Protect(new AuthenticationTicket(new ClaimsPrincipal(identity),
+            new AuthenticationProperties { ExpiresUtc = DateTimeOffset.UtcNow.AddMinutes(5) }, scheme));
+        cookie.DefaultRequestHeaders.Add("Cookie", options.Cookie.Name + "=" + ticket);
+        Assert.Equal(HttpStatusCode.OK, (await cookie.GetAsync("/api/schemas")).StatusCode);
+        var schema = new Schema("forged", 1, []);
+        Assert.Equal(HttpStatusCode.Forbidden, (await cookie.PostAsJsonAsync("/api/schemas", schema, Json)).StatusCode);
+        Assert.Equal(0L, await host.Count("SELECT COUNT(*) FROM Schemas"));
+    }
+}

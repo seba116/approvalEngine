@@ -72,6 +72,7 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
 
         requests.ToTable("ApprovalRequests");
         requests.Property(x => x.Version).IsConcurrencyToken();
+        if (tenantKeys) requests.Property<bool>("TrustedIdentity").HasDefaultValue(false);
         requests.HasIndex(K("Customer", "ResourceId", "ResourceVersion"));
 
         requests.HasOne<SchemaRow>().WithMany().HasForeignKey(K("Code", "SchemaVersion")).OnDelete(DeleteBehavior.Restrict);

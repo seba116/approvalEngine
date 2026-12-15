@@ -194,6 +194,7 @@ public static class TenantBusinessKeyMigration
             newColumns.Remove("CheckerPrincipalId");
         }
         if (table == "Audit") newColumns.Remove("ActorPrincipalId");
+        if (table == "ApprovalRequests") newColumns.Remove("TrustedIdentity");
         if (!oldColumns.SetEquals(newColumns))
             throw new InvalidOperationException($"Unexpected columns in legacy table {table}; explicit migration required.");
 

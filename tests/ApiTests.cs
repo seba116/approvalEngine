@@ -19,7 +19,7 @@ public class ApiTests
         {
             builder.UseEnvironment("Production");
             builder.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(
-                new Dictionary<string, string?> { { "ConnectionStrings:Approval", "Data Source=" + path + ";Pooling=False" } }));
+                new Dictionary<string, string?> { { "Approval:Mode", "Demo" }, { "ConnectionStrings:DemoApproval", "Data Source=" + path + ";Pooling=False" } }));
         }
         protected override void Dispose(bool disposing)
         {
