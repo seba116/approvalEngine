@@ -1,0 +1,61 @@
+# V1 browser regression baseline
+
+Source: CI #414, main 8ad2218c42300af364454f90fcbd59ecd0434181, job 151980003442. All 57 passed. Classic retirement requires equivalent business coverage; approval.spec.js scenarios must be individually assessed, not silently deleted.
+
+- 1 specs/approval.spec.js:32:1 › approval flow controls the rule list and simulator fields
+- 2 specs/approval.spec.js:57:1 › payment boundary and high priority cannot fall back
+- 3 specs/approval.spec.js:70:1 › alternative payment path requires distinct signers
+- 4 specs/approval.spec.js:80:1 › document schema renders typed controls and distinct legal approval
+- 5 specs/approval.spec.js:93:1 › business test replay preserves numeric, text, and boolean inputs
+- 6 specs/approval.spec.js:123:1 › criteria editor changes operators and removes criteria
+- 7 specs/approval.spec.js:156:1 › recursive expression supports AND OR USER N_OF ALL_OF
+- 8 specs/approval.spec.js:189:1 › invalid rule shows validation feedback
+- 9 specs/approval.spec.js:196:1 › platform schema and corporate group persist and drive new rule lifecycle
+- 10 specs/studio.spec.js:11:1 › unified navigation exposes configuration and testing without classic link
+- 11 specs/studio.spec.js:25:1 › studio renders nested combination rules inside approval steps
+- 12 specs/studio.spec.js:53:1 › studio captures complex sequence parallel alternative workflow
+- 13 specs/studio.spec.js:97:1 › studio execution captures ordered progress
+- 14 specs/studio.spec.js:159:1 › studio administration registers schema versions and restores typed fields
+- 15 specs/studio.spec.js:194:1 › studio administration persists isolated overlapping signer groups and membership updates
+- 16 specs/studio.spec.js:294:1 › POL-01 UI policy creation publication and reload
+- 17 specs/studio.spec.js:304:3 › EXE approval execution USER
+- 18 specs/studio.spec.js:304:3 › EXE approval execution N_OF
+- 19 specs/studio.spec.js:304:3 › EXE approval execution ALL_OF
+- 20 specs/studio.spec.js:317:1 › SIG-01 unauthorized signer cannot approve
+- 21 specs/studio.spec.js:324:1 › SIG-02 repeated signer cannot satisfy two distinct signatures
+- 22 specs/studio.spec.js:333:1 › AUD-01 restore completed request context and actor history
+- 23 specs/studio.spec.js:345:1 › UX-01 unknown request shows meaningful failure
+- 24 specs/studio.spec.js:354:1 › REG-01 save and execute isolated regression suite through UI
+- 25 specs/studio.spec.js:370:1 › POL-02 create a new policy version through Studio
+- 26 specs/studio.spec.js:381:1 › SIG-03 rejected request cannot subsequently be approved
+- 27 specs/studio.spec.js:396:1 › SIG-04 stale concurrent command cannot overwrite accepted signature
+- 28 specs/studio.spec.js:408:1 › AUD-02 in-progress threshold request survives reload
+- 29 specs/studio.spec.js:420:1 › UX-02 request administration fits tablet viewport
+- 30 specs/studio.spec.js:431:3 › WF execution Sequence with independent UI configuration
+- 31 specs/studio.spec.js:431:3 › WF execution Parallel with independent UI configuration
+- 32 specs/studio.spec.js:431:3 › WF execution Alternative with independent UI configuration
+- 33 specs/studio.spec.js:470:1 › SIG-05 replay identical command without extra signature
+- 34 specs/studio.spec.js:570:1 › WF-04 combined sequence parallel alternative with overlapping groups
+- 35 specs/studio.spec.js:574:1 › SIG-08 overlapping signer cannot complete two cumulative requirements
+- 36 specs/studio.spec.js:578:1 › SIG-06 delayed command locks request controls and prevents duplicate submission
+- 37 specs/studio.spec.js:601:1 › SIG-07 stale Studio command refreshes state without automatic retry
+- 38 specs/studio.spec.js:617:1 › AUD-03 real API process restart preserves ordered workflow and command idempotency
+- 39 specs/studio.spec.js:757:3 › POL selection priority resolves published matching workflows
+- 40 specs/studio.spec.js:757:3 › POL selection tie resolves published matching workflows
+- 41 specs/studio.spec.js:757:3 › POL selection unmatched resolves published matching workflows
+- 42 specs/studio.spec.js:791:1 › VER-01 schema versions isolate published policies and workflow priorities
+- 43 specs/studio.spec.js:818:1 › VER-02 publishing a revised policy preserves existing request workflow
+- 44 specs/studio.spec.js:857:1 › REG-WF-01 catalogue replays independent workflow twice
+- 45 specs/studio.spec.js:877:1 › unified designer saves autonomous workflow with local rules only
+- 46 specs/studio.spec.js:939:1 › autonomous designer blocks an empty local combination rule
+- 47 specs/studio.spec.js:953:1 › visual schema editor creates and versions fields without advanced JSON
+- 48 specs/studio.spec.js:988:1 › shared signature editor supports nested combinations in both policy modes
+- 49 specs/studio.spec.js:1007:1 › autonomous canvas reorders existing steps without losing signature requirements
+- 50 specs/studio.spec.js:1025:1 › autonomous regression catalogue runs simple and nested workflows in batch
+- 51 specs/studio.spec.js:1046:1 › autonomous nested canvas supports moving approvals between branches and prevents cycles
+- 52 specs/studio.spec.js:1075:1 › expanded autonomous designer restores navigation and preserves local signature editing
+- 53 specs/studio.spec.js:1097:1 › business user creates schema and nested workflow publishes and approves entirely through UI
+- 54 specs/studio.spec.js:1181:1 › policy selection explains exclusions in both modes and survives workflow reload
+- 55 specs/studio.spec.js:1236:1 › draft simulation uses shared execution without publication or operational request
+- 56 specs/studio.spec.js:1291:1 › business workflow test case is authored graphically and replayed from server history
+- 57 specs/workflow.spec.js:3:1 › persistent ordered workflow rejects early signatures and survives reload
