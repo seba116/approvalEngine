@@ -128,6 +128,17 @@ public sealed class SecuredApiTests
     }
 
     [Fact]
+    public async Task NativeSqliteVersionIncludesCve20256965Fix()
+    {
+        await using var db = new SqliteConnection("Data Source=:memory:");
+        await db.OpenAsync();
+        await using var command = db.CreateCommand();
+        command.CommandText = "SELECT sqlite_version()";
+        var version = (string)(await command.ExecuteScalarAsync())!;
+        Assert.True(Version.Parse(version) >= new Version(3, 50, 2), "Unsafe native SQLite version: " + version);
+    }
+
+    [Fact]
     public async Task SecureHostRejectsAnonymousWrongTokenAndWrongTenant()
     {
         using var host = new Host();

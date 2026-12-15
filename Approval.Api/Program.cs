@@ -88,6 +88,18 @@ builder.Services.AddAuthentication("Approval")
     .AddOpenIdConnect(OpenIdConnectDefaults.AuthenticationScheme, o =>
     {
         o.SignInScheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        // ASP.NET may initialize remote authentication handlers on every request
+        // even in demo mode. A static disabled configuration prevents validation
+        // of a nonexistent real provider and prohibits all remote callbacks.
+        if (builder.Configuration["Approval:Mode"] == "Demo")
+        {
+            o.ClientId = "disabled-demo";
+            o.Configuration = new Microsoft.IdentityModel.Protocols.OpenIdConnect.OpenIdConnectConfiguration
+                { Issuer = "https://disabled.invalid", AuthorizationEndpoint = "https://disabled.invalid/authorize" };
+            o.CallbackPath = "/disabled-demo-oidc";
+            o.Events.OnMessageReceived = ctx => { ctx.Fail("OIDC is disabled in isolated demo mode."); return Task.CompletedTask; };
+            return;
+        }
         o.Authority = builder.Configuration["Approval:Authority"];
         o.ClientId = builder.Configuration["Approval:StudioClientId"];
         o.ClientSecret = builder.Configuration["Approval:StudioClientSecret"];
@@ -118,6 +130,10 @@ using (var scope = app.Services.CreateScope())
         await db.Database.EnsureCreatedAsync();
         await db.Database.OpenConnectionAsync();
         await using var check = db.Database.GetDbConnection().CreateCommand();
+        check.CommandText = "SELECT sqlite_version()";
+        if (!Version.TryParse((string?)await check.ExecuteScalarAsync(), out var sqliteVersion) ||
+            sqliteVersion < new Version(3, 50, 2))
+            throw new InvalidOperationException("Secure mode requires SQLite 3.50.2 or newer.");
         // Fail closed on a legacy or superseded experimental target; never
         // seed demo data or silently upgrade a production database.
         check.CommandText = """
