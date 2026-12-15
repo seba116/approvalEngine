@@ -3,7 +3,7 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Approval;
 
-// Migration target only. The existing API still uses Store; do not register
+// Tenant configuration/migration target. The existing API still uses Store; do not register
 // this context in production DI until scoped repositories and startup migration
 // are implemented and the complete security acceptance gate is green.
 public sealed class TenantBusinessStore(DbContextOptions<TenantBusinessStore> options) : DbContext(options)
@@ -27,4 +27,14 @@ internal sealed class TenantStorageRow
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";
+}
+
+// Same identity columns and issuer/subject uniqueness as the security catalogue.
+// New provenance references this stable identity, never historical actor text.
+internal sealed class PrincipalStorageRow
+{
+    public string Id { get; set; } = "";
+    public string Issuer { get; set; } = "";
+    public string Subject { get; set; } = "";
+    public int Kind { get; set; }
 }

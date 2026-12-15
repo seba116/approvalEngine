@@ -185,6 +185,15 @@ public static class TenantBusinessKeyMigration
         var oldColumns = await Columns(read, table, ct);
         var newColumns = await Columns(write, table, ct);
         if (addTenant) newColumns.Remove("TenantId");
+        // New provenance fields are nullable on purpose: an old display name
+        // is not evidence of an authenticated principal ID. These columns are
+        // omitted from the insert, never inferred from historical names.
+        if (table == "Rules")
+        {
+            newColumns.Remove("MakerPrincipalId");
+            newColumns.Remove("CheckerPrincipalId");
+        }
+        if (table == "Audit") newColumns.Remove("ActorPrincipalId");
         if (!oldColumns.SetEquals(newColumns))
             throw new InvalidOperationException($"Unexpected columns in legacy table {table}; explicit migration required.");
 

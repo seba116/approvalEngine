@@ -155,7 +155,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository)
         await tx.CommitAsync();
     }
 
-    internal static void ValidateWorkflow(RequestWorkflowNodeRow[] nodes, Node? expression, IReadOnlyDictionary<string, string[]> groups)
+    public static void ValidateWorkflow(RequestWorkflowNodeRow[] nodes, Node? expression, IReadOnlyDictionary<string, string[]> groups)
     {
         if (nodes.Length is < 1 or > 100 || nodes.Select(n => n.Id).Distinct().Count() != nodes.Length)
             throw new ArgumentException("Invalid workflow nodes");

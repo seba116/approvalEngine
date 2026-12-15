@@ -35,6 +35,11 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
             var tenants = b.Entity<TenantStorageRow>();
             tenants.ToTable("SecurityTenants");
             tenants.HasKey(x => x.Id);
+            var principals = b.Entity<PrincipalStorageRow>();
+            principals.ToTable("SecurityPrincipals", table =>
+                table.HasCheckConstraint("CK_SecurityPrincipal_Kind", "Kind IN (1,2)"));
+            principals.HasKey(x => x.Id);
+            principals.HasIndex(x => new { x.Issuer, x.Subject }).IsUnique();
         }
         // Establish principal keys before any dependent relationships so EF
         // does not infer a second, incorrectly typed shadow principal key.
@@ -104,6 +109,15 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
         });
 
         rules.Property(x => x.Version).ValueGeneratedNever();
+        // Historical display names are not authenticated principal identities.
+        // Only new, trusted operations populate these nullable target columns.
+        if (tenantKeys)
+        {
+            rules.Property<string>("MakerPrincipalId").IsRequired(false);
+            rules.Property<string>("CheckerPrincipalId").IsRequired(false);
+            rules.HasOne<PrincipalStorageRow>().WithMany().HasForeignKey("MakerPrincipalId").OnDelete(DeleteBehavior.Restrict);
+            rules.HasOne<PrincipalStorageRow>().WithMany().HasForeignKey("CheckerPrincipalId").OnDelete(DeleteBehavior.Restrict);
+        }
         rules.HasIndex(K("Customer", "Code", "Status"));
         rules.HasIndex(K("Id")).IsUnique().HasFilter("Status = 'Published'");
         rules.HasOne<SchemaRow>().WithMany().HasForeignKey(K("Code", "SchemaVersion")).OnDelete(DeleteBehavior.Restrict);
@@ -124,6 +138,11 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
         nodes.HasIndex(K("RuleId", "RuleVersion", "ParentPosition", "SiblingPosition")).IsUnique();
         var audit = b.Entity<AuditRow>();
         Tenant(audit);
+        if (tenantKeys)
+        {
+            audit.Property<string>("ActorPrincipalId").IsRequired(false);
+            audit.HasOne<PrincipalStorageRow>().WithMany().HasForeignKey("ActorPrincipalId").OnDelete(DeleteBehavior.Restrict);
+        }
         audit.HasOne<RuleRow>().WithMany().HasForeignKey(K("RuleId", "RuleVersion"))
             .OnDelete(DeleteBehavior.Restrict);
 

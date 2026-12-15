@@ -105,6 +105,13 @@ public sealed class TenantBusinessKeyMigrationTests
                 var history = await db.Rules.AsNoTracking().SingleAsync(r => r.Version == 1);
                 Assert.Equal("old maker", history.Maker);
                 Assert.Equal("old checker", history.Checker);
+                var provenance = await db.Rules.Where(r => r.Version == 1).Select(r => new
+                {
+                    Maker = EF.Property<string?>(r, "MakerPrincipalId"),
+                    Checker = EF.Property<string?>(r, "CheckerPrincipalId")
+                }).SingleAsync();
+                Assert.Null(provenance.Maker);
+                Assert.Null(provenance.Checker);
                 Assert.Equal("Alice", history.ToPolicy().Expression!.Target);
                 Assert.Equal("Historical amount", (await db.Schemas.SingleAsync(s => s.Version == 1)).Fields.Single().Label);
                 var request = await db.Set<ApprovalRequestRow>().AsNoTracking().SingleAsync();
@@ -114,6 +121,7 @@ public sealed class TenantBusinessKeyMigrationTests
                 Assert.Equal("Alice", request.Groups.Single().Members.Single().Name);
                 Assert.Equal(1, request.Rules.Single().RuleVersion);
                 Assert.Equal("old checker", (await db.Audit.SingleAsync()).Actor);
+                Assert.Null(await db.Audit.Select(r => EF.Property<string?>(r, "ActorPrincipalId")).SingleAsync());
                 Assert.Equal(1, (await db.TestExecutions.SingleAsync()).Decisions.Single().Rules.Single().RuleVersion);
                 Assert.Equal("Alice", (await db.Set<PublishedWorkflowRow>().SingleAsync()).Nodes.Single().Requirements.Single().Target);
             }
