@@ -3,9 +3,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Approval;
 
-// Tenant configuration/migration target. The existing API still uses Store; do not register
-// this context in production DI until scoped repositories and startup migration
-// are implemented and the complete security acceptance gate is green.
+// Tenant business/migration target used by the secure host. Production access
+// is through the tenant-scoped repository; the isolated demo uses legacy Store.
 public sealed class TenantBusinessStore(DbContextOptions<TenantBusinessStore> options) : DbContext(options)
 {
     public DbSet<TestCaseRow> TestCases => Set<TestCaseRow>();

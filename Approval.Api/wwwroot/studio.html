@@ -263,6 +263,8 @@
       function button(parent, label, fn) {
         let e = el('button', label, parent);
         e.onclick = fn;
+        const permission={Publish:'PublishPolicy','Withdraw draft':'RetirePolicy','Retire policy':'RetirePolicy','Load as new version':'EditPolicy','Edit group':'ManageGroup','Run case':'RunTests'}[label];
+        if(permission&&authenticatedSession&&!allows(permission))e.disabled=true;
         return e
       }
 
@@ -1089,7 +1091,7 @@
         const host = $('workflowTree');
         host.replaceChildren();
         const draft = ruleRows.find(r => r.id + '/' + r.version === $('workflowDraft').value);
-        $('saveWorkflow').disabled = !draft;
+        $('saveWorkflow').disabled = !draft || !allows('EditPolicy');
         if (!draft && !directWorkflowPolicy) { $('workflowPreview').textContent = ''; return; }
         const paths = [];
         function collect(n,path) {
@@ -1201,7 +1203,7 @@
           }else if(!(n.children||[]).length)issues.push(n.id+': add at least one child.');
           (n.children||[]).forEach(validate);
         }
-        validate(workflowRoot);$('workflowFeedback').textContent=issues.join(' ');$('saveWorkflow').disabled=issues.length>0;
+        validate(workflowRoot);$('workflowFeedback').textContent=issues.join(' ');$('saveWorkflow').disabled=issues.length>0||!allows('EditPolicy');
         $('workflowPreview').textContent=JSON.stringify(directWorkflowPolicy?{nodes:workflowRows()}:workflowRows(),null,2);
       }
       $('workflowDraft').onchange=()=>{directWorkflowPolicy=null;workflowRoot={id:'root',type:'Approval',expressionPath:''};workflowCounter=0;studioSelected='root';renderWorkflow();};
@@ -1255,9 +1257,10 @@
       }
       let requestBusy=false, replay=null;
       function requestControls(){
-        $('startRequest').disabled=requestBusy;
-        $('loadRequest').disabled=requestBusy;
-        $('applyRequest').disabled=requestBusy||!requestView||!['Pending','InProgress'].includes(requestView.status);
+        $('startRequest').disabled=requestBusy||!allows('StartRequest');
+        $('loadRequest').disabled=requestBusy||!allows('ReadRequest');
+        const permission={sign:'SignRequest',reject:'RejectRequest',cancel:'CancelRequest',expire:'ExpireRequest'}[$('requestAction').value];
+        $('applyRequest').disabled=requestBusy||!requestView||!['Pending','InProgress'].includes(requestView.status)||!(replay?allows('Simulate'):allows(permission));
       }
       async function requestOperation(fn){
         if(requestBusy)return;
@@ -1344,6 +1347,8 @@
       }
       studioPages.forEach(([name],i)=>button($('studioNav'),name,()=>studioPage(i)));
       studioPage(0);
+      $('requestAction').addEventListener('change',requestControls);
+      authReady.then(()=>requestControls());
     </script>
   </main></body>
 </html>

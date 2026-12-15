@@ -111,6 +111,9 @@ public sealed class TenantApprovalRepository : IApprovalRepository
     public Guid? GetMakerPrincipalId(RuleRow row) =>
         db.Entry(row).Property<string?>("MakerPrincipalId").CurrentValue is { } value ? Parse(value) : null;
 
+    public Guid? GetAuditPrincipalId(AuditRow row) =>
+        Parse(db.Entry(row).Property<string?>("ActorPrincipalId").CurrentValue);
+
     public bool HasAuthenticatedPublication(RuleRow row)
     {
         var maker = GetMakerPrincipalId(row);

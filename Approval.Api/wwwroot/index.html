@@ -189,6 +189,8 @@
       function button(parent, label, fn) {
         let e = el('button', label, parent);
         e.onclick = fn;
+        const permission={Publish:'PublishPolicy','Load as new version':'EditPolicy','Run case':'RunTests'}[label];
+        if(permission&&authenticatedSession&&!allows(permission))e.disabled=true;
         return e
       }
 
@@ -647,7 +649,7 @@
         const host = $('workflowTree');
         host.replaceChildren();
         const draft = ruleRows.find(r => r.id + '/' + r.version === $('workflowDraft').value);
-        $('saveWorkflow').disabled = !draft;
+        $('saveWorkflow').disabled = !draft || !allows('EditPolicy');
         if (!draft) { $('workflowPreview').textContent = ''; return; }
         const paths = [];
         function collect(n,path) {

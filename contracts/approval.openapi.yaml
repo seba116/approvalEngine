@@ -2,8 +2,25 @@ openapi: "3.0.3"
 info:
   title: "Generic Approval Engine"
   version: "0.1.0"
-  description: "Configuration and approval simulation API for the local demo. Each registered approval schema specifies the expected types and required fields for its own context."
+  description: "Configuration and approval API. Secure hosts require a validated identity, selected active tenant, explicit operation permissions and antiforgery protection for browser mutations. Demo hosting is isolated."
 paths:
+  /api/audit:
+    get:
+      operationId: listAudit
+      description: Scoped accepted business audit, requiring ReadAudit in secure mode; legacy actor text is retained without inferred identity. Security refusals are not exposed.
+      responses:
+        '200':
+          description: Accepted audit entries for the selected tenant
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApprovalAuditEntry'
+        '401':
+          description: Authentication required
+        '403':
+          description: Tenant or permission denied
   /api/schemas:
     get:
       operationId: "listSchemas"
@@ -753,6 +770,16 @@ components:
         draftVersion:
           type: "integer"
           nullable: true
+    ApprovalAuditEntry:
+      type: object
+      required: [event, actor, at]
+      properties:
+        event: {type: string}
+        actor: {type: string}
+        actorPrincipalId: {type: string, format: uuid, nullable: true}
+        at: {type: string, format: date-time}
+        ruleId: {type: string, format: uuid, nullable: true}
+        ruleVersion: {type: integer, nullable: true}
     TestExecutionRow:
       type: "object"
       required:

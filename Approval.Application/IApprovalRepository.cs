@@ -16,6 +16,7 @@ public interface IApprovalRepository
     Task<IApprovalTransaction> BeginTransactionAsync();
     // Legacy storage has no authenticated maker provenance. Never infer it from actor text.
     Guid? GetMakerPrincipalId(RuleRow row) => null;
+    Guid? GetAuditPrincipalId(AuditRow row) => null;
     bool HasAuthenticatedPublication(RuleRow row) => false;
     bool HasTrustedRequestIdentity(ApprovalRequestRow row) => false;
     void SetCheckerPrincipalId(RuleRow row, Guid principalId) => throw new InvalidOperationException("Authenticated storage required.");

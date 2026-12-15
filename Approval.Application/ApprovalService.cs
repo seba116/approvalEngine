@@ -15,6 +15,14 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository, Appr
         (await approvalRepository.List<GroupRow>(group => group.Customer == Scope.Customer))
             .ToDictionary(group => group.Id, group => group.GetMembers());
 
+    public async Task<ApprovalResult> ListAudit()
+    {
+        Scope.Demand(ApprovalPermission.ReadAudit);
+        var rows = await approvalRepository.List<AuditRow>(r => r.Customer == Scope.Customer);
+        return Ok(rows.OrderBy(r => r.Id).Select(r => new TenantAuditEntry(r.Id, r.Event, r.Actor,
+            approvalRepository.GetAuditPrincipalId(r), r.At, r.RuleId, r.RuleVersion)).ToArray());
+    }
+
     public async Task<ApprovalResult> ListSchemas()
     {
         Scope.Demand(ApprovalPermission.ReadSchema);

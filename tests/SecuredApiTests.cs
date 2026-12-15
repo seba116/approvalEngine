@@ -4,6 +4,7 @@ using Approval.Application.Security;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
@@ -51,7 +52,16 @@ public sealed class SecuredApiTests
             }));
             // Real JWT handler and signature/issuer/audience validation; replace
             // only discovery with local deterministic test metadata/signing key.
-            builder.ConfigureTestServices(services => services.PostConfigure<JwtBearerOptions>(
+            builder.ConfigureTestServices(services =>
+            {
+                services.PostConfigure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, o =>
+                {
+                    var metadata = new OpenIdConnectConfiguration { Issuer = Issuer,
+                        AuthorizationEndpoint = Issuer + "/authorize", TokenEndpoint = Issuer + "/token" };
+                    metadata.SigningKeys.Add(Key);
+                    o.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(metadata);
+                });
+                services.PostConfigure<JwtBearerOptions>(
                 JwtBearerDefaults.AuthenticationScheme, o =>
                 {
                     var config = new OpenIdConnectConfiguration { Issuer = Issuer };
@@ -59,7 +69,8 @@ public sealed class SecuredApiTests
                     o.ConfigurationManager = new StaticConfigurationManager<OpenIdConnectConfiguration>(config);
                     o.TokenValidationParameters.IssuerSigningKey = Key;
                     o.TokenValidationParameters.ValidAlgorithms = [SecurityAlgorithms.HmacSha256];
-                }));
+                });
+            });
         }
 
         public async Task Initialize()
@@ -89,7 +100,7 @@ public sealed class SecuredApiTests
         public HttpClient Client(string? subject = null, Guid? tenant = null, string issuer = Issuer, string audience = Audience,
             SecurityKey? key = null)
         {
-            var c = CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
+            var c = CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false, HandleCookies = false });
             if (subject is not null)
             {
                 var token = new JwtSecurityToken(issuer, audience, [new Claim("sub", subject)],
@@ -206,6 +217,9 @@ public sealed class SecuredApiTests
             new { commandId = Guid.NewGuid(), expectedVersion = 1, action = "reject", actor = host.Outsider.ToString("D") })).StatusCode);
         Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync(cmdUrl,
             new { commandId = Guid.NewGuid(), expectedVersion = 1, action = "sign", actor = host.Checker.ToString("D") })).StatusCode);
+        foreach (var action in new[] { "cancel", "expire" })
+            Assert.Equal(HttpStatusCode.Forbidden, (await outsider.PostAsJsonAsync(cmdUrl,
+                new { commandId = Guid.NewGuid(), expectedVersion = 1, action, actor = host.Outsider.ToString("D") })).StatusCode);
         var signed = await checker.PostAsJsonAsync(cmdUrl,
             new { commandId = Guid.NewGuid(), expectedVersion = 1, action = "sign", actor = host.Checker.ToString("D") });
         signed.EnsureSuccessStatusCode();
@@ -216,6 +230,19 @@ public sealed class SecuredApiTests
         simulation.EnsureSuccessStatusCode();
         Assert.True((await simulation.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("approved").GetBoolean());
         Assert.Equal(1L, await host.Count("SELECT COUNT(*) FROM ApprovalRequests"));
+
+        // The persistent regression catalogue and its results are tenant-scoped;
+        // simulated signers cannot create operational requests or signatures.
+        var testInput = new { code = schema.Code, schemaVersion = 1, context = new { amount = 5 }, signers = new[] { host.Checker.ToString("D") } };
+        var savedTest = await maker.PostAsJsonAsync("/api/test-cases", new { name = "isolated case", suite = "security", input = testInput, expectedApproved = true });
+        savedTest.EnsureSuccessStatusCode();
+        var runs = await maker.PostAsJsonAsync("/api/test-executions", new { suite = "security" });
+        runs.EnsureSuccessStatusCode();
+        Assert.True(Assert.Single((await runs.Content.ReadFromJsonAsync<JsonElement>()).EnumerateArray()).GetProperty("passed").GetBoolean());
+        Assert.Empty((await other.GetFromJsonAsync<JsonElement>("/api/test-cases")).EnumerateArray());
+        Assert.Empty((await other.GetFromJsonAsync<JsonElement>("/api/test-executions")).EnumerateArray());
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.GetAsync("/api/test-cases")).StatusCode);
+        Assert.Equal(1L, await host.Count("SELECT COUNT(*) FROM ApprovalRequests"));
         await host.Write("DELETE FROM SecurityGrants WHERE TenantId=$tenant AND PrincipalId=$principal AND Permission=$permission",
             ("$tenant", host.A.ToString("D")), ("$principal", host.Checker.ToString("D")), ("$permission", (int)ApprovalPermission.RetirePolicy));
         Assert.Equal(HttpStatusCode.Forbidden, (await checker.PostAsJsonAsync($"/api/rules/{id}/1/retire",
@@ -223,6 +250,70 @@ public sealed class SecuredApiTests
         (await maker.PostAsJsonAsync($"/api/rules/{id}/1/retire", new { name = host.Maker.ToString("D") })).EnsureSuccessStatusCode();
         Assert.True(await host.Count("SELECT COUNT(*) FROM Audit WHERE ActorPrincipalId IS NOT NULL") >= 6);
         Assert.True(await host.Count("SELECT COUNT(*) FROM SecurityRefusals") >= 6);
+        var ownAudit = (await maker.GetFromJsonAsync<JsonElement>("/api/audit")).EnumerateArray().ToArray();
+        Assert.Contains(ownAudit, a => a.GetProperty("actorPrincipalId").GetGuid() == host.Checker && a.TryGetProperty("ruleId", out var auditedRule) && auditedRule.ValueKind == JsonValueKind.String && auditedRule.GetGuid() == id);
+        var otherAudit = (await other.GetFromJsonAsync<JsonElement>("/api/audit")).EnumerateArray().ToArray();
+        Assert.Single(otherAudit); // only B's schema creation
+        Assert.Equal(host.Maker, otherAudit[0].GetProperty("actorPrincipalId").GetGuid());
+        Assert.Equal(HttpStatusCode.Forbidden, (await outsider.GetAsync("/api/audit")).StatusCode);
+        await host.Write("UPDATE SecurityMemberships SET Active=0 WHERE TenantId=$tenant AND PrincipalId=$principal",
+            ("$tenant", host.A.ToString("D")), ("$principal", host.Checker.ToString("D")));
+        Assert.Equal(HttpStatusCode.Forbidden, (await checker.GetAsync(url)).StatusCode);
+    }
+
+    [Fact]
+    public async Task HistoricalActorTextCannotGrantAuthorityAndReauthoringPreservesVersions()
+    {
+        using var host = new Host();
+        await host.Initialize();
+        using var maker = host.Client("maker", host.A);
+        using var checker = host.Client("checker", host.A);
+        var schema = new Schema("historical", 1, [new Field("amount", "Amount", FieldKind.Number, [CriterionOperator.Between], [])]);
+        (await maker.PostAsJsonAsync("/api/schemas", schema, Json)).EnsureSuccessStatusCode();
+        (await maker.PutAsJsonAsync("/api/groups/reviewers", new[] { host.Checker.ToString("D") })).EnsureSuccessStatusCode();
+        var policy = new Policy("Review", 0, [], new Node(SignatureNodeType.User, host.Checker.ToString("D")));
+        var draft = await maker.PostAsJsonAsync("/api/rules", new { code = schema.Code, schemaVersion = 1, policy, actor = host.Maker.ToString("D") }, Json);
+        draft.EnsureSuccessStatusCode();
+        var id = (await draft.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        // Mimic migration preservation: text looks like a canonical ID, but
+        // authenticated provenance was not available at the time of creation.
+        await host.Write("UPDATE Rules SET MakerPrincipalId=NULL");
+        Assert.Equal(HttpStatusCode.Forbidden, (await checker.PostAsJsonAsync($"/api/rules/{id}/1/publish",
+            new { name = host.Checker.ToString("D") })).StatusCode);
+        await host.Write("UPDATE Rules SET Status='Published',Checker=$checker", ("$checker", host.Checker.ToString("D")));
+        var input = new { code = schema.Code, schemaVersion = 1, context = new { amount = 5 }, resourceId = "historical-1", resourceVersion = "1", actor = host.Maker.ToString("D") };
+        Assert.Equal(HttpStatusCode.Conflict, (await maker.PostAsJsonAsync("/api/approval-requests", input)).StatusCode);
+        var revision = await maker.PostAsJsonAsync("/api/rules", new { id, code = schema.Code, schemaVersion = 1, policy, actor = host.Maker.ToString("D") }, Json);
+        revision.EnsureSuccessStatusCode();
+        Assert.Equal(2, (await revision.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("version").GetInt32());
+        (await checker.PostAsJsonAsync($"/api/rules/{id}/2/publish", new { name = host.Checker.ToString("D") })).EnsureSuccessStatusCode();
+        Assert.Equal(1L, await host.Count("SELECT COUNT(*) FROM Rules WHERE Status='Superseded' AND MakerPrincipalId IS NULL"));
+        var start = await maker.PostAsJsonAsync("/api/approval-requests", input);
+        start.EnsureSuccessStatusCode();
+        var requestId = (await start.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        await host.Write("UPDATE ApprovalRequests SET TrustedIdentity=0");
+        var url = $"/api/approval-requests/{requestId}";
+        Assert.Equal(HttpStatusCode.OK, (await checker.GetAsync(url)).StatusCode);
+        Assert.Equal(HttpStatusCode.Forbidden, (await checker.PostAsJsonAsync(url + "/commands",
+            new { commandId = Guid.NewGuid(), expectedVersion = 1, action = "sign", actor = host.Checker.ToString("D") })).StatusCode);
+    }
+
+    [Fact]
+    public async Task StudioLoginChallengesConfiguredIssuerUsingAuthorizationCodeAndPkce()
+    {
+        using var host = new Host();
+        await host.Initialize();
+        using var browser = host.Client();
+        var result = await browser.GetAsync("/auth/login");
+        Assert.Equal(HttpStatusCode.Redirect, result.StatusCode);
+        var location = result.Headers.Location!;
+        Assert.Equal(Issuer + "/authorize", location.GetLeftPart(UriPartial.Path));
+        var query = Microsoft.AspNetCore.WebUtilities.QueryHelpers.ParseQuery(location.Query);
+        Assert.Equal("approval-studio", query["client_id"].ToString());
+        Assert.Equal("code", query["response_type"].ToString());
+        Assert.Equal("S256", query["code_challenge_method"].ToString());
+        Assert.NotEmpty(query["code_challenge"].ToString());
+        Assert.NotEmpty(query["state"].ToString());
     }
 
     [Fact]
@@ -241,5 +332,15 @@ public sealed class SecuredApiTests
         var schema = new Schema("forged", 1, []);
         Assert.Equal(HttpStatusCode.Forbidden, (await cookie.PostAsJsonAsync("/api/schemas", schema, Json)).StatusCode);
         Assert.Equal(0L, await host.Count("SELECT COUNT(*) FROM Schemas"));
+        var session = await cookie.GetAsync("/auth/session");
+        session.EnsureSuccessStatusCode();
+        var csrf = (await session.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("csrf").GetString()!;
+        var csrfCookie = session.Headers.GetValues("Set-Cookie").Single(h => h.StartsWith("__Host-Approval-CSRF=", StringComparison.Ordinal)).Split(';')[0];
+        cookie.DefaultRequestHeaders.Remove("Cookie");
+        cookie.DefaultRequestHeaders.Add("Cookie", options.Cookie.Name + "=" + ticket + "; " + csrfCookie);
+        cookie.DefaultRequestHeaders.Add("X-Approval-CSRF", csrf);
+        var validSchema = new Schema("authenticated", 1, [new Field("amount", "Amount", FieldKind.Number, [CriterionOperator.Between], [])]);
+        (await cookie.PostAsJsonAsync("/api/schemas", validSchema, Json)).EnsureSuccessStatusCode();
+        Assert.Equal(1L, await host.Count("SELECT COUNT(*) FROM Schemas"));
     }
 }

@@ -26,8 +26,7 @@ WORKDIR /app
 RUN install -d -o app -g app /data
 COPY --from=build /publish/ ./
 
-ENV ASPNETCORE_HTTP_PORTS=8080 \
-    ConnectionStrings__Approval="Data Source=/data/approval.db"
+ENV ASPNETCORE_HTTP_PORTS=8080
 EXPOSE 8080
 USER app
 ENTRYPOINT ["dotnet", "Approval.Api.dll"]

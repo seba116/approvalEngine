@@ -29,6 +29,9 @@ public sealed class ApprovalFacade(App.ApprovalService service, App.ApprovalRequ
         catch (OverflowException e) { return new BadRequestObjectResult(e.Message); }
     }
 
+    public Task<ActionResult<ICollection<Wire.ApprovalAuditEntry>>> ListAuditAsync() => Adapt<ICollection<Wire.ApprovalAuditEntry>>(
+        service.ListAudit, x => ((IEnumerable<App.TenantAuditEntry>)x).Select(a => new Wire.ApprovalAuditEntry
+        { Event = a.Event, Actor = a.Actor, ActorPrincipalId = a.ActorPrincipalId, At = a.At, RuleId = a.RuleId, RuleVersion = a.RuleVersion }).ToArray());
     public Task<ActionResult<ICollection<Wire.ApprovalSchema>>> ListSchemasAsync() => Adapt<ICollection<Wire.ApprovalSchema>>(service.ListSchemas, x => ((IEnumerable<Schema>)x).Select(ContractMapper.ToWire).ToArray());
     public Task<IActionResult> UpdateSchemaAsync(Wire.ApprovalSchema body) => Adapt(() => service.UpdateSchema(ContractMapper.ToDomain(body)));
     public Task<IActionResult> RegisterSchemaAsync(Wire.ApprovalSchema body) => Adapt(() => service.RegisterSchema(ContractMapper.ToDomain(body)));

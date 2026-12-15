@@ -20,18 +20,18 @@ The configuration model reflects the two levels discussed. **Platform configurat
 
 Install the **.NET 10 SDK**. The repository requests SDK `10.0.100` and allows newer feature bands within .NET 10. The web application serves its own HTML, CSS, and JavaScript. Node.js is needed only for the browser test suite.
 
-Start the application from the repository root.
+Start the explicitly isolated demo application from the repository root. Secure mode is the default and fails closed without production database and OIDC configuration; see [secure host configuration](docs/v1-secure-host-configuration.md).
 
 ```sh
-dotnet run --project Approval.Api/Approval.Api.csproj --no-launch-profile -- --urls http://127.0.0.1:5080
+dotnet run --project Approval.Api/Approval.Api.csproj --no-launch-profile -- --Approval:Mode Demo --urls http://127.0.0.1:5080
 ```
 
-Open <http://127.0.0.1:5080>. On first startup, the app creates `approval.db` in the working directory. When the database contains no schemas, it seeds the demo schemas, groups, and published rules. Later runs reuse the stored configuration.
+Open <http://127.0.0.1:5080>. On first startup, the app creates `approval-demo.db` in the working directory. When the database contains no schemas, it seeds the demo schemas, groups, and published rules. Later runs reuse the stored configuration.
 
-To start with a separate SQLite file, set the `Approval` connection string in PowerShell before running the app.
+To start with a separate SQLite file, set the `DemoApproval` connection string in PowerShell before running the app.
 
 ```powershell
-$env:ConnectionStrings__Approval = 'Data Source=approval-demo.db'
+$env:ConnectionStrings__DemoApproval = 'Data Source=approval-demo.db'
 ```
 
 Use an unused filename when you want a fresh set of fixtures. To return to the default file, clear that environment variable before restarting.
@@ -42,10 +42,10 @@ With the Podman machine running, build and start the stack from the repository r
 
 ```sh
 podman build -t localhost/generic-approval-engine:local .
-podman run -d --name approval-engine -p 127.0.0.1:5080:8080 -v approval-engine-data:/data localhost/generic-approval-engine:local
+podman run -d --name approval-engine -p 127.0.0.1:5080:8080 -v approval-engine-demo-data:/data -e Approval__Mode=Demo -e 'ConnectionStrings__DemoApproval=Data Source=/data/approval-demo.db' localhost/generic-approval-engine:local
 ```
 
-Open the UI at <http://127.0.0.1:5080> and the contract at <http://127.0.0.1:5080/openapi.yaml>. The container serves the UI and API together. SQLite writes to the named `approval-engine-data` volume, which keeps the database across container restarts and replacements.
+Open the UI at <http://127.0.0.1:5080> and the contract at <http://127.0.0.1:5080/openapi.yaml>. The container serves the UI and API together. SQLite writes to the named `approval-engine-demo-data` volume, which keeps the database across container restarts and replacements.
 
 On Windows, if the mapped port is reachable only inside the Podman VM, forward it through the VM's SSH connection. Use the user, host, port, and identity path shown by `podman system connection list`.
 

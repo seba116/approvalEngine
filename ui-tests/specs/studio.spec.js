@@ -641,7 +641,7 @@ test('AUD-03 real API process restart preserves ordered workflow and command ide
     logs='';
     child=spawn('dotnet',['bin/Release/net10.0/Approval.Api.dll','--urls',baseURL],{
       cwd:path.resolve(__dirname,'../../Approval.Api'),
-      env:{...process.env,ASPNETCORE_URLS:baseURL,ASPNETCORE_ENVIRONMENT:'Development',ConnectionStrings__Approval:'Data Source='+database},
+      env:{...process.env,ASPNETCORE_URLS:baseURL,ASPNETCORE_ENVIRONMENT:'Development',Approval__Mode:'Demo',ConnectionStrings__Approval:'',ConnectionStrings__DemoApproval:'Data Source='+database},
       stdio:['ignore','pipe','pipe']
     });
     child.stdout.on('data',data=>{logs+=data;});
