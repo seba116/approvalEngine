@@ -43,6 +43,15 @@ public enum CriteriaDiagnosticCode
 /// <summary>Stable diagnostic code and positional document path, independent of persistence or UI.</summary>
 public sealed record CriteriaDiagnostic(CriteriaDiagnosticCode Code, string Path, string? Field, string Message);
 
+// Validation diagnostics and evaluation explanations address the same occurrences.
+internal static class CriteriaPath
+{
+    public const string Expression = "$/expression";
+    public static string Child(string path) => path + "/child";
+    public static string Child(string path, int index) =>
+        path + "/children/" + index.ToString(System.Globalization.CultureInfo.InvariantCulture);
+}
+
 public sealed class CriteriaStructureValidationResult
 {
     internal CriteriaStructureValidationResult(CriteriaValidationStatus status, IEnumerable<CriteriaDiagnostic> diagnostics)
@@ -114,11 +123,11 @@ public static class CriteriaStructureValidator
                         CheckRequired([], "$");
                     break;
                 case CriteriaRoot.Conditional conditional:
-                    var coverage = Visit(conditional.Expression, "$/expression", 1, false);
+                    var coverage = Visit(conditional.Expression, CriteriaPath.Expression, 1, false);
                     // Never certify coverage from partial, malformed, or unresolved trees.
                     // Resolve pinned references and check the expanded tree in M1.06.
                     if (usage == CriteriaUsage.Entry && !invalid && !requiresReferences)
-                        CheckRequired(coverage, "$/expression");
+                        CheckRequired(coverage, CriteriaPath.Expression);
                     break;
                 default:
                     Error(CriteriaDiagnosticCode.InvalidRoot, "$", null, "Unknown criteria root.");
@@ -180,7 +189,7 @@ public static class CriteriaStructureValidator
                 case CriteriaExpression.Or disjunction:
                     return Group(disjunction.Children, path, depth, negated, isAnd: false);
                 case CriteriaExpression.Not negation:
-                    return Visit(negation.Child, path + "/child", depth + 1, !negated);
+                    return Visit(negation.Child, CriteriaPath.Child(path), depth + 1, !negated);
                 case CriteriaExpression.Comparison comparison:
                     if (comparison.Values.Count > limits.MaxValues - operands)
                         return Exceed(CriteriaDiagnosticCode.OperandLimitExceeded, path, comparison.FieldKey, "Criteria operand limit exceeded.");
@@ -225,8 +234,7 @@ public static class CriteriaStructureValidator
             HashSet<string>? coverage = null;
             for (int i = 0; i < children.Count && !exhausted; i++)
             {
-                var child = Visit(children[i], path + "/children/" + i.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                    depth + 1, negated);
+                var child = Visit(children[i], CriteriaPath.Child(path, i), depth + 1, negated);
                 if (coverage is null)
                     coverage = child;
                 else if (intersect)

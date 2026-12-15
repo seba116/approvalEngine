@@ -11,8 +11,14 @@ public enum CriteriaTruth
 /// <summary>The complete condition still depends on missing information.</summary>
 public sealed class IndeterminateCriteriaException : InvalidOperationException
 {
-    public IndeterminateCriteriaException()
-        : base("The final criteria result is Unknown and cannot determine a match.") { }
+    public IndeterminateCriteriaException() : this(null) { }
+
+    internal IndeterminateCriteriaException(CriteriaExplanation? explanation)
+        : base("The final criteria result is Unknown and cannot determine a match.") =>
+        Explanation = explanation;
+
+    /// <summary>Present when the error comes from evaluating a complete tree.</summary>
+    public CriteriaExplanation? Explanation { get; }
 }
 
 /// <summary>Strong Kleene operations for V2 Entry and InFlow conditions.</summary>
@@ -53,11 +59,13 @@ public static class CriteriaLogic
     }
 
     /// <summary>Convert only at the root, after combining all intermediate results.</summary>
-    public static bool RequireMatchResult(CriteriaTruth result) => result switch
+    public static bool RequireMatchResult(CriteriaTruth result) => RequireMatchResult(result, null);
+
+    internal static bool RequireMatchResult(CriteriaTruth result, CriteriaExplanation? explanation) => result switch
     {
         CriteriaTruth.True => true,
         CriteriaTruth.False => false,
-        CriteriaTruth.Unknown => throw new IndeterminateCriteriaException(),
+        CriteriaTruth.Unknown => throw new IndeterminateCriteriaException(explanation),
         _ => throw new ArgumentOutOfRangeException(nameof(result))
     };
 }

@@ -13,15 +13,28 @@ public static class CriteriaComparison
             throw new ArgumentException(validation.Diagnostics[0].Message, nameof(comparison));
 
         var field = schema.Snapshot.Fields.Single(f => f.Key == comparison.FieldKey);
+        ValidateActual(field, actual);
+        return EvaluateValidated(comparison, actual);
+    }
+
+    internal static void ValidateActual(Field field, FieldValue? actual)
+    {
         if (actual is null)
         {
             if (field.RequiredInContext)
                 throw new ArgumentException("Missing " + field.Key, nameof(actual));
-            return CriteriaTruth.Unknown;
+            return;
         }
         if (actual.Kind != field.Kind || actual is FieldValue.Text { Value: null } ||
             (field.Options.Length > 0 && !field.Options.Contains(actual.OptionText, StringComparer.Ordinal)))
             throw new ArgumentException("Invalid context value for " + field.Key, nameof(actual));
+    }
+
+    // The full evaluator validates the tree and all supplied fields once before visiting leaves.
+    internal static CriteriaTruth EvaluateValidated(CriteriaExpression.Comparison comparison, FieldValue? actual)
+    {
+        if (actual is null)
+            return CriteriaTruth.Unknown;
 
         int Compare(FieldValue expected) => (actual, expected) switch
         {
