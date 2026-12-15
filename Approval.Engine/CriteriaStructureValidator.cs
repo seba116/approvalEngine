@@ -71,7 +71,16 @@ public static class CriteriaStructureValidator
         return new Validation(schema, usage, limits ?? new CriteriaTraversalLimits()).Run(definition);
     }
 
-    private sealed class Validation(Schema schema, CriteriaUsage usage, CriteriaTraversalLimits limits)
+    public static CriteriaStructureValidationResult ValidateV2(CriteriaDefinition definition, CriteriaSchema schema,
+        CriteriaUsage usage, CriteriaTraversalLimits? limits = null)
+    {
+        ArgumentNullException.ThrowIfNull(definition);
+        ArgumentNullException.ThrowIfNull(schema);
+        return new Validation(schema.Snapshot, usage, limits ?? new CriteriaTraversalLimits(), schema).Run(definition);
+    }
+
+    private sealed class Validation(Schema schema, CriteriaUsage usage, CriteriaTraversalLimits limits,
+        CriteriaSchema? permissions = null)
     {
         private readonly List<CriteriaDiagnostic> diagnostics = [];
         private readonly Dictionary<string, Field> fields = new(StringComparer.Ordinal);
@@ -251,12 +260,13 @@ public static class CriteriaStructureValidator
                 return;
             }
 
-            // Explicit map, never enum casts or inferring NE/NOT_IN/NOT_BETWEEN
-            // from positive allowlists. Their activation is deferred to M1.05.
-            var legacyOperator = PositiveOperator(comparison.Operator);
-            if (legacyOperator is null)
+            // The schema-only compatibility path supports legacy positive operators.
+            // Explicit V2 permissions always replace that mapping.
+            var legacy = PositiveOperator(comparison.Operator);
+            if (permissions is null && legacy is null)
                 Error(CriteriaDiagnosticCode.OperatorNotEnabled, path, key, "Boolean comparison operator not enabled: " + comparison.Operator);
-            else if (!field.Operators.Contains(legacyOperator.Value))
+            else if (!(permissions?.Allows(key, comparison.Operator) ??
+                       (legacy is { } op && field.Operators.Contains(op))))
                 Error(CriteriaDiagnosticCode.OperatorNotAllowed, path, key, "Operator not allowed on the consuming schema field.");
 
             bool range = comparison.Operator is BooleanComparisonOperator.Between or BooleanComparisonOperator.NotBetween;

@@ -11,8 +11,7 @@ public enum CriteriaSemanticsVersion
 }
 
 /// <summary>
-/// Operators representable in a Boolean tree. Enabling them in a schema and
-/// evaluating them are subsequent tasks; the legacy operator enum is unchanged.
+/// Operators representable in a Boolean tree, independent of legacy permissions.
 /// </summary>
 public enum BooleanComparisonOperator
 {
