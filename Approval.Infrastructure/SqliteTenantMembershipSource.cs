@@ -10,14 +10,7 @@ public sealed class SqliteTenantMembershipSource(string connectionString) : ITen
     private SqliteConnection Connection() => new(new SqliteConnectionStringBuilder(connectionString)
     { ForeignKeys = true }.ToString());
 
-    public async Task InitializeAsync(CancellationToken cancellationToken = default)
-    {
-        await using var db = Connection();
-        await db.OpenAsync(cancellationToken);
-        await using var tx = db.BeginTransaction();
-        await using var cmd = db.CreateCommand();
-        cmd.Transaction = tx;
-        cmd.CommandText = """
+    internal const string CatalogueSql = """
             CREATE TABLE IF NOT EXISTS SecurityTenants (
                 Id TEXT NOT NULL PRIMARY KEY, Name TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS SecurityPrincipals (
@@ -34,6 +27,15 @@ public sealed class SqliteTenantMembershipSource(string connectionString) : ITen
                 PRIMARY KEY (TenantId, PrincipalId, Permission),
                 FOREIGN KEY (TenantId, PrincipalId) REFERENCES SecurityMemberships(TenantId, PrincipalId));
             """;
+
+    public async Task InitializeAsync(CancellationToken cancellationToken = default)
+    {
+        await using var db = Connection();
+        await db.OpenAsync(cancellationToken);
+        await using var tx = db.BeginTransaction();
+        await using var cmd = db.CreateCommand();
+        cmd.Transaction = tx;
+        cmd.CommandText = CatalogueSql;
         await cmd.ExecuteNonQueryAsync(cancellationToken);
         await tx.CommitAsync(cancellationToken);
     }
