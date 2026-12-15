@@ -50,14 +50,14 @@ public sealed class CriteriaDefinitionJsonTests
         var conjunction = Assert.IsType<CriteriaExpression.And>(Assert.IsType<CriteriaRoot.Conditional>(decoded.Root).Expression);
         var disjunction = Assert.IsType<CriteriaExpression.Or>(conjunction.Children[0]);
         Assert.Equal(operators, disjunction.Children.Cast<CriteriaExpression.Comparison>().Select(x => x.Operator));
-        Assert.All(or.Children.Cast<CriteriaExpression.Comparison>(), x =>
+        Assert.All(disjunction.Children.Cast<CriteriaExpression.Comparison>(), x =>
         {
             Assert.Equal("amount", x.FieldKey);
             Assert.Equal("100.00", Assert.IsType<FieldValue.Number>(x.Values[0]).SourceText);
             Assert.Equal("BE", Assert.IsType<FieldValue.Text>(x.Values[1]).Value);
             Assert.False(Assert.IsType<FieldValue.Boolean>(x.Values[2]).Value);
         });
-        var reference = Assert.IsType<CriteriaExpression.Reference>(Assert.IsType<CriteriaExpression.Not>(and.Children[1]).Child);
+        var reference = Assert.IsType<CriteriaExpression.Reference>(Assert.IsType<CriteriaExpression.Not>(conjunction.Children[1]).Child);
         Assert.Equal(id, reference.DefinitionId);
         Assert.Equal(7, reference.Version);
         Assert.Equal(json, CriteriaDefinitionJson.Serialize(decoded));
