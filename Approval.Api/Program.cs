@@ -40,6 +40,7 @@ builder.Services.AddControllers(options => options.Filters.Add(new ContractValid
     .AddApplicationPart(typeof(Approval.Contracts.IApprovalController).Assembly)
     .AddJsonOptions(options =>
     {
+        options.JsonSerializerOptions.Converters.Add(new LegacyDraftRequestJsonConverter());
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter<Approval.Contracts.FieldKind>(System.Text.Json.JsonNamingPolicy.CamelCase, allowIntegerValues: false));
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false));
     });

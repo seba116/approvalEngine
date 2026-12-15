@@ -139,6 +139,55 @@ public sealed class SecuredApiTests
     }
 
     [Fact]
+    public async Task LegacyDraftRejectsVersionedCriteriaMarkersWithoutRejectingOtherExtensionFields()
+    {
+        using var host = new Host();
+        await host.Initialize();
+        using var maker = host.Client("maker", host.A);
+        var schema = new Schema("compatibility", 1,
+            [new Field("amount", "Amount", FieldKind.Number, [CriterionOperator.Between], [])]);
+        (await maker.PostAsJsonAsync("/api/schemas", schema, Json)).EnsureSuccessStatusCode();
+        (await maker.PutAsJsonAsync("/api/groups/reviewers", new[] { host.Checker.ToString("D") })).EnsureSuccessStatusCode();
+        var policy = new Policy("Legacy", 0, [], new Node(SignatureNodeType.User, host.Checker.ToString("D")));
+        var input = new { code = schema.Code, schemaVersion = 1, policy, actor = host.Maker.ToString("D") };
+        System.Text.Json.Nodes.JsonObject Draft() => JsonSerializer.SerializeToNode(input, Json)!.AsObject();
+        System.Text.Json.Nodes.JsonNode Expression() => System.Text.Json.Nodes.JsonNode.Parse(
+            """{"semanticsVersion":2,"mode":"conditional","expression":{"kind":"comparison","fieldKey":"amount","op":"GT","values":[100]}}""")!;
+        var root = Draft();
+        root["criteriaDefinition"] = Expression();
+        var mixed = Draft();
+        mixed["policy"]!.AsObject()["criteriaDefinition"] = Expression();
+        var uppercase = Draft();
+        uppercase["policy"]!.AsObject()["CRITERIASEMANTICSVERSION"] = 2;
+        var direct = Draft();
+        direct["policy"]!.AsObject().Remove("criteria");
+        direct["policy"]!.AsObject()["semanticsVersion"] = 2;
+        direct["policy"]!.AsObject()["mode"] = "unconditional";
+        var nullMarker = Draft();
+        nullMarker["criteriaSemanticsVersion"] = null;
+        var duplicate = JsonSerializer.Serialize(input, Json).Insert(1, "\"PoLiCy\":{\"semanticsVersion\":2},");
+        var payloads = new[] { root.ToJsonString(), mixed.ToJsonString(), uppercase.ToJsonString(),
+            direct.ToJsonString(), nullMarker.ToJsonString(), duplicate };
+        foreach (var payload in payloads)
+        {
+            using var content = new StringContent(payload, Encoding.UTF8, "application/json");
+            using var response = await maker.PostAsync("/api/rules", content);
+            Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+        }
+        Assert.Equal(0L, await host.Count("SELECT COUNT(*) FROM Rules"));
+        Assert.Equal(0L, await host.Count("SELECT COUNT(*) FROM ApprovalRequests"));
+
+        var legacy = Draft();
+        legacy["clientNote"] = "Unrelated extension";
+        legacy["policy"]!.AsObject()["clientNote"] = "Unrelated extension";
+        using var legacyContent = new StringContent(legacy.ToJsonString(), Encoding.UTF8, "application/json");
+        using var created = await maker.PostAsync("/api/rules", legacyContent);
+        created.EnsureSuccessStatusCode();
+        Assert.Equal(1L, await host.Count("SELECT COUNT(*) FROM Rules"));
+        Assert.Equal(0L, await host.Count("SELECT COUNT(*) FROM ApprovalRequests"));
+    }
+
+    [Fact]
     public async Task NativeSqliteVersionIncludesCve20256965Fix()
     {
         await using var db = new SqliteConnection("Data Source=:memory:");
