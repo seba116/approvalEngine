@@ -25,3 +25,25 @@ public sealed class CriteriaTraversalLimits
     private static int Bound(int value, int maximum, string name) =>
         value is > 0 && value <= maximum ? value : throw new ArgumentOutOfRangeException(name);
 }
+
+/// <summary>Charge each occurrence, including both the reference and the expression it introduces.</summary>
+internal sealed class CriteriaTraversalBudget(CriteriaTraversalLimits limits)
+{
+    private int nodes;
+    private int operands;
+
+    public CriteriaDiagnostic? Visit(CriteriaExpression expression, string path, int depth)
+    {
+        if (depth > limits.MaxDepth)
+            return new(CriteriaDiagnosticCode.DepthLimitExceeded, path, null, "Criteria depth limit exceeded.");
+        if (++nodes > limits.MaxNodes)
+            return new(CriteriaDiagnosticCode.NodeLimitExceeded, path, null, "Criteria node limit exceeded.");
+        if (expression is CriteriaExpression.Comparison comparison)
+        {
+            if (comparison.Values.Count > limits.MaxValues - operands)
+                return new(CriteriaDiagnosticCode.OperandLimitExceeded, path, comparison.FieldKey, "Criteria operand limit exceeded.");
+            operands += comparison.Values.Count;
+        }
+        return null;
+    }
+}

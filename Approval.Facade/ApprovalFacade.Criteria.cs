@@ -1,0 +1,104 @@
+using System.Text.Json;
+using Microsoft.AspNetCore.Mvc;
+using App = Approval.Application;
+using Wire = Approval.Contracts;
+
+namespace Approval.Facade;
+
+public sealed partial class ApprovalFacade
+{
+    public Task<ActionResult<ICollection<Wire.NamedCriteriaSummary>>> ListNamedCriteriaAsync() =>
+        CriteriaResult<ICollection<Wire.NamedCriteriaSummary>>(async () =>
+            (await criteria.ListAsync()).Select(Summary<Wire.NamedCriteriaSummary>).ToArray());
+
+    public Task<ActionResult<Wire.NamedCriteriaDetails>> GetNamedCriteriaAsync(Guid id, int version) =>
+        CriteriaResult(async () => Details(await criteria.GetAsync(id, version)));
+
+    public Task<ActionResult<Wire.NamedCriteriaDetails>> SaveCriteriaDraftAsync(Wire.CriteriaDraftRequest body) =>
+        CriteriaResult(async () =>
+        {
+            CheckEnvelope(body.AdditionalProperties);
+            return Details(await criteria.DraftAsync(body.DefinitionId, body.Name, body.SchemaCode,
+                body.SchemaVersion, Document(body.Document)));
+        });
+
+    public Task<ActionResult<Wire.NamedCriteriaDetails>> PublishCriteriaAsync(Guid id, int version) =>
+        CriteriaResult(async () => Details(await criteria.PublishAsync(id, version)));
+
+    public Task<ActionResult<Wire.CriteriaPermissionsRequest>> GetCriteriaPermissionsAsync(string schemaCode, int schemaVersion) =>
+        CriteriaResult(async () => new Wire.CriteriaPermissionsRequest
+        {
+            SchemaCode = schemaCode, SchemaVersion = schemaVersion,
+            Permissions = (await criteria.GetPermissionsAsync(schemaCode, schemaVersion))
+                .ToDictionary(p => p.Key, p => p.Value.ToList(), StringComparer.Ordinal)
+        });
+
+    public async Task<IActionResult> SetCriteriaPermissionsAsync(Wire.CriteriaPermissionsRequest body) =>
+        await RunCriteria(async () =>
+        {
+            CheckEnvelope(body.AdditionalProperties);
+            var permissions = body.Permissions.ToDictionary(p => p.Key,
+                p => p.Value?.ToArray() ?? throw new ArgumentException("Expected an operator list for each field."),
+                StringComparer.Ordinal);
+            await criteria.SetPermissionsAsync(body.SchemaCode, body.SchemaVersion, permissions);
+            return new NoContentResult();
+        });
+
+    public Task<ActionResult<Wire.ResolvedCriteria>> ResolveCriteriaAsync(Wire.ResolveCriteriaRequest body) =>
+        CriteriaResult(async () =>
+        {
+            CheckEnvelope(body.AdditionalProperties);
+            var resolved = await criteria.ResolveAsync(body.SchemaCode, body.SchemaVersion, body.Usage, Document(body.Document));
+            return new Wire.ResolvedCriteria
+            {
+                Document = JsonElement.Parse(CriteriaDefinitionJson.Serialize(resolved.Definition)),
+                References = resolved.References.Select(r => new Wire.CriteriaReference
+                {
+                    Path = r.Path, DefinitionId = r.DefinitionId, Version = r.Version,
+                    SchemaVersion = r.SchemaVersion, Name = r.Name
+                }).ToList()
+            };
+        });
+
+    private async Task<ActionResult<T>> CriteriaResult<T>(Func<Task<T>> operation) =>
+        await RunCriteria(async () => new OkObjectResult(await operation()));
+
+    private async Task<ActionResult> RunCriteria(Func<Task<ActionResult>> operation)
+    {
+        // Demo has no secure middleware. In secure mode access failures propagate to the refusal audit.
+        if (!criteria.Secured) return new StatusCodeResult(403);
+        try { return await operation(); }
+        catch (KeyNotFoundException e) { return new NotFoundObjectResult(e.Message); }
+        catch (InvalidOperationException e) { return new ConflictObjectResult(e.Message); }
+        catch (ArgumentException e) { return new BadRequestObjectResult(e.Message); }
+        catch (JsonException e) { return new BadRequestObjectResult(e.Message); }
+        catch (OverflowException e) { return new BadRequestObjectResult(e.Message); }
+    }
+
+    private static void CheckEnvelope(IDictionary<string, object> additionalProperties)
+    {
+        if (additionalProperties.Count != 0)
+            throw new ArgumentException("Unexpected criteria request property.");
+    }
+
+    // Keep duplicate keys and the exact spelling of numeric options for the strict V2 codec.
+    private static string Document(object document) =>
+        document is JsonElement { ValueKind: JsonValueKind.Object } element
+            ? element.GetRawText()
+            : throw new ArgumentException("Expected a criteria document object.");
+
+    private static T Summary<T>(App.NamedCriteriaSummary summary) where T : Wire.NamedCriteriaSummary, new() =>
+        new()
+        {
+            DefinitionId = summary.DefinitionId, Version = summary.Version, Name = summary.Name,
+            SchemaCode = summary.SchemaCode, SchemaVersion = summary.SchemaVersion, Status = summary.Status,
+            MakerPrincipalId = summary.MakerPrincipalId, CheckerPrincipalId = summary.CheckerPrincipalId
+        };
+
+    private static Wire.NamedCriteriaDetails Details(App.NamedCriteriaDetails details)
+    {
+        var result = Summary<Wire.NamedCriteriaDetails>(details.Summary);
+        result.Document = JsonElement.Parse(details.Document);
+        return result;
+    }
+}

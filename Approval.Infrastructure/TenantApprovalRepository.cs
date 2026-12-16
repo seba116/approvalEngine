@@ -26,7 +26,8 @@ public sealed class TenantApprovalRepository : IApprovalRepository
 
     private static readonly HashSet<Type> Allowed =
         [typeof(SchemaRow), typeof(RuleRow), typeof(PublishedWorkflowRow), typeof(GroupRow),
-         typeof(ApprovalRequestRow), typeof(TestCaseRow), typeof(TestExecutionRow), typeof(AuditRow)];
+         typeof(ApprovalRequestRow), typeof(TestCaseRow), typeof(TestExecutionRow), typeof(AuditRow),
+         typeof(CriteriaPermissionsRow), typeof(NamedCriteriaRow)];
 
     private static void RequireType<T>() where T : class
     {
@@ -74,6 +75,27 @@ public sealed class TenantApprovalRepository : IApprovalRepository
             : new object[] { tenant }.Concat(keys).ToArray();
         if (fullKey is null) return null;
         return await db.Set<T>().FindAsync(fullKey);
+    }
+
+    public async Task<IReadOnlyList<NamedCriteriaSummary>> CriteriaSummariesAsync(Guid? definitionId = null)
+    {
+        await Ensure();
+        var rows = Scoped<NamedCriteriaRow>().AsNoTracking();
+        if (definitionId.HasValue)
+            rows = rows.Where(x => x.DefinitionId == definitionId.Value);
+        return await rows.OrderBy(x => x.Name).ThenBy(x => x.DefinitionId).ThenBy(x => x.Version)
+            .Select(x => new NamedCriteriaSummary(x.DefinitionId, x.Version, x.Name, x.Code, x.SchemaVersion,
+                x.CheckerPrincipalId == null ? "Draft" : "Published", Guid.Parse(x.MakerPrincipalId),
+                x.CheckerPrincipalId == null ? null : (Guid?)Guid.Parse(x.CheckerPrincipalId))).ToListAsync();
+    }
+
+    // The resolver performs bounded, cached primary-key lookups inside one SQLite transaction.
+    public NamedCriteriaRow? FindPublishedCriteria(Guid definitionId, int version)
+    {
+        if (!ready || db.Database.CurrentTransaction is null)
+            throw new InvalidOperationException("A scoped criteria transaction is required.");
+        return Scoped<NamedCriteriaRow>().AsNoTracking().SingleOrDefault(x =>
+            x.DefinitionId == definitionId && x.Version == version && x.CheckerPrincipalId != null);
     }
 
     private static string? Customer(object row) => row switch
@@ -139,6 +161,30 @@ public sealed class TenantApprovalRepository : IApprovalRepository
         var changed = db.ChangeTracker.Entries().Where(e => e.State is EntityState.Added or EntityState.Modified or EntityState.Deleted).ToArray();
         foreach (var entry in changed)
         {
+            if (entry.Entity is CriteriaPermissionsRow)
+            {
+                scope.Demand(ApprovalPermission.ManageSchema);
+                if (entry.State != EntityState.Added)
+                    throw new InvalidOperationException("Criteria permissions are immutable.");
+            }
+            if (entry.Entity is NamedCriteriaRow criteria)
+            {
+                if (entry.State == EntityState.Added)
+                {
+                    scope.Demand(ApprovalPermission.EditPolicy);
+                    if (criteria.MakerPrincipalId != scope.ActorKey || criteria.CheckerPrincipalId is not null)
+                        throw new UnauthorizedAccessException("Invalid criteria maker.");
+                }
+                else
+                {
+                    scope.Demand(ApprovalPermission.PublishPolicy);
+                    scope.DemandPublication(Parse(criteria.MakerPrincipalId));
+                    if (entry.State != EntityState.Modified || criteria.CheckerPrincipalId != scope.ActorKey ||
+                        entry.Property(nameof(criteria.CheckerPrincipalId)).OriginalValue is not null ||
+                        entry.Properties.Any(p => p.IsModified && p.Metadata.Name != nameof(criteria.CheckerPrincipalId)))
+                        throw new InvalidOperationException("Only a draft can be published, without edits.");
+                }
+            }
             // Validate every owned row, signature/context child and root,
             // including deleted/replaced rows. Customer is only a legacy
             // business label except for the physically scoped group aggregate.

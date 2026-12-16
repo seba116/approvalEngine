@@ -24,7 +24,7 @@ using System.Text;
 using System.Text.Json;
 using Xunit;
 
-public sealed class SecuredApiTests
+public sealed partial class SecuredApiTests
 {
     private const string Issuer = "https://identity.example.test";
     private const string Audience = "approval-api";

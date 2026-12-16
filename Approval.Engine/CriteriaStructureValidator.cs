@@ -93,8 +93,7 @@ public static class CriteriaStructureValidator
     {
         private readonly List<CriteriaDiagnostic> diagnostics = [];
         private readonly Dictionary<string, Field> fields = new(StringComparer.Ordinal);
-        private int nodes;
-        private int operands;
+        private readonly CriteriaTraversalBudget budget = new(limits);
         private bool exhausted;
         private bool requiresReferences;
         private bool invalid;
@@ -125,7 +124,7 @@ public static class CriteriaStructureValidator
                 case CriteriaRoot.Conditional conditional:
                     var coverage = Visit(conditional.Expression, CriteriaPath.Expression, 1, false);
                     // Never certify coverage from partial, malformed, or unresolved trees.
-                    // Resolve pinned references and check the expanded tree in M1.06.
+                    // CriteriaResolver checks the complete tree after expanding pinned references.
                     if (usage == CriteriaUsage.Entry && !invalid && !requiresReferences)
                         CheckRequired(coverage, CriteriaPath.Expression);
                     break;
@@ -177,10 +176,12 @@ public static class CriteriaStructureValidator
         {
             if (exhausted)
                 return Empty();
-            if (depth > limits.MaxDepth)
-                return Exceed(CriteriaDiagnosticCode.DepthLimitExceeded, path, null, "Criteria depth limit exceeded.");
-            if (++nodes > limits.MaxNodes)
-                return Exceed(CriteriaDiagnosticCode.NodeLimitExceeded, path, null, "Criteria node limit exceeded.");
+            if (budget.Visit(expression, path, depth) is { } exceeded)
+            {
+                exhausted = invalid = true;
+                diagnostics.Add(exceeded);
+                return Empty();
+            }
 
             switch (expression)
             {
@@ -191,9 +192,6 @@ public static class CriteriaStructureValidator
                 case CriteriaExpression.Not negation:
                     return Visit(negation.Child, CriteriaPath.Child(path), depth + 1, !negated);
                 case CriteriaExpression.Comparison comparison:
-                    if (comparison.Values.Count > limits.MaxValues - operands)
-                        return Exceed(CriteriaDiagnosticCode.OperandLimitExceeded, path, comparison.FieldKey, "Criteria operand limit exceeded.");
-                    operands += comparison.Values.Count;
                     CheckComparison(comparison, path);
                     return new HashSet<string>(StringComparer.Ordinal) { comparison.FieldKey };
                 case CriteriaExpression.Reference reference:
@@ -210,14 +208,6 @@ public static class CriteriaStructureValidator
                     Error(CriteriaDiagnosticCode.InvalidExpression, path, null, "Missing or unknown criteria expression.");
                     return Empty();
             }
-        }
-
-        private HashSet<string> Exceed(CriteriaDiagnosticCode code, string path, string? field, string message)
-        {
-            // Stop the whole traversal, not only the offending subtree.
-            exhausted = true;
-            Error(code, path, field, message);
-            return Empty();
         }
 
         private HashSet<string> Group(IReadOnlyList<CriteriaExpression> children, string path, int depth,

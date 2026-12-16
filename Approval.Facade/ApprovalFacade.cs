@@ -5,7 +5,8 @@ using Wire = Approval.Contracts;
 
 namespace Approval.Facade;
 
-public sealed class ApprovalFacade(App.ApprovalService service, App.ApprovalRequestService requests) : Wire.IApprovalController
+public sealed partial class ApprovalFacade(App.ApprovalService service, App.ApprovalRequestService requests,
+    App.NamedCriteriaService criteria) : Wire.IApprovalController
 {
     async Task<ActionResult<T>> Adapt<T>(Func<Task<App.ApprovalResult>> operation, Func<object,T> map)
     {

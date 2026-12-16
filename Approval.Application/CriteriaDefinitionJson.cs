@@ -50,6 +50,10 @@ public static class CriteriaDefinitionJson
     private static readonly IReadOnlyDictionary<string, BooleanComparisonOperator> Operators =
         OperatorNames.ToDictionary(x => x.Value, x => x.Key, StringComparer.Ordinal);
 
+    internal static BooleanComparisonOperator ReadOperator(string name) =>
+        name is not null && Operators.TryGetValue(name, out var op)
+            ? op : throw new JsonException("Unknown Boolean comparison operator.");
+
     public static string Serialize(CriteriaDefinition definition, CriteriaCodecLimits? limits = null)
     {
         ArgumentNullException.ThrowIfNull(definition);
@@ -162,8 +166,7 @@ public static class CriteriaDefinitionJson
                 return new CriteriaExpression.Not(ReadExpression(fields["child"], budget, depth + 1));
             case "comparison":
                 Exact(fields, "kind", "fieldKey", "op", "values");
-                if (!Operators.TryGetValue(String(fields["op"]), out var op))
-                    throw new JsonException("Unknown Boolean comparison operator.");
+                var op = ReadOperator(String(fields["op"]));
                 return new CriteriaExpression.Comparison(String(fields["fieldKey"]), op, ReadValues(fields["values"], budget));
             case "reference":
                 Exact(fields, "kind", "definitionId", "version");

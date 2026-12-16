@@ -14,6 +14,12 @@ public interface IApprovalRepository
     void AddRange<T>(IEnumerable<T> rows) where T : class;
     Task SaveChangesAsync();
     Task<IApprovalTransaction> BeginTransactionAsync();
+    // Secure catalogue only. Project metadata separately so listing versions never loads expression trees.
+    Task<IReadOnlyList<NamedCriteriaSummary>> CriteriaSummariesAsync(Guid? definitionId = null) =>
+        throw new InvalidOperationException("Authenticated storage required.");
+    NamedCriteriaRow? FindPublishedCriteria(Guid definitionId, int version) =>
+        throw new InvalidOperationException("Authenticated storage required.");
+
     // Legacy storage has no authenticated maker provenance. Never infer it from actor text.
     Guid? GetMakerPrincipalId(RuleRow row) => null;
     Guid? GetAuditPrincipalId(AuditRow row) => null;

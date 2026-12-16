@@ -52,6 +52,8 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository, Appr
         SchemaValidator.Validate(body);
         var row = await approvalRepository.Find<SchemaRow>(body.Code, body.Version);
         if (row == null) return BadRequest("Unknown schema version");
+        if (Scope.Secured && await approvalRepository.Find<CriteriaPermissionsRow>(body.Code, body.Version) is not null)
+            return BadRequest("This schema version is pinned for V2 criteria. Register a new version.");
         var old = row.ToSchema();
         var rules = await approvalRepository.List<RuleRow>(r => r.Code == body.Code && r.SchemaVersion == body.Version && (r.Status == "Draft" || r.Status == "Published"));
         var errors = new List<string>();

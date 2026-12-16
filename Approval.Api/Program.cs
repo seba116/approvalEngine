@@ -19,6 +19,12 @@ if (args is ["--migrate-tenant-db", var source, var destination])
     return;
 }
 
+if (args is ["--migrate-named-criteria", var connectionString])
+{
+    await NamedCriteriaMigration.ApplyAsync(connectionString);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton(sp => RuntimeSettings.From(sp.GetRequiredService<IConfiguration>()));
 builder.Services.AddDbContext<Store>((sp, options) => options.UseSqlite(sp.GetRequiredService<RuntimeSettings>().ConnectionString));
@@ -34,6 +40,7 @@ builder.Services.AddSingleton(sp => new IdentityDirectory(sp.GetRequiredService<
 builder.Services.AddSingleton<ITenantMembershipSource>(sp => new SqliteTenantMembershipSource(sp.GetRequiredService<RuntimeSettings>().ConnectionString));
 builder.Services.AddSingleton(sp => new RefusalAudit(sp.GetRequiredService<RuntimeSettings>().ConnectionString));
 builder.Services.AddScoped<ApprovalService>();
+builder.Services.AddScoped<NamedCriteriaService>();
 builder.Services.AddScoped<ApprovalRequestService>();
 builder.Services.AddScoped<Approval.Contracts.IApprovalController, ApprovalFacade>();
 builder.Services.AddControllers(options => options.Filters.Add(new ContractValidationFilter()))
@@ -41,6 +48,9 @@ builder.Services.AddControllers(options => options.Filters.Add(new ContractValid
     .AddJsonOptions(options =>
     {
         options.JsonSerializerOptions.Converters.Add(new LegacyDraftRequestJsonConverter());
+        options.JsonSerializerOptions.Converters.Add(new CriteriaRequestJsonConverter<Approval.Contracts.CriteriaDraftRequest>());
+        options.JsonSerializerOptions.Converters.Add(new CriteriaRequestJsonConverter<Approval.Contracts.CriteriaPermissionsRequest>());
+        options.JsonSerializerOptions.Converters.Add(new CriteriaRequestJsonConverter<Approval.Contracts.ResolveCriteriaRequest>());
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter<Approval.Contracts.FieldKind>(System.Text.Json.JsonNamingPolicy.CamelCase, allowIntegerValues: false));
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false));
     });
@@ -144,6 +154,7 @@ using (var scope = app.Services.CreateScope())
             """;
         if (Convert.ToInt64(await check.ExecuteScalarAsync()) != 1)
             throw new InvalidOperationException("Run the explicit tenant database migration before starting secure mode.");
+        await NamedCriteriaMigration.VerifyAsync((SqliteConnection)db.Database.GetDbConnection());
         check.CommandText = "PRAGMA foreign_key_check";
         await using (var violations = await check.ExecuteReaderAsync())
             if (await violations.ReadAsync()) throw new InvalidOperationException("Tenant database integrity check failed.");

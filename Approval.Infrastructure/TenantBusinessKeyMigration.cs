@@ -58,7 +58,8 @@ public static class TenantBusinessKeyMigration
         await Execute(write, "PRAGMA defer_foreign_keys=ON;", cancellationToken);
 
         var newTables = await Names(write, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", cancellationToken);
-        var business = newTables.Except(SecurityTables).ToHashSet(StringComparer.Ordinal);
+        // Named criteria are tenant-only additions. There is no legacy data to copy into them.
+        var business = newTables.Except(SecurityTables).Except(NamedCriteriaMigration.Tables).ToHashSet(StringComparer.Ordinal);
         var actualBusiness = oldTables.Except(SecurityTables).Except(OwnershipTables).ToHashSet(StringComparer.Ordinal);
         if (!business.SetEquals(actualBusiness))
             throw new InvalidOperationException("Source is not a complete supported relational Store; normalize it with the legacy application first.");

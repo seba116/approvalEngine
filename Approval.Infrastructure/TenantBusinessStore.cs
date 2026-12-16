@@ -17,7 +17,33 @@ public sealed class TenantBusinessStore(DbContextOptions<TenantBusinessStore> op
     protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
         optionsBuilder.UseSqlite(sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
 
-    protected override void OnModelCreating(ModelBuilder b) => Store.ConfigureModel(b, tenantKeys: true);
+    protected override void OnModelCreating(ModelBuilder b)
+    {
+        Store.ConfigureModel(b, tenantKeys: true);
+
+        var permissions = b.Entity<CriteriaPermissionsRow>();
+        permissions.ToTable("CriteriaPermissions");
+        permissions.Property<string>("TenantId").IsRequired().ValueGeneratedNever();
+        permissions.HasKey("TenantId", "Code", "SchemaVersion");
+        permissions.HasOne<SchemaRow>().WithMany().HasForeignKey("TenantId", "Code", "SchemaVersion")
+            .OnDelete(DeleteBehavior.Restrict);
+
+        var versions = b.Entity<NamedCriteriaRow>();
+        versions.ToTable("NamedCriteriaVersions", table =>
+        {
+            table.HasCheckConstraint("CK_Criteria_Version", "Version > 0");
+            table.HasCheckConstraint("CK_Criteria_Checker", "CheckerPrincipalId IS NULL OR MakerPrincipalId <> CheckerPrincipalId");
+        });
+        versions.Property<string>("TenantId").IsRequired().ValueGeneratedNever();
+        versions.HasKey("TenantId", "DefinitionId", "Version");
+        versions.HasOne<CriteriaPermissionsRow>().WithMany().HasForeignKey("TenantId", "Code", "SchemaVersion")
+            .OnDelete(DeleteBehavior.Restrict);
+        versions.HasOne<PrincipalStorageRow>().WithMany().HasForeignKey(x => x.MakerPrincipalId)
+            .OnDelete(DeleteBehavior.Restrict);
+        versions.HasOne<PrincipalStorageRow>().WithMany().HasForeignKey(x => x.CheckerPrincipalId)
+            .OnDelete(DeleteBehavior.Restrict);
+        versions.Property(x => x.CheckerPrincipalId).IsConcurrencyToken();
+    }
 }
 
 // Same table/columns as SqliteTenantMembershipSource. Tenant IDs use the

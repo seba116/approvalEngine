@@ -4,6 +4,185 @@ info:
   version: "0.1.0"
   description: "Configuration and approval API. Secure hosts require a validated identity, selected active tenant, explicit operation permissions and antiforgery protection for browser mutations. Demo hosting is isolated."
 paths:
+  /api/criteria:
+    get:
+      operationId: listNamedCriteria
+      description: List named criteria versions in the selected tenant. Secure hosts only.
+      responses:
+        '200':
+          description: Version summaries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NamedCriteriaSummary'
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access required
+  '/api/criteria/{id}/{version}':
+    get:
+      operationId: getNamedCriteria
+      description: Read one named criteria version. Secure hosts only.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: version
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Version metadata and original document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NamedCriteriaDetails'
+        '400':
+          description: Invalid version identifier
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access required
+        '404':
+          description: Unknown criteria version
+  /api/criteria/drafts:
+    post:
+      operationId: saveCriteriaDraft
+      description: Create a draft version under the authenticated principal. Secure hosts only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CriteriaDraftRequest'
+      responses:
+        '200':
+          description: Saved version and document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NamedCriteriaDetails'
+        '400':
+          description: Invalid criteria or incompatible schema
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access required
+        '404':
+          description: Unknown definition or schema
+        '409':
+          description: Conflicting draft version
+  '/api/criteria/{id}/{version}/publish':
+    post:
+      operationId: publishCriteria
+      description: Publish a draft using the authenticated checker. Secure hosts only.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: version
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Published version and document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NamedCriteriaDetails'
+        '400':
+          description: Invalid criteria or incompatible schema
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access and an independent checker required
+        '404':
+          description: Unknown criteria version
+        '409':
+          description: Version cannot be published
+  /api/criteria/permissions:
+    get:
+      operationId: getCriteriaPermissions
+      description: Read the V2 operator permissions of an exact schema version. Requires ReadSchema on a secure host.
+      parameters:
+        - name: schemaCode
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+        - name: schemaVersion
+          in: query
+          required: true
+          schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Configured field permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CriteriaPermissionsRequest'
+        '400':
+          description: Invalid schema identifier
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access required
+        '404':
+          description: No permissions configured for this tenant and schema version
+    put:
+      operationId: setCriteriaPermissions
+      description: Set explicit V2 permissions once and freeze the schema version. Requires ManageSchema on a secure host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CriteriaPermissionsRequest'
+      responses:
+        '204':
+          description: Permissions stored
+        '400':
+          description: Invalid field or operator permissions
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access required
+        '404':
+          description: Unknown schema
+        '409':
+          description: Permissions already set
+  /api/criteria/resolve:
+    post:
+      operationId: resolveCriteria
+      description: Validate and expand published pinned references against the consuming schema. Secure hosts only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveCriteriaRequest'
+      responses:
+        '200':
+          description: Expanded document and reference occurrences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolvedCriteria'
+        '400':
+          description: Invalid criteria, usage or reference
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access required
+        '404':
+          description: Unknown schema
+        '409':
+          description: Schema configuration conflict
   /api/audit:
     get:
       operationId: listAudit
@@ -387,6 +566,92 @@ paths:
           description: Workflow already configured
 components:
   schemas:
+    NamedCriteriaSummary:
+      type: object
+      required: [definitionId, version, name, schemaCode, schemaVersion, status, makerPrincipalId]
+      properties:
+        definitionId: {type: string, format: uuid}
+        version: {type: integer, minimum: 1}
+        name: {type: string}
+        schemaCode: {type: string}
+        schemaVersion: {type: integer, minimum: 1}
+        status: {type: string}
+        makerPrincipalId: {type: string, format: uuid}
+        checkerPrincipalId: {type: string, format: uuid, nullable: true}
+    NamedCriteriaDetails:
+      allOf:
+        - $ref: '#/components/schemas/NamedCriteriaSummary'
+        - type: object
+          required: [document]
+          properties:
+            document:
+              type: object
+              description: BooleanTreeV2 document with pinned references.
+    CriteriaDraftRequest:
+      type: object
+      required: [name, schemaCode, schemaVersion, document]
+      properties:
+        definitionId: {type: string, format: uuid, nullable: true, description: Omit for a new definition.}
+        name: {type: string, minLength: 1, maxLength: 256}
+        schemaCode: {type: string, minLength: 1}
+        schemaVersion: {type: integer, minimum: 1}
+        document:
+          type: object
+          description: Strict BooleanTreeV2 JSON object. Preserve number spelling and use only pinned reference versions.
+          example:
+            semanticsVersion: 2
+            mode: conditional
+            expression: {kind: comparison, fieldKey: amount, op: GT, values: [100000]}
+    CriteriaPermissionsRequest:
+      type: object
+      required: [schemaCode, schemaVersion, permissions]
+      properties:
+        schemaCode: {type: string, minLength: 1}
+        schemaVersion: {type: integer, minimum: 1}
+        permissions:
+          type: object
+          description: Per-field allowlists. Unlisted fields have no V2 operators.
+          additionalProperties:
+            type: array
+            uniqueItems: true
+            minItems: 1
+            items:
+              type: string
+              pattern: '^(EQ|NE|IN|NOT_IN|GT|GTE|LT|LTE|BETWEEN|NOT_BETWEEN)$'
+    ResolveCriteriaRequest:
+      type: object
+      required: [schemaCode, schemaVersion, usage, document]
+      properties:
+        schemaCode: {type: string, minLength: 1}
+        schemaVersion: {type: integer, minimum: 1}
+        usage: {type: string, pattern: '^(entry|inFlow)$'}
+        document:
+          type: object
+          description: Strict BooleanTreeV2 JSON object with local expressions or pinned references.
+          example:
+            semanticsVersion: 2
+            mode: conditional
+            expression: {kind: reference, definitionId: '8b2477bf-de27-4a56-872f-891cc3a98b2f', version: 1}
+    ResolvedCriteria:
+      type: object
+      required: [document, references]
+      properties:
+        document:
+          type: object
+          description: Expanded BooleanTreeV2 document.
+        references:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriteriaReference'
+    CriteriaReference:
+      type: object
+      required: [path, definitionId, version, schemaVersion, name]
+      properties:
+        path: {type: string}
+        definitionId: {type: string, format: uuid}
+        version: {type: integer, minimum: 1}
+        schemaVersion: {type: integer, minimum: 1}
+        name: {type: string}
     FieldKind:
       type: "string"
       enum:

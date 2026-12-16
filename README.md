@@ -162,6 +162,8 @@ The test passes when the evaluated `approved` value equals the expected decision
 
 ## HTTP API
 
+Secure hosts support [named, versioned Boolean criteria](docs/m1-named-criteria.md). Existing secure SQLite databases require the explicit named criteria migration before startup.
+
 All routes below are served by the same application as the browser UI. Send JSON bodies with `Content-Type: application/json`. Rule, test-case, and execution row responses contain a `json` field that is a serialized JSON string.
 
 The [OpenAPI 3.0.3 YAML contract](contracts/approval.openapi.yaml) is the source of truth. The API serves it at `/openapi.yaml` and derives the JSON representation at `/openapi.json`. Simulation context is an object keyed by field name. Each value is a JSON number, string, or boolean. The registered schema identified by `code` and `schemaVersion` supplies the expected type and requiredness of each named field. Inside the engine, context values and criterion operands use typed C# values. Numeric values use `decimal`.

@@ -117,6 +117,20 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task DemoCannotReadOrConfigureTheSecureCriteriaCatalog()
+    {
+        using var host = new Host();
+        using var client = host.CreateClient();
+        using var list = await client.GetAsync("/api/criteria");
+        Assert.Equal(HttpStatusCode.Forbidden, list.StatusCode);
+        using var configure = await client.PutAsJsonAsync("/api/criteria/permissions", new
+        {
+            schemaCode = "PAYMENT_VALIDATION", schemaVersion = 1, permissions = new { amount = new[] { "EQ" } }
+        });
+        Assert.Equal(HttpStatusCode.Forbidden, configure.StatusCode);
+    }
+
+    [Fact]
     public async Task OpenApiExposesTheSimulationContextValueSchema()
     {
         using var h = new Host();
