@@ -68,7 +68,8 @@ A combination policy keeps its signature expression. For an autonomous workflow,
 workflow. The displayed On No Match action is Error. Loading a saved execution
 tree exposes the conditions in nested Decisions, including fallback workflows.
 Saving preserves branch order, step IDs, fallback actions and signature minima.
-The graphical design of Decision topology and choice of fallback are M1.15.
+Use the [Decision designer](m1-decision-designer.md) to change the workflow
+structure and fallback actions.
 
 ## API and verification
 

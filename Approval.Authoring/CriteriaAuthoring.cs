@@ -26,35 +26,11 @@ public static class CriteriaAuthoring
             return Report(expression, pair);
         }
 
-        public void CheckWorkflow(WorkflowNode root, ResolvedCriteria? entry)
+        public CriteriaReport InspectWorkflow(WorkflowNode root, ResolvedCriteria? entry, Criterion[] flat)
         {
-            // Only include facts known to hold on the path into the Decision.
-            Visit(root, entry is null ? [] : [new(entry.Definition, CriteriaUsage.Entry, CriteriaTruth.True)]);
-
-            void Visit(WorkflowNode node, CriteriaCondition[] scope)
-            {
-                if (node.Decision is not { } decision)
-                {
-                    foreach (var child in node.Subworkflows()) Visit(child, scope);
-                    return;
-                }
-                var report = analyzer.AnalyzeDecision(node, scope);
-                if (report.BlocksPublication)
-                {
-                    var blockers = report.Findings.Where(f => f.Severity == FindingSeverity.BlockPublication)
-                        .Select(f => f.Type + " " + f.Subject);
-                    throw new ArgumentException($"Cannot publish Decision {node.Id}. " + string.Join(", ", blockers));
-                }
-                var missed = decision.Branches.Select(b =>
-                    new CriteriaCondition(b.Condition.Definition, CriteriaUsage.InFlow, CriteriaTruth.False)).ToArray();
-                for (int i = 0; i < missed.Length; i++)
-                {
-                    var others = decision.Mode == DecisionStrategy.FirstMatch
-                        ? missed.Take(i) : missed.Where((_, j) => j != i);
-                    Visit(decision.Branches[i].Workflow, [..scope, ..others, missed[i] with { Expected = CriteriaTruth.True }]);
-                }
-                if (decision.OnNoMatch.Workflow is { } fallback) Visit(fallback, [..scope, ..missed]);
-            }
+            var routing = analyzer.AnalyzeWorkflow(root, entry, flat);
+            return entry is null ? Report(routing) :
+                Report(analyzer.AnalyzeExpression(entry.Schema, "Entry", entry.Definition, entry.Usage), routing);
         }
 
         private static CriteriaReport Report(params SemanticAnalysisReport[] reports) => new(

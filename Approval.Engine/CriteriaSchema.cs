@@ -36,6 +36,21 @@ public sealed class CriteriaSchema
         }
     }
 
+    /// <summary>Analysis only. The caller has already checked V1 criteria and V2 conditions
+    /// independently. A joint query must support the operators used by both.</summary>
+    public CriteriaSchema ForLegacyAnalysis(IEnumerable<Criterion> validatedCriteria)
+    {
+        var combined = allowed.ToDictionary(p => p.Key, p => p.Value.ToHashSet(), StringComparer.Ordinal);
+        foreach (var criterion in validatedCriteria)
+        {
+            if (!Snapshot.Fields.Any(f => f.Key == criterion.Key && f.Operators.Contains(criterion.Op)))
+                throw new ArgumentException("Unregistered legacy criterion.");
+            if (!combined.TryGetValue(criterion.Key, out var operators)) combined.Add(criterion.Key, operators = []);
+            operators.Add(Enum.Parse<Op>(criterion.Op.ToString()));
+        }
+        return new(Snapshot, combined.ToDictionary(p => p.Key, p => p.Value.ToArray(), StringComparer.Ordinal));
+    }
+
     internal bool Allows(string key, Op op) => allowed.TryGetValue(key, out var set) && set.Contains(op);
 
     // A reloaded version may be a separate instance. Check domains and V2 permissions,

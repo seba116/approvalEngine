@@ -12,6 +12,7 @@ The configuration model reflects the two levels discussed. **Platform configurat
 
 - **Define a use case** by registering a versioned schema with typed context fields, allowed operators, and required fields.
 - **Compose [Boolean criteria in Approval Studio](docs/m1-criteria-editor.md)** for policy selection and workflow conditions, with versioned references and server validation on secure tenants.
+- **[Design Decision routes](docs/m1-decision-designer.md)** with ordered branches, dedicated fallback workflows and a read-only preview of the initial route.
 - **Maintain approval groups** and refer to named groups or individual users in a signature expression.
 - **Version and publish rules** through a maker/checker workflow, with a record of each publication.
 - **Simulate an approval** and inspect the winning rules, the signer allocation that satisfied each rule, and the configuration used.

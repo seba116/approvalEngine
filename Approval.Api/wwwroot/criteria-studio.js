@@ -6,6 +6,12 @@ class CriteriaStudio {
     this.branches = [];
     this.policyRevision = 0;
     this.namedRevision = 0;
+    $('designRouting').onclick = () => this.startDesigner();
+    for (const id of ['name','priority','criteria','addCriterion']) {
+      const changed = () => this.designer?.change(false);
+      $(id).addEventListener('input', changed);
+      $(id).addEventListener('click', e => { if (e.target.closest('button')) changed(); });
+    }
     $('useBoolean').onclick = () => this.enableEntry();
     $('useFlat').onclick = () => {
       if (!confirm('Remove this Boolean Entry and return to the flat criteria list?')) return;
@@ -49,11 +55,11 @@ class CriteriaStudio {
   }
 
   canReplacePolicy() {
-    return !this.policyRevision || confirm('Discard unsaved policy criteria?');
+    return !this.policyRevision || confirm('Discard unsaved policy changes?');
   }
 
   leaveTenant() {
-    if ((this.policyRevision || this.namedRevision) && !confirm('Discard all unsaved criteria?')) return false;
+    if ((this.policyRevision || this.namedRevision) && !confirm('Discard all unsaved policy and criteria changes?')) return false;
     this.policyRevision = this.namedRevision = 0;
     return true;
   }
@@ -128,7 +134,7 @@ class CriteriaStudio {
     return this.revisions.filter(r => r.schemaCode === this.schema?.code && r.status === 'Published');
   }
 
-  editor(host, usage, title, document, changed = () => { this.policyRevision++; preview(); }) {
+  editor(host, usage, title, document, changed = () => { this.policyRevision++; this.designer?.invalidate(); preview(); }) {
     return new CriteriaEditor(el('div', null, host), {
       schema:this.schema, grants:this.grants, revisions:this.published, usage, title,
       document:document || criterionDocument(criterionLeaf(this.schema, this.grants)), changed
@@ -214,6 +220,8 @@ class CriteriaStudio {
   }
 
   reset() {
+    this.designer?.dispose();
+    this.designer = null;
     this.policyRevision = 0;
     this.entry = this.guard = this.plan = null;
     this.branches = [];
@@ -229,12 +237,34 @@ class CriteriaStudio {
     $('addGuard').hidden = !edit || !directWorkflowPolicy || !!this.guard || !!this.plan?.root;
     $('guardBox').hidden = !this.guard || !directWorkflowPolicy;
     $('advancedWorkflow').hidden = !this.plan?.root;
-    $('directWorkflowHost').hidden = !!this.plan?.root;
+    $('designRouting').hidden = !this.routingAvailable;
+    $('saveWorkflow').hidden = !!this.designer;
     $('simplePolicyMode').disabled = !!this.plan?.root || !!this.guard;
-    $('expandDesigner').hidden = !!this.plan?.root || !directWorkflowPolicy;
+    $('expandDesigner').hidden = !directWorkflowPolicy;
+  }
+
+  get routingAvailable() {
+    return this.canEdit && allows('ReadGroup') && directWorkflowPolicy && !this.designer;
+  }
+
+  startDesigner(wrapId) {
+    if (!this.routingAvailable) return;
+    run(() => {
+      // Preserve the existing direct workflow, including an optional single guard.
+      const document = this.execution(workflowRoot, true);
+      this.plan = exactJson(document);
+      this.guard = null;
+      $('guardEditor').replaceChildren();
+      this.designer = new DecisionDesigner(this);
+      this.layout();
+      this.policyRevision++;
+      this.designer.render();
+      if (wrapId) this.designer.wrap(wrapId, 'Decision');
+    });
   }
 
   showEntry() {
+    this.designer?.invalidate();
     for (const id of ['criteria','addCriterion']) $(id).hidden = !!this.entry;
     $('useFlat').hidden = !this.entry;
     $('entryTitle').textContent = this.entry ? '2 · When? — Boolean Entry' : '2 · When? — Matching criteria (AND)';
@@ -262,31 +292,14 @@ class CriteriaStudio {
     if (plan.root) {
       directWorkflowPolicy = {};
       setPolicyMode(true);
-      const host = $('branchEditors');
-      const walk = node => {
-        if (!node) return;
-        if (node.decision) {
-          node.decision.branches.forEach((branch,i) => {
-            const title = node.id + ' · ' + node.decision.mode + ' · branch ' + (i+1) + ' → ' + branch.workflow.id;
-            const editor = this.editor(host, 'inFlow', title, branch.condition);
-            this.branches.push({branch, editor});
-            walk(branch.workflow);
-          });
-          walk(node.decision.onNoMatch.workflow);
-        }
-        node.children?.forEach(walk);
-        walk(node.onAllChildrenSkipped?.workflow);
-      };
-      walk(plan.root);
-      const original = el('details', null, host);
-      el('summary', 'Original workflow structure', original);
-      el('pre', JSON.stringify(plan.root, null, 2), original);
+      this.designer = new DecisionDesigner(this);
+      this.designer.render();
     }
     this.layout();
   }
 
-  execution(workflow) {
-    if (!this.entry && !this.guard && !this.plan) return undefined;
+  execution(workflow, force = false) {
+    if (!force && !this.entry && !this.guard && !this.plan) return undefined;
     const plan = {...this.plan, version:1};
     if (this.entry) plan.entry = this.entry.value();
     else delete plan.entry;

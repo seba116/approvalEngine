@@ -79,8 +79,11 @@ internal sealed record ExecutionPlan(ExecutionDefinition Definition, string Sche
                     return CapacityOf(requirement);
                 }
                 conditional |= node.Decision is not null;
-                var sizes = node.Subworkflows().Select(Capacity).ToArray();
-                return node.Type is WorkflowNodeType.Alternative or WorkflowNodeType.Decision ? sizes.Max() : sizes.Sum();
+                if (node.Decision is not null) return node.Subworkflows().Max(Capacity);
+                var normal = node.Type == WorkflowNodeType.Alternative
+                    ? node.Children!.Max(Capacity) : node.Children!.Sum(Capacity);
+                // A collective fallback replaces every normal child. It never adds their signatures.
+                return node.OnAllChildrenSkipped?.Workflow is { } backup ? Math.Max(normal, Capacity(backup)) : normal;
             }
             int CapacityOf(Node node) => node.Type switch
             {
@@ -123,12 +126,13 @@ internal sealed record ExecutionPlan(ExecutionDefinition Definition, string Sche
             ? pin : throw new InvalidOperationException("Missing pinned criteria version."));
     }
 
-    internal void CheckPublication(Schema schema, ICriteriaInspector? inspector)
+    internal void CheckPublication(Schema schema, Criterion[] flat, ICriteriaInspector? inspector)
     {
         ICriteriaInspector Inspector() => inspector ?? throw new InvalidOperationException("Criteria analysis is unavailable.");
         var entry = ResolveEntry(schema);
-        if (entry is not null) Inspector().Inspect(entry).RequirePublishable();
-        if (Restore(schema) is { } root && ContainsDecision(root)) Inspector().CheckWorkflow(root, entry);
+        if (Restore(schema) is { } root && (entry is not null || ContainsDecision(root)))
+            Inspector().InspectWorkflow(root, entry, flat).RequirePublishable();
+        else if (entry is not null) Inspector().Inspect(entry).RequirePublishable();
 
         static bool ContainsDecision(WorkflowNode node) =>
             node.Decision is not null || node.Subworkflows().Any(ContainsDecision);

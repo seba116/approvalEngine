@@ -156,6 +156,31 @@ paths:
           description: Unknown schema
         '409':
           description: Permissions already set
+  /api/workflows/inspect:
+    post:
+      operationId: inspectWorkflow
+      description: Check an unsaved tenant workflow and optionally evaluate its initial route. Never saves a draft or request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectWorkflowRequest'
+      responses:
+        '200':
+          description: Publication findings and optional initial workflow trace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowInspection'
+        '400':
+          description: Invalid workflow, condition, signature, reference or context
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant permissions required
+        '404':
+          description: Unknown schema
   /api/criteria/analyze:
     post:
       operationId: analyzeCriteria
@@ -643,6 +668,49 @@ components:
             items:
               type: string
               pattern: '^(EQ|NE|IN|NOT_IN|GT|GTE|LT|LTE|BETWEEN|NOT_BETWEEN)$'
+    InspectWorkflowRequest:
+      type: object
+      required: [schemaCode, schemaVersion, executionDocument]
+      properties:
+        schemaCode: {type: string, minLength: 1}
+        schemaVersion: {type: integer, minimum: 1}
+        executionDocument: {type: string, minLength: 1, description: Version 1 execution definition including root}
+        flatCriteria:
+          type: array
+          description: Legacy Entry rows. Must be empty when the execution document has a Boolean Entry.
+          items: {type: object}
+        context: {type: object, description: Supply an object to request a routing preview with Simulate permission}
+    WorkflowInspection:
+      type: object
+      required: [blocksPublication, incompleteReason, findings, effectiveMinimum, nodes]
+      properties:
+        blocksPublication: {type: boolean}
+        incompleteReason: {type: string}
+        effectiveMinimum: {type: integer}
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriteriaFinding'
+        outcome: {type: string, description: Initial phase or Entry or routing error when a context is provided}
+        feasibility: {type: string}
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowPreviewNode'
+    WorkflowPreviewNode:
+      type: object
+      required: [id, phase, selection]
+      properties:
+        id: {type: string}
+        phase: {type: string}
+        selection: {type: string}
+        condition: {type: string}
+        decision: {type: string}
+        selectedId: {type: string}
+        fallbackTrigger: {type: string}
+        fallbackAction: {type: string}
+        fallbackWorkflowId: {type: string}
+        errorCode: {type: string}
     AnalyzeCriteriaRequest:
       type: object
       required: [schemaCode, schemaVersion, usage, document]

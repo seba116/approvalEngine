@@ -55,14 +55,53 @@ public sealed partial class ApprovalFacade
             {
                 BlocksPublication = result.Report.BlocksPublication,
                 IncompleteReason = result.Report.IncompleteReason,
-                Findings = result.Report.Findings.Select(f => new Wire.CriteriaFinding
-                {
-                    Kind = f.Kind, Severity = f.Severity, Certainty = f.Certainty, Subject = f.Subject,
-                    Related = f.Related, Status = f.Status, Reason = f.Reason,
-                    Witness = f.Witness is null ? null : JsonSerializer.SerializeToElement(f.Witness, ApprovalJson.CreateOptions())
-                }).ToList(),
+                Findings = result.Report.Findings.Select(Finding).ToList(),
                 Trace = result.Trace.Select(ContractMapper.Trace).ToList(),
                 References = result.References.Select(Reference).ToList()
+            };
+        });
+
+    private static Wire.CriteriaFinding Finding(App.CriteriaFinding f) => new()
+    {
+        Kind = f.Kind, Severity = f.Severity, Certainty = f.Certainty, Subject = f.Subject,
+        Related = f.Related, Status = f.Status, Reason = f.Reason,
+        Witness = f.Witness is null ? null : JsonSerializer.SerializeToElement(f.Witness, ApprovalJson.CreateOptions())
+    };
+
+    public Task<ActionResult<Wire.WorkflowInspection>> InspectWorkflowAsync(Wire.InspectWorkflowRequest body) =>
+        CriteriaResult(async () =>
+        {
+            CheckEnvelope(body.AdditionalProperties);
+            var result = await service.InspectWorkflow(body.SchemaCode, body.SchemaVersion,
+                body.ExecutionDocument, JsonSerializer.Serialize(body.FlatCriteria ?? []),
+                body.Context is null ? null : Document(body.Context));
+            var nodes = new List<Wire.WorkflowPreviewNode>();
+            if (result.Execution is { } run)
+            {
+                var conditions = run.Decisions.SelectMany(d => d.Branches).ToDictionary(b => b.Id);
+                var routes = run.Decisions.ToDictionary(d => d.Id);
+                var fallbacks = run.Fallbacks.ToDictionary(f => f.NodeId);
+                foreach (var state in run.States)
+                {
+                    var route = routes.GetValueOrDefault(state.Id);
+                    var fallback = fallbacks.GetValueOrDefault(state.Id);
+                    nodes.Add(new()
+                    {
+                        Id = state.Id, Phase = state.Phase.ToString(), Selection = state.Selection.ToString(),
+                        Condition = conditions.TryGetValue(state.Id, out var branch)
+                            ? branch.Explanation?.Result.ToString() ?? "NotEvaluated" : null,
+                        Decision = route?.Outcome.ToString(), SelectedId = route?.SelectedId,
+                        FallbackTrigger = fallback?.Trigger.ToString(), FallbackAction = fallback?.Action.ToString(),
+                        FallbackWorkflowId = fallback?.WorkflowId, ErrorCode = state.ErrorCode
+                    });
+                }
+            }
+            return new Wire.WorkflowInspection
+            {
+                BlocksPublication = result.Report.BlocksPublication, IncompleteReason = result.Report.IncompleteReason,
+                EffectiveMinimum = result.EffectiveMinimum, Outcome = result.Outcome,
+                Feasibility = result.Feasibility?.ToString(), Findings = result.Report.Findings.Select(Finding).ToList(),
+                Nodes = nodes
             };
         });
 

@@ -1,0 +1,78 @@
+#directWorkflowHost .workflow-block[data-kind="Decision"] {
+  border-color: #6991cc;
+  background: #edf4ff;
+}
+#directWorkflowHost .workflow-block[data-kind="Decision"] > .workflow-children {
+  border-left: 2px solid #8daada;
+  margin: 8px 0;
+  padding-left: 10px;
+}
+.route-mode, .route-condition span, #studioProperties > label {
+  display: block;
+  margin: 6px 0;
+}
+.route-mode, .route-condition { color: #234979; font-size: 14px; }
+.route-condition button, .route-state button {
+  color: #20497d;
+  font-size: 14px;
+  padding: 5px 8px;
+  background: white;
+  border-color: #a7bfdf;
+  margin: 4px 0;
+}
+.route-condition button:hover, .route-state button:hover { background: #deebfd; }
+.route-fallback {
+  border-top: 1px dashed #b49362;
+  padding: 8px;
+  background: #fff7e8;
+  color: #70430b;
+  font-size: 14px;
+  border-radius: 6px;
+}
+.route-fallback > span { margin-left: 10px; }
+.route-fallback > .workflow-block { color: #182438; }
+#studioProperties, #workflowInspection { overflow-wrap: anywhere; }
+#studioProperties > label > select { display: block; width: 100%; }
+#workflowInspection {
+  border: 1px solid #c8d6e8;
+  padding: 16px;
+  background: #f7faff;
+  border-radius: 12px;
+  margin: 16px 0;
+}
+#workflowInspection h3 { margin-top: 0; }
+#workflowMinimum { width: 5em; }
+#routeSample { margin-top: 12px; }
+#routeSample textarea {
+  display: block;
+  width: 100%;
+  margin: 6px 0;
+  box-sizing: border-box;
+  min-height: 4em;
+  font: 14px monospace;
+}
+#routeStatus { margin-bottom: 0; }
+#routeStatus[data-state="ok"], #planSaved { color: #176140; }
+#routeStatus[data-state="error"], #routeResults [data-severity="BlockPublication"] { color: #922724; }
+#routeResults [data-severity="Warning"] { color: #865200; }
+#routeResults details { border-top: 1px solid #d5e0ed; padding: 12px 0; margin-top: 8px; }
+.route-state { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; }
+#savePlan, #previewRoute { background: #214b83; color: white; }
+#savePlan:disabled, #previewRoute:disabled { background: #d7e0ed; color: #4a5870; }
+
+#workflowEditor.routing .workflow-block { cursor: default; }
+#workflowEditor.routing .workflow-heading[aria-pressed=true] {
+  background: #214b83;
+  color: white;
+}
+#workflowEditor.routing .palette-item { padding: 10px 6px; font-size: 15px; }
+#workflowEditor.routing :focus-visible { outline: 3px solid #3268df; outline-offset: 2px; }
+#workflowEditor.routing #workflowTree { min-width: 240px; }
+@media (min-width: 1101px) {
+  #directWorkflowHost #workflowEditor.routing .studio-panel {
+    position: sticky;
+    top: 82px;
+    max-height: calc(100vh - 126px);
+    overflow: auto;
+  }
+}

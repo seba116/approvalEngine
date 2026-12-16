@@ -64,6 +64,7 @@ class CriteriaEditor {
     button(this.source, 'Discard JSON changes', () => {
       if (!this.pending || confirm('Discard unapplied JSON changes?')) {
         this.pending = false;
+        this.changed();
         this.invalidate();
         this.view(false);
       }

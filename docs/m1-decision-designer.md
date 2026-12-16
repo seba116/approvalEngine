@@ -1,0 +1,96 @@
+# M1.15 · Decision designer in Approval Studio
+
+A maker can change a workflow, test its initial route and save a new draft.
+A separate checker publishes the saved version. The server verifies the
+workflow again at publication.
+
+## Create and edit a route
+
+Use a [secure tenant](v1-secure-host-configuration.md) with ReadSchema,
+ReadPolicy, ReadGroup and EditPolicy. Configure [V2 operators](m1-criteria-editor.md)
+for the schema version and create at least one group of signers. The demo
+continues to use the existing workflow designer.
+
+1. Open **Approval Policies**, choose the schema and create a rule or use
+   **Load as new version**. Set the name, priority and Entry criteria.
+2. Select **Workflow · ordered or parallel**. With an approval selected, choose
+   **Decision** in the palette to make that approval the first branch. Use
+   **Design routing** to keep an existing tree intact and edit it on this canvas.
+   A single In-Flow guard becomes an editable First Match Decision.
+3. Select the Decision heading. Choose **First Match** to take the first true
+   branch, or **Exclusive Match** to require at most one true branch.
+   **Add branch** creates a new approval. Select the heading of a branch's
+   first step, then use **Move up** or **Move down** to move its entire
+   workflow with its condition. Keyboard focus follows the step.
+4. **Edit condition** opens the shared [Boolean editor](m1-criteria-editor.md).
+   Use a comparison, a nested expression or a published reference. **Back to**
+   returns to the Decision. Apply or discard pending JSON before saving.
+5. Select an approval to edit its signature requirements or wrap it with a
+   new parent. Select a group to add children. Select a Decision to add
+   branches containing any supported step. **Wrap selected step** adds a
+   parent to a group or Decision. **Keep only child** removes a single-child
+   wrapper after confirmation. The root is at depth zero. The server accepts
+   up to 100 nodes, depth 8 and 12 children or branches per node.
+6. Set **On No Match** for every Decision. It runs only if all evaluated
+   conditions are false. An unknown routing result or exclusive ambiguity
+   stops execution. A Decision selects at most one branch. Use independent
+   Decisions inside a Parallel group when several approvals can apply.
+7. For Sequence, Parallel and Alternative, use **On All Children Skipped**
+   when every normal child could explicitly skip. This action belongs to the
+   group. Pending approvals, rejections and errors cannot trigger it.
+   **Workflow** creates a dedicated editable subtree outside the normal
+   children. **Skip** produces no signature. **Error** stops the route.
+   Each fallback can activate once per owner.
+8. Check the distinct signature minimum. It defaults to one. The engine can
+   enforce a higher floor. A skipped root can complete automatically only
+   when the effective minimum is zero. Signatures from a collective backup
+   cannot be pooled with those of the children it replaces.
+
+## Check a draft before publication
+
+**Validate workflow** checks the unsaved tree, signature requirements,
+pinned references, Entry scope and ordered branch conditions. A proven
+overlap in First Match warns about order. A proven exclusive overlap,
+identical conditions, unreachable branches or a proven collective gap with
+no action block publication. Independent Parallel branches may overlap.
+Repeated requirements can still make a route infeasible. A potential
+finding or an incomplete check leaves uncertainty. Runtime checks remain
+in force.
+
+**Preview route** also requires Simulate. Enter a JSON object with the
+schema's required values. The server checks this policy's Entry and evaluates
+the initial state with no signatures. The result shows branch outcomes,
+selection, activity, errors and fallback triggers. Click a step ID to locate
+it. A verified example can be replayed as a sample. Later Sequence steps can
+remain inactive until earlier signatures arrive. The preview does not select
+among competing policies, execute commands or persist an approval request.
+
+For example, configure an amount condition `amount > 50000` on a Decision
+inside Parallel. Choose Skip on no match and a Finance approval as the
+group fallback. Preview `{"amount":50000}` to see the Decision skip and
+Finance become active. Preview `{"amount":50001}` to see the ordinary
+approval instead. Removing the collective fallback exposes a publication
+blocker at the lower amount.
+
+Choose **Save workflow draft** to retain a structurally valid version.
+The checker can review the definition under **Rule versions**. Loading that
+version again keeps its step IDs, order, references and fallback actions.
+Replacing unsaved work prompts for confirmation. Navigating between Studio
+pages keeps the editor open in memory.
+
+## Contract and tests
+
+`POST /api/workflows/inspect` accepts `schemaCode`, `schemaVersion` and an
+`executionDocument` string in the [versioned draft format](m1-execution-persistence.md).
+Pass legacy Entry rows as `flatCriteria` only when there is no Boolean Entry.
+Omit `context` for static checks. Supply an object for preview. The response
+includes `blocksPublication`, `incompleteReason`, `findings`, `effectiveMinimum`
+and `nodes`, plus the preview outcome and feasibility when available.
+The [OpenAPI document](../contracts/approval.openapi.yaml) defines the wire format.
+
+- [Secure HTTP tests](../tests/SecuredDecisionDesignerTests.cs) exercise
+  the resolver, solver, engine, tenant permissions and publication checks.
+- [Chromium tests](../ui-tests/specs/criteria-editor.spec.js) exercise
+  branch ordering, nested edits, precision, revision roundtrips, unsaved
+  protection and late responses with deterministic tenant fixtures.
+- [Decision routing](m1-decision-routing.md) describes the runtime semantics.

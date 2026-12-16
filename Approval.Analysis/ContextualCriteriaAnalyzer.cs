@@ -5,7 +5,7 @@ using static Approval.CriteriaTruth;
 namespace Approval.Analysis;
 
 /// <summary>Evaluate semantic publication findings over a shared schema and known path conditions.</summary>
-public sealed class ContextualCriteriaAnalyzer(CriteriaAnalysisService analysis)
+public sealed partial class ContextualCriteriaAnalyzer(CriteriaAnalysisService analysis)
 {
     public SemanticAnalysisReport AnalyzeExpression(CriteriaSchema schema, string id, CriteriaDefinition definition,
         CriteriaUsage usage, IReadOnlyList<CriteriaCondition>? scope = null, CancellationToken cancellationToken = default)

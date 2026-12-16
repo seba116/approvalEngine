@@ -4,7 +4,7 @@ namespace Approval.Application;
 public interface ICriteriaInspector
 {
     CriteriaReport Inspect(ResolvedCriteria criteria, ResolvedCriteria? compareWith = null);
-    void CheckWorkflow(WorkflowNode root, ResolvedCriteria? entry);
+    CriteriaReport InspectWorkflow(WorkflowNode root, ResolvedCriteria? entry, Criterion[] flat);
 }
 
 public sealed record CriteriaFinding(string Kind, string Certainty, string Severity, string Subject,

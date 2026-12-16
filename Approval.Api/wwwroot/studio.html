@@ -5,6 +5,8 @@
     <title>Generic Approval Engine</title>
     <link rel="stylesheet" href="criteria-editor.css">
     <script src="criteria-editor.js"></script>
+    <link rel="stylesheet" href="decision-designer.css">
+    <script src="decision-designer.js"></script>
     <script src="criteria-studio.js"></script>
     <style>
       body {
@@ -172,12 +174,25 @@
         <div id="guardEditor"></div>
         <button id="removeGuard">Remove In-Flow condition</button>
       </div>
-      <div id="advancedWorkflow" hidden>
-        <p>Revise branch conditions here. Saving preserves step structure, fallback actions and signature requirements.</p>
-        <div id="branchEditors"></div>
-        <button id="savePlan">Save workflow draft</button>
-      </div>
+      <button id="designRouting" hidden>Design routing</button>
       <button id="expandDesigner" hidden aria-pressed="false">Expand designer</button><div id="directWorkflowHost"></div>
+      <div id="advancedWorkflow" hidden>
+        <div id="branchEditors"></div>
+        <div id="workflowInspection">
+          <h3>4 · Check routing</h3>
+          <label>Minimum distinct signatures <input id="workflowMinimum" type="number" min="0" step="1"></label>
+          <button id="checkWorkflow">Validate workflow</button>
+          <div id="routeSample">
+            <label>Preview context (JSON object)<textarea id="routeContext" rows="3" placeholder="{}" spellcheck="false"></textarea></label>
+            <button id="previewRoute">Preview route</button>
+            <span class="muted">Initial state only. No signatures or requests are created.</span>
+          </div>
+          <p id="routeStatus" role="status"></p>
+          <div id="routeResults"></div>
+        </div>
+        <button id="savePlan">Save workflow draft</button>
+        <span id="planSaved" role="status"></span>
+      </div>
       <button id="newRule">New rule</button>
     </section>
     <section>
@@ -185,8 +200,8 @@
       <p id="legacyWorkflowHelp">Legacy draft workflow attachment. For new policies, use the Policy Designer.</p>
       <label id="legacyWorkflowPicker">Draft policy <select id="workflowDraft"></select></label><div id="workflowEditor">
       <div class="workflow-workspace">
-        <aside class="studio-panel"><h3>Add step</h3><div id="studioPalette"></div><p class="muted">Select a composite node to add a child. Drag a block onto a composite to insert it.</p></aside>
-        <div class="studio-canvas"><div class="endpoint">Start</div><div class="connector">↓</div><div id="workflowTree"></div><div class="connector">↓</div><div class="endpoint">Approve</div></div>
+        <aside class="studio-panel"><h3>Add step</h3><div id="studioPalette"></div><p id="paletteHelp" class="muted">Select a composite node to add a child. Drag a block onto a composite to insert it.</p></aside>
+        <div class="studio-canvas"><div class="endpoint">Start</div><div class="connector">↓</div><div id="workflowTree"></div><div class="connector">↓</div><div id="workflowEnd" class="endpoint">Approve</div></div>
         <aside class="studio-panel"><h3>Properties</h3><div id="studioProperties"><p class="muted">Select a draft policy to configure its workflow.</p></div></aside>
       </div>
       <p id="workflowFeedback" class="workflow-feedback" role="status"></p><button id="saveWorkflow">Attach workflow to draft</button>
@@ -355,7 +370,7 @@
         });
         let t = await r.text();
         if (!r.ok) { const error = Error(t); error.status = r.status; throw error; }
-        return t ? (path.startsWith("criteria") ? exactJson(t) : JSON.parse(t)) : null
+        return t ? ((path.startsWith("criteria") || path === "workflows/inspect") ? exactJson(t) : JSON.parse(t)) : null
       }
 
       function current() {
@@ -578,10 +593,10 @@
             editing = r.id;
             $('name').value = p.name;
             $('priority').value = p.priority;
-            criteria = p.criteria;
+            criteria = structuredClone(p.criteria);
             root = p.expression || defaultWorkflowRequirement();
             directWorkflowPolicy=null;setPolicyMode(false);
-            if(execution)criteriaStudio.load(execution);
+            if(execution)criteriaStudio.load(exactJson(r.executionDocument));
             renderCriteria();
             renderTree();
             if(!p.expression && r.workflow?.length){
@@ -630,6 +645,7 @@
           button(card,'Edit group',()=>{$('groupName').value=name;$('members').value=members.join(', ');$('members').focus();});
         }
         renderRules();
+        criteriaStudio.designer?.invalidate();
         refreshWorkflowDrafts();
         renderCriteria();
         renderTree();
@@ -752,18 +768,34 @@
         renderCriteria()
       };
       async function savePolicy(workflow) {
-        const revision = criteriaStudio.policyRevision;
+        const revision = criteriaStudio.policyRevision, designer = criteriaStudio.designer;
         const executionDocument = criteriaStudio.execution(workflow);
         const saved = await api('rules', 'POST', {
           id:editing, code:current().code, schemaVersion:current().version,
           policy:policy(), actor:$('maker').value, executionDocument,
           workflow:workflow && !executionDocument ? workflowRows() : undefined
         });
-        if(revision === criteriaStudio.policyRevision)criteriaStudio.policyRevision = 0;
+        if (designer === criteriaStudio.designer) {
+          if (designer) editing = saved.id;
+          if (revision === criteriaStudio.policyRevision) criteriaStudio.policyRevision = 0;
+        }
         await refresh();
         return saved;
       }
-      $('saveRule').onclick = $('savePlan').onclick = () => run(() => savePolicy());
+      $('saveRule').onclick = () => run(() => savePolicy());
+      $('savePlan').onclick = () => run(async () => {
+        const designer = criteriaStudio.designer;
+        designer.saving = true;
+        designer.validate();
+        try {
+          const saved = await savePolicy();
+          if (designer === criteriaStudio.designer && !criteriaStudio.policyRevision)
+            $('planSaved').textContent = 'Saved draft v' + saved.version + ' · publish from Rule versions.';
+        } finally {
+          designer.saving = false;
+          if (designer === criteriaStudio.designer) designer.validate();
+        }
+      });
       $('newRule').onclick = () => {
         if(!criteriaStudio.canReplacePolicy())return;
         criteriaStudio.reset();
@@ -1144,7 +1176,19 @@
         renderWorkflow();
       };
 
+      function validateRequirement(n,id,issues){
+        if(!n){issues.push(id+': missing combination rule.');return;}
+        if(['AND','OR'].includes(n.type)){
+          if(!n.children?.length)issues.push(id+': add at least one requirement.');
+          (n.children||[]).forEach(c=>validateRequirement(c,id,issues));return;
+        }
+        if(n.type==='USER'){
+          if(!Object.values(groups).flat().includes(n.target))issues.push(id+': select a known signer.');
+        }else if(!['N_OF','ALL_OF'].includes(n.type)||!groups[n.target]?.length)issues.push(id+': select a nonempty group.');
+        else if(n.type==='N_OF'&&(!Number.isInteger(n.n)||n.n<1||n.n>new Set(groups[n.target]).size))issues.push(id+': invalid signature threshold.');
+      }
       function renderWorkflow() {
+        if (criteriaStudio.designer) return criteriaStudio.designer.render();
         const host = $('workflowTree');
         host.replaceChildren();
         const draft = ruleRows.find(r => r.id + '/' + r.version === $('workflowDraft').value);
@@ -1173,6 +1217,11 @@
           const b=button(palette,kind,()=>add(selected,kind));b.className='palette-item';b.draggable=true;b.disabled=selected.type==='Approval';
           el('small',descriptions[i],b);b.ondragstart=e=>e.dataTransfer.setData('text/plain',kind);
         });
+        if (criteriaStudio.routingAvailable) {
+          const decision = button(palette, 'Decision', () => criteriaStudio.startDesigner(selected.id));
+          decision.className = 'palette-item';
+          el('small', 'Route this step', decision);
+        }
         function locate(id,n=workflowRoot,parent=null){
           if(n.id===id)return {node:n,parent};
           for(const child of n.children||[]){const found=locate(id,child,n);if(found)return found;}
@@ -1209,8 +1258,9 @@
         const props=$('studioProperties');props.replaceChildren();
         el('p',selected.id,props);
         el('label','Node type',props);
-        select(props,kinds,selected.type,v=>{
+        select(props,criteriaStudio.routingAvailable ? [...kinds,'Decision'] : kinds,selected.type,v=>{
           if(v===selected.type)return;
+          if(v==='Decision')return criteriaStudio.startDesigner(selected.id);
           if(!directWorkflowPolicy){selected.type=v;selected.children=v==='Approval'?undefined:[];selected.expressionPath=v==='Approval'?'':undefined;renderWorkflow();return;}
           if(v==='Approval'){
             if((selected.children||[]).length){renderWorkflow();$('workflowFeedback').textContent='Remove or move child steps before converting to Approval.';return;}
@@ -1242,20 +1292,9 @@
           button(props,'Remove step',()=>{parent.children=parent.children.filter(c=>c!==selected);studioSelected=parent.id;renderWorkflow();});
         }
         const issues=[];
-        function validateRequirement(n,id){
-          if(!n){issues.push(id+': missing combination rule.');return;}
-          if(['AND','OR'].includes(n.type)){
-            if(!n.children?.length)issues.push(id+': add at least one requirement.');
-            (n.children||[]).forEach(c=>validateRequirement(c,id));return;
-          }
-          if(n.type==='USER'){
-            if(!Object.values(groups).flat().includes(n.target))issues.push(id+': select a known signer.');
-          }else if(!['N_OF','ALL_OF'].includes(n.type)||!groups[n.target]?.length)issues.push(id+': select a nonempty group.');
-          else if(n.type==='N_OF'&&(!Number.isInteger(n.n)||n.n<1||n.n>new Set(groups[n.target]).size))issues.push(id+': invalid signature threshold.');
-        }
         function validate(n){
           if(n.type==='Approval'){
-            if(directWorkflowPolicy)validateRequirement(n.requirement,n.id);
+            if(directWorkflowPolicy)validateRequirement(n.requirement,n.id,issues);
             else if(!paths.some(p=>p.path===(n.expressionPath||'')))issues.push(n.id+': select a valid requirement.');
           }else if(!(n.children||[]).length)issues.push(n.id+': add at least one child.');
           (n.children||[]).forEach(validate);

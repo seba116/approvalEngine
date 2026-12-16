@@ -42,6 +42,7 @@ async function setup(page, options = {}) {
       return allowed ? ok({permissions:allowed}) : r.fulfill({status:404});
     }
     if (path === 'criteria') return ok(definitions);
+    if (path === 'workflows/inspect') return options.inspect(r,body);
     if (path === 'criteria/analyze') return options.analyze ? options.analyze(r,body) : ok(report);
     if (path === 'criteria/resolve') return options.resolve ? options.resolve(r,body) : ok({document:body.document,references:[]});
     if (path === 'criteria/drafts') {
@@ -270,5 +271,140 @@ test('Legacy AND stays flat until converted and a nested revision preserves its 
   const post = calls.find(c=>c.method==='POST' && c.path==='rules');
   existing.root.decision.onNoMatch.workflow.decision.branches[0].condition = condition({kind:'not',child:pin});
   expect(JSON.parse(post.body.executionDocument)).toEqual(existing);
+  expect(errors).toEqual([]);
+});
+
+async function newDecision(page) {
+  await page.locator('#newRule').click();
+  await page.locator('#name').fill('Review payments');
+  await page.locator('#designPolicyWorkflow').click();
+  await page.locator('#studioPalette').getByRole('button',{name:/Decision/}).press('Enter');
+  return {
+    props:page.locator('#studioProperties'), canvas:page.locator('#workflowTree'),
+    branches:page.locator('#branchEditors'), save:page.locator('#savePlan')
+  };
+}
+
+test('Decision keyboard reorder keeps branch conditions, IDs and requirements together across revisions', async ({page}) => {
+  const {calls,errors} = await setup(page);
+  const {props,canvas,branches,save} = await newDecision(page);
+  await expect(save).toBeDisabled();
+  await expect(page.locator('#workflowFeedback')).toContainText('explicit On No Match');
+  await props.getByLabel('On No Match').selectOption('Error');
+  await branches.getByLabel('Value 1').fill('9007199254740993.25');
+  await button(props,'Add branch').press('Enter');
+  await branches.getByLabel('Value 1').last().fill('0');
+  await button(props,'Move up').press('Enter');
+  await expect(button(canvas,'Approval · step-2')).toBeFocused();
+  await expect(branches.getByLabel('Value 1').first()).toHaveValue('0');
+  await button(canvas,'Decision · step-1').click();
+  await props.getByLabel('Strategy').selectOption('ExclusiveMatch');
+  await page.locator('#workflowMinimum').fill('0');
+  await save.click();
+  await expect(page.locator('#planSaved')).toContainText('Saved draft v1');
+  await button(page,'Load as new version').click();
+  await expect(props.getByLabel('Strategy')).toHaveValue('ExclusiveMatch');
+  await expect(branches.getByLabel('Value 1').last()).toHaveValue('9007199254740993.25');
+  await expect(page.locator('#workflowMinimum')).toHaveValue('0');
+  await save.click();
+  await expect(page.locator('#planSaved')).toContainText('Saved draft v2');
+  const docs = calls.filter(c => c.method==='POST' && c.path==='rules').map(c=>c.body.executionDocument);
+  expect(docs[1]).toBe(docs[0]);
+  expect(docs[0]).toContain('9007199254740993.25');
+  const route = JSON.parse(docs[0]).root.decision;
+  expect(route.branches.map(b=>b.workflow.id)).toEqual(['step-2','root']);
+  expect(route.branches[1].workflow.requirement).toEqual({type:'N_OF',target:'CEO',n:1});
+  expect(errors).toEqual([]);
+});
+
+test('Nested editing distinguishes collective backup from Decision Skip and preserves the dedicated workflow', async ({page}) => {
+  const {calls,errors} = await setup(page);
+  const {props,canvas,branches,save} = await newDecision(page);
+  await props.getByLabel('On No Match').selectOption('Skip');
+  await branches.getByLabel('Value 1').fill('2');
+  await props.getByLabel('Wrap selected step').selectOption('Parallel');
+  await props.getByLabel('On All Children Skipped').selectOption('Workflow');
+  await button(canvas,'Approval · step-3').click();
+  await button(page.locator('#studioPalette'),'Decision').click();
+  await props.getByLabel('On No Match').selectOption('Error');
+  await type(branches,'1').last().selectOption('reference');
+  await branches.getByLabel('Published definition').selectOption(id+'/1');
+  await button(canvas,'Parallel · step-2').click();
+  page.once('dialog',d=>d.dismiss());
+  await props.getByLabel('On All Children Skipped').selectOption('Skip');
+  await expect(props.getByLabel('On All Children Skipped')).toHaveValue('Workflow');
+  await save.click();
+  await button(page,'Load as new version').click();
+  await expect(button(canvas,'Decision · step-4')).toBeVisible();
+  await expect(branches.getByLabel('Published definition')).toHaveValue(id+'/1');
+  const {root} = JSON.parse(calls.find(c=>c.method==='POST' && c.path==='rules').body.executionDocument);
+  expect(root.children).toHaveLength(1);
+  expect(root.children[0].decision.onNoMatch.kind).toBe('Skip');
+  const backup = root.onAllChildrenSkipped.workflow;
+  expect(backup.decision.branches[0]).toMatchObject({condition:condition(pin),workflow:{id:'step-3'}});
+  expect(backup.decision.onNoMatch.kind).toBe('Error');
+  expect(errors).toEqual([]);
+});
+
+test('Route preview shows server findings and ambiguity, discards late results and keeps pending JSON', async ({page}) => {
+  let release;
+  const delayed = new Promise(resolve => release = resolve);
+  const {calls,errors} = await setup(page,{inspect:async (r,body) => {
+    if (!body.context) await delayed;
+    return r.fulfill({json:{...report, effectiveMinimum:1,blocksPublication:true,
+      findings:[{kind:'Overlap',certainty:'Proven',severity:'BlockPublication',subject:'root',related:'step-2',witness:{amount:4}}],
+      outcome:'AmbiguousDecision',nodes:[{id:'step-1',phase:'Error',selection:'NotApplicable',decision:'Ambiguous'}]}});
+  }});
+  const {props,canvas,branches,save} = await newDecision(page);
+  await props.getByLabel('On No Match').selectOption('Skip');
+  await props.getByLabel('Strategy').selectOption('ExclusiveMatch');
+  await branches.getByLabel('Value 1').fill('1');
+  await button(props,'Add branch').click();
+  await branches.getByLabel('Value 1').last().fill('0');
+  await page.locator('#routeContext').fill('{"amount":9007199254740993.25}');
+  await page.locator('#previewRoute').click();
+  await expect(page.locator('#routeStatus')).toContainText('Publication blocked');
+  await expect(page.locator('#routeResults')).toContainText('Ambiguous Decision');
+  await expect(page.locator('#routeResults')).toContainText('Overlap · Proven');
+  const request = calls.find(c=>c.path==='workflows/inspect');
+  expect(request.raw).toContain('9007199254740993.25');
+  expect(request.headers['x-approval-tenant']).toEqual(tenant);
+  await expect(save).toBeEnabled();
+  await page.locator('#checkWorkflow').click();
+  await expect.poll(()=>calls.filter(c=>c.path==='workflows/inspect').length).toBe(2);
+  await button(branches,'Structured').last().click();
+  await branches.getByLabel('Criteria JSON').last().fill('{');
+  await button(props,'Move up').click();
+  await expect(branches.getByLabel('Criteria JSON').first()).toHaveValue('{');
+  const response = page.waitForResponse('**/api/workflows/inspect');
+  release();
+  await response;
+  await expect(save).toBeDisabled();
+  await expect(page.locator('#routeResults')).toBeEmpty();
+  await go(page,'Reusable Criteria');
+  await go(page,'Approval Policies');
+  page.once('dialog', d=>d.dismiss());
+  await page.locator('#newRule').click();
+  await expect(button(canvas,'Approval · step-2')).toBeVisible();
+  page.once('dialog', d=>d.accept());
+  await button(branches,'Discard JSON changes').click();
+  await expect(save).toBeEnabled();
+  page.once('dialog',d=>d.accept());
+  await page.locator('#newRule').click();
+  await expect(page.locator('#advancedWorkflow')).toBeHidden();
+  expect(calls.filter(c=>c.path==='rules' && c.method==='POST')).toEqual([]);
+  expect(errors).toEqual([]);
+});
+
+test('Routing validation without simulation grant never submits a sample context', async ({page}) => {
+  const {calls,errors} = await setup(page,{permissions:['ReadSchema','ReadPolicy','ReadGroup','EditPolicy'],
+    inspect:r=>r.fulfill({json:{...report,nodes:[],effectiveMinimum:1,incompleteReason:'Timeout'}})});
+  const {props,branches} = await newDecision(page);
+  await expect(page.locator('#previewRoute')).toBeHidden();
+  await props.getByLabel('On No Match').selectOption('Workflow');
+  await branches.getByLabel('Value 1').fill('2');
+  await page.locator('#checkWorkflow').click();
+  await expect(page.locator('#routeStatus')).toContainText('Analysis incomplete · Timeout');
+  expect(calls.find(c=>c.path==='workflows/inspect').body.context).toBeUndefined();
   expect(errors).toEqual([]);
 });

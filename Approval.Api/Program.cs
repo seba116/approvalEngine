@@ -62,6 +62,7 @@ builder.Services.AddControllers(options => options.Filters.Add(new ContractValid
         options.JsonSerializerOptions.Converters.Add(new CriteriaRequestJsonConverter<Approval.Contracts.CriteriaPermissionsRequest>());
         options.JsonSerializerOptions.Converters.Add(new CriteriaRequestJsonConverter<Approval.Contracts.ResolveCriteriaRequest>());
         options.JsonSerializerOptions.Converters.Add(new CriteriaRequestJsonConverter<Approval.Contracts.AnalyzeCriteriaRequest>());
+        options.JsonSerializerOptions.Converters.Add(new CriteriaRequestJsonConverter<Approval.Contracts.InspectWorkflowRequest>());
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter<Approval.Contracts.FieldKind>(System.Text.Json.JsonNamingPolicy.CamelCase, allowIntegerValues: false));
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false));
     });

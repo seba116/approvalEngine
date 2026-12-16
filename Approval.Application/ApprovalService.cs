@@ -4,7 +4,7 @@ namespace Approval.Application;
 
 public sealed record ApprovalResult(bool Success, object? Value, string? Error);
 
-public sealed class ApprovalService(IApprovalRepository approvalRepository, ApprovalExecutionScope? execution = null,
+public sealed partial class ApprovalService(IApprovalRepository approvalRepository, ApprovalExecutionScope? execution = null,
     ApprovalEngineSettings? settings = null, ICriteriaInspector? inspector = null)
 {
     private ApprovalExecutionScope Scope => execution ?? ApprovalExecutionScope.Demo;
@@ -197,7 +197,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository, Appr
             PolicyValidator.Validate(policy, s!.ToSchema(), groups,
                 plan?.Definition.Root is not null || (definition is not null && policy.Expression is null),
                 plan is null ? null : new(plan.Definition.MinimumDistinctSignatures), plan?.ResolveEntry(s!.ToSchema()));
-            if (plan is not null) plan.CheckPublication(s.ToSchema(), inspector);
+            if (plan is not null) plan.CheckPublication(s.ToSchema(), policy.Criteria, inspector);
             if (definition is not null)
             {
                 ApprovalRequestService.ValidateWorkflow(definition.Nodes.ToArray(), policy.Expression, groups);
