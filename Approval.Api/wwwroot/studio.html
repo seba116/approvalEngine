@@ -3,6 +3,9 @@
   <head>
     <meta charset="utf-8">
     <title>Generic Approval Engine</title>
+    <link rel="stylesheet" href="criteria-editor.css">
+    <script src="criteria-editor.js"></script>
+    <script src="criteria-studio.js"></script>
     <style>
       body {
         font: 16px system-ui;
@@ -123,7 +126,7 @@
   </head>
   <body><nav class='studio-nav' aria-label='Studio navigation'><h2>Approval Engine</h2><div id='studioNav'></div></nav><main class='studio-main'>
     <h1 id='studioTitle'>Approval Studio</h1>
-    <p>Local demonstration · simulated identities only</p>
+    <p id="studioMode">Local demonstration · simulated identities only</p>
     <section>
       <label for="type"><strong>Approval flow</strong></label>
       <select id="type"></select>
@@ -154,12 +157,26 @@
       <label>Policy name <input id="name"></label>
       <label>Priority <input id="priority" type="number" value="0"></label>
       <label>Maker <input id="maker" value="maker"></label>
-      <h3>2 · When? — Matching criteria (AND)</h3>
+      <h3 id="entryTitle">2 · When? — Matching criteria (AND)</h3>
+      <button id="useBoolean" hidden>Use Boolean Entry</button>
+      <button id="useFlat" hidden>Use flat criteria</button>
+      <div id="entryEditor"></div>
       <div id="criteria"></div>
       <button id="addCriterion">Add criterion</button>
       <h3>3 · Who &amp; in which order?</h3>
       <div class="policy-modes"><button id="simplePolicyMode" aria-pressed="true">Combination rule · unordered</button><button id="designPolicyWorkflow" aria-pressed="false">Workflow · ordered or parallel</button></div>
       <div id="simplePolicyPanel"><p>Define who must sign, without an imposed order.</p><div id="tree"></div><button id="saveRule">Save draft</button><details><summary>Definition preview</summary><pre id="preview"></pre></details></div>
+      <button id="addGuard" hidden>Add In-Flow condition</button>
+      <div id="guardBox" hidden>
+        <p>Run the workflow when this condition matches. No match stops execution with an error.</p>
+        <div id="guardEditor"></div>
+        <button id="removeGuard">Remove In-Flow condition</button>
+      </div>
+      <div id="advancedWorkflow" hidden>
+        <p>Revise branch conditions here. Saving preserves step structure, fallback actions and signature requirements.</p>
+        <div id="branchEditors"></div>
+        <button id="savePlan">Save workflow draft</button>
+      </div>
       <button id="expandDesigner" hidden aria-pressed="false">Expand designer</button><div id="directWorkflowHost"></div>
       <button id="newRule">New rule</button>
     </section>
@@ -224,6 +241,15 @@
       <h3>Execution history</h3>
       <div id="testHistory"></div>
     </section>
+    <section hidden id="reusableCriteria">
+      <h2>Reusable Criteria</h2>
+      <p id="criteriaAvailability" role="status"></p>
+      <div id="criteriaSetup"></div>
+      <button id="newCriteria" hidden>New definition</button>
+      <div id="criteriaDraft"></div>
+      <h3>Versions</h3>
+      <div id="criteriaCatalogue"></div>
+    </section>
     <pre id="message" role="status"></pre>
     <script>
       const $ = id => document.getElementById(id);
@@ -277,7 +303,7 @@
           const session=await response.json();
           if(session.mode==='Demo') return authenticatedSession=session;
           const panel=document.createElement('div');panel.setAttribute('role','region');panel.setAttribute('aria-label','Authenticated tenant');
-          panel.style.cssText='padding:10px;background:#eef3f8;color:#182a3a;position:sticky;top:0;z-index:20';
+          panel.className='tenant-bar';
           document.body.prepend(panel);
           const title=document.createElement('strong');title.textContent='Authenticated workspace ';panel.append(title);
           const label=document.createElement('label');label.textContent='Tenant ';panel.append(label);
@@ -287,8 +313,10 @@
           const saved=sessionStorage.getItem('approvalTenant');
           session.tenant=session.tenants.find(t=>t.id===saved)||null;
           picker.value=session.tenant?.id||'';
-          picker.onchange=()=>{sessionStorage.setItem('approvalTenant',picker.value);location.reload();};
+          $('studioMode').textContent = 'Secure workspace';
+          picker.onchange=()=>{if(!criteriaStudio.leaveTenant()){picker.value=session.tenant?.id||'';return;}sessionStorage.setItem('approvalTenant',picker.value);location.reload();};
           const signout=document.createElement('button');signout.textContent='Sign out';signout.onclick=async()=>{
+            if(!criteriaStudio.leaveTenant())return;
             const result=await fetch('/auth/logout',{method:'POST',headers:{'X-Approval-CSRF':session.csrf},credentials:'same-origin'});
             if(result.ok){sessionStorage.removeItem('approvalTenant');location.reload();}
           };panel.append(signout);
@@ -309,20 +337,25 @@
       }
       function allows(permission){return authenticatedSession?.mode==='Demo'||!!authenticatedSession?.tenant?.permissions.includes(permission);}
       const authReady=initAuthentication();
-      async function api(path, method = 'GET', body) {
+      async function api(path, method = 'GET', body, raw = {}) {
         const security=await authReady;
         if(security.mode!=='Demo'&&!security.tenant)throw Error('Sign in and select a tenant.');
         const securityHeaders=security.mode==='Demo'?{}:{'X-Approval-Tenant':security.tenant.id,'X-Approval-CSRF':security.csrf};
+        let payload = body === undefined ? undefined : JSON.stringify(body);
+        for(const [key,text] of Object.entries(raw)){
+          JSON.parse(text);
+          payload = payload.slice(0,-1) + ',' + JSON.stringify(key) + ':' + text + '}';
+        }
         let r = await fetch('/api/' + path, {
           method,
           headers: {
             'Content-Type': 'application/json',...securityHeaders
           },
-          body: body === undefined ? undefined : JSON.stringify(body)
+          body: payload
         });
         let t = await r.text();
         if (!r.ok) { const error = Error(t); error.status = r.status; throw error; }
-        return t ? JSON.parse(t) : null
+        return t ? (path.startsWith("criteria") ? exactJson(t) : JSON.parse(t)) : null
       }
 
       function current() {
@@ -333,7 +366,7 @@
         return {
           name: $('name').value,
           priority: Number($('priority').value),
-          criteria: criteria.map(c => ({
+          criteria: criteriaStudio.entry ? [] : criteria.map(c => ({
             key: c.key,
             op: c.op,
             values: c.values
@@ -343,7 +376,9 @@
       }
 
       function preview() {
-        $('preview').textContent = JSON.stringify(policy(), null, 2)
+        const value = policy();
+        $('preview').textContent = JSON.stringify(criteriaStudio.entry ?
+          {policy:value, entry:criteriaStudio.entry.model} : value, null, 2)
       }
 
       function typed(f, v) {
@@ -351,7 +386,7 @@
       }
 
       function renderCriteria() {
-        if(!current()){$('criteria').replaceChildren();return;}
+        if(!current()||criteriaStudio.entry){$('criteria').replaceChildren();return;}
         for (let f of current().fields.filter(f => f.requiredInRule)) if (!criteria.some(c => c.key === f.key)) criteria.push({
           key: f.key,
           op: f.operators.includes('BETWEEN') ? 'BETWEEN' : f.operators[0],
@@ -512,7 +547,10 @@
           el('p','Priority: '+p.priority+' · '+(p.expression?'Combination Rule':'Workflow'),summary);
           el('strong','When — application conditions',summary);
           const schema=schemas.find(x=>x.code===r.code&&x.version===r.schemaVersion);
-          if(!(p.criteria||[]).length)el('p','All contexts for this schema',summary);
+          const execution = r.executionDocument && exactJson(r.executionDocument);
+          if(execution?.entry)el('pre', 'Boolean Entry · ' + JSON.stringify(execution.entry,null,2),summary);
+          else if(!(p.criteria||[]).length)el('p','All contexts for this schema',summary);
+          if(execution?.root)el('pre', JSON.stringify(execution.root,null,2),summary);
           for(const c of p.criteria||[]){
             const field=schema?.fields.find(f=>f.key===c.key);
             el('p',(field?.label||c.key)+' '+criterionDisplay(c.op,c.values),summary);
@@ -530,14 +568,20 @@
             };
             for(const n of r.workflow.filter(n=>n.parentId==null))draw(n,summary);
           }
-          button(line, 'Load as new version', () => {
+          button(line, 'Load as new version', () => run(async () => {
+            if(!criteriaStudio.canReplacePolicy())return;
+            if(schema !== current() && !criteriaStudio.canReplaceNamed())return;
+            $('type').value = schemas.indexOf(schema);
+            await criteriaStudio.connect();
+            if(current() !== schema)return;
+            criteriaStudio.reset();
             editing = r.id;
-            $('type').value = schemas.findIndex(s => s.code === r.code && s.version === r.schemaVersion);
             $('name').value = p.name;
             $('priority').value = p.priority;
             criteria = p.criteria;
             root = p.expression || defaultWorkflowRequirement();
             directWorkflowPolicy=null;setPolicyMode(false);
+            if(execution)criteriaStudio.load(execution);
             renderCriteria();
             renderTree();
             if(!p.expression && r.workflow?.length){
@@ -549,7 +593,7 @@
             }
             renderContext();
             $('name').focus();
-          });
+          }));
           if (['Draft','Published'].includes(r.status)) button(line,r.status==='Draft'?'Withdraw draft':'Retire policy',()=>run(async()=>{
             if(!confirm('Withdraw '+p.name+' v'+r.version+'? Historical records will be retained.'))return;
             await api('rules/'+r.id+'/'+r.version+'/retire','POST',{name:$('maker').value});
@@ -575,6 +619,7 @@
         });
         const selected = schemas.findIndex(schema => schema.code === previous?.code && schema.version === previous.version);
         $('type').value = Math.max(selected, 0);
+        await criteriaStudio.connect();
         $('groups').textContent = JSON.stringify(groups);
         const cards=$('groupCards');cards.replaceChildren();
         for(const [name,members] of Object.entries(groups)){
@@ -683,7 +728,13 @@
         await refresh()
       });
       $('type').onchange = () => {
+        if(!criteriaStudio.canReplacePolicy()||!criteriaStudio.canReplaceNamed()){
+          $('type').value=criteriaStudio.index;
+          return false;
+        }
         directWorkflowPolicy=null;setPolicyMode(false);
+        criteriaStudio.reset();
+        run(()=>criteriaStudio.connect());
         editing = null;
         criteria = [];
         renderRules();
@@ -700,17 +751,22 @@
         });
         renderCriteria()
       };
-      $('saveRule').onclick = () => run(async() => {
-        await api('rules', 'POST', {
-          id: editing,
-          code: current().code,
-          schemaVersion: current().version,
-          policy: policy(),
-          actor: $('maker').value
+      async function savePolicy(workflow) {
+        const revision = criteriaStudio.policyRevision;
+        const executionDocument = criteriaStudio.execution(workflow);
+        const saved = await api('rules', 'POST', {
+          id:editing, code:current().code, schemaVersion:current().version,
+          policy:policy(), actor:$('maker').value, executionDocument,
+          workflow:workflow && !executionDocument ? workflowRows() : undefined
         });
-        await refresh()
-      });
+        if(revision === criteriaStudio.policyRevision)criteriaStudio.policyRevision = 0;
+        await refresh();
+        return saved;
+      }
+      $('saveRule').onclick = $('savePlan').onclick = () => run(() => savePolicy());
       $('newRule').onclick = () => {
+        if(!criteriaStudio.canReplacePolicy())return;
+        criteriaStudio.reset();
         directWorkflowPolicy=null;setPolicyMode(false);
         editing = null;
         criteria = [];
@@ -745,7 +801,8 @@
               const field=current().fields.find(f=>f.key===c.key);
               el('p',(c.matched?'✓ ':'✗ ')+(field?.label||c.key)+' · actual: '+JSON.stringify(c.actual)+' · expected: '+criterionDisplay(c.operator,c.expected),card);
             }
-            if(!p.criteria?.length)el('p','Applies to all contexts',card);
+            if(p.entryTrace?.length)for(const step of p.entryTrace)el('p',step.path+' → '+step.result,card);
+            else if(!p.criteria?.length)el('p','Applies to all contexts',card);
           }
         }else if(candidates){
           const others=candidates.filter(r=>!selected.some(p=>p.id===r.id&&p.version===r.version));
@@ -838,7 +895,7 @@
             let idx = schemas.findIndex(s => s.code === q.input.code && s.version === q.input.schemaVersion);
             if (idx < 0) return;
             $('type').value = idx;
-            $('type').onchange();
+            if($('type').onchange()===false)return;
             for (let e of $('context').querySelectorAll('[data-key]')) e.value = String(q.input.context[e.dataset.key] ?? '');
             for (let e of $('signers').querySelectorAll('input')) e.checked = q.input.signers.includes(e.value);
             $('testName').value = t.name;
@@ -1014,7 +1071,7 @@
       function refreshWorkflowDrafts() {
         const control = $('workflowDraft'), previous = control.value;
         control.replaceChildren();
-        for (const r of ruleRows.filter(r => r.status === 'Draft' && JSON.parse(r.json).expression)) {
+        for (const r of ruleRows.filter(r => r.status === 'Draft' && !r.executionDocument && JSON.parse(r.json).expression)) {
           const option = el('option', JSON.parse(r.json).name + ' v' + r.version, control);
           option.value = r.id + '/' + r.version;
         }
@@ -1068,7 +1125,7 @@
       $('simplePolicyMode').onclick=()=>{directWorkflowPolicy=null;setPolicyMode(false);};
       $('expandDesigner').onclick=()=>{const expanded=document.body.classList.toggle('designer-expanded');$('expandDesigner').setAttribute('aria-pressed',String(expanded));$('expandDesigner').textContent=expanded?'Restore navigation':'Expand designer';};
       function setPolicyMode(workflow){
-        $('expandDesigner').hidden=!workflow;
+        criteriaStudio.layout();
         if(!workflow){document.body.classList.remove('designer-expanded');$('expandDesigner').setAttribute('aria-pressed','false');$('expandDesigner').textContent='Expand designer';}
         $('simplePolicyPanel').hidden=workflow;
         $('simplePolicyMode').setAttribute('aria-pressed',String(!workflow));
@@ -1209,11 +1266,7 @@
       $('workflowDraft').onchange=()=>{directWorkflowPolicy=null;workflowRoot={id:'root',type:'Approval',expressionPath:''};workflowCounter=0;studioSelected='root';renderWorkflow();};
       $('saveWorkflow').onclick=()=>run(async()=>{
         if(directWorkflowPolicy){
-          const payload={...directWorkflowPolicy,id:editing,code:current().code,schemaVersion:current().version,actor:$('maker').value,policy:policy()};
-          delete payload.policy.expression;
-          payload.workflow=workflowRows();
-          const saved=await api('rules','POST',payload);
-          await refresh();
+          const saved=await savePolicy(workflowRoot);
           $('workflowFeedback').textContent='Saved draft v'+saved.version+' · publish from Rule versions.';
         }else await api('approval-requests/workflows/'+$('workflowDraft').value,'POST',workflowRows());
       });
@@ -1222,7 +1275,10 @@
         const snapshot=view.snapshot;
         const schemaIndex=schemas.findIndex(s=>s.code===snapshot.code&&s.version===snapshot.schemaVersion);
         if(schemaIndex>=0){
-          $('type').value=String(schemaIndex);
+          if($('type').value!==String(schemaIndex)){
+            $('type').value=String(schemaIndex);
+            if($('type').onchange()===false)return;
+          }
           renderContext();
           for(const e of $('context').querySelectorAll('[data-key]')) e.value=String(snapshot.context[e.dataset.key]??'');
         }
@@ -1315,6 +1371,7 @@
         }
       });
       requestControls();
+      const criteriaStudio = new CriteriaStudio();
       $('name').oninput = $('priority').oninput = preview;
       run(async() => {
         await refresh();
@@ -1351,6 +1408,11 @@
         [...$('studioNav').children].forEach((b,i)=>{b.classList.toggle('active',i===index);b.setAttribute('aria-current',i===index?'page':'false');});
       }
       studioPages.forEach(([name],i)=>button($('studioNav'),name,()=>studioPage(i)));
+      authReady.then(()=>{
+        if(!criteriaStudio.available)return;
+        const index=studioPages.push(['Reusable Criteria',[0,9]])-1;
+        button($('studioNav'),'Reusable Criteria',()=>studioPage(index));
+      });
       studioPage(0);
       $('requestAction').addEventListener('change',requestControls);
       authReady.then(()=>requestControls());

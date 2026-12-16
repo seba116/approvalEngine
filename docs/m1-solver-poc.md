@@ -28,8 +28,9 @@ The regular GitHub Actions backend job runs these tests as part of the full suit
 On Linux x64 the native smoke test checks the loaded library path in
 `/proc/self/maps`, the reported version, the license and both satisfiable and
 unsatisfiable queries. Other operating systems and architectures need separate
-qualification. Only the test host references the adapter. Publishing
-`Approval.Api` requires neither analysis project.
+qualification. Since M1.14 the API packages the adapter through `Approval.Authoring` for
+[Studio checks and publication](m1-criteria-editor.md). Ship `LICENSE-Z3.txt`
+with the native library. Approval execution never invokes the solver.
 
 ## Use from an analysis host
 

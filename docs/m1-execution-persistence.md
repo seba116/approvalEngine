@@ -41,8 +41,9 @@ database and recover forward to avoid losing decisions.
 ## Save a versioned policy
 
 `POST /api/rules` accepts an optional `executionDocument` string containing
-version 1 JSON. Use it instead of the legacy `workflow` array. The policy's
-Entry criteria keep the existing flat semantics. An unordered policy uses
+version 1 JSON. Use it instead of the legacy `workflow` array. Omit `entry` to keep the existing
+flat semantics. For a [Boolean Entry](m1-criteria-editor.md), include the
+V2 document under `entry` and leave `policy.criteria` empty. An unordered policy uses
 `policy.expression` and omits the document's root. An autonomous workflow
 provides a root and omits `policy.expression`.
 

@@ -156,7 +156,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
         {
             foreach (var frozen in manifest.Policies)
             {
-                var rule = frozen.Rule;
+                var rule = frozen.Rule with { Entry = frozen.Plan?.ResolveEntry(manifest.Schema) };
                 rules.Add(rule);
                 var reference = row.Rules.Single(r => r.RuleId == rule.Id && r.RuleVersion == rule.Version);
                 if (frozen.Plan?.Restore(manifest.Schema) is { } root)
@@ -172,7 +172,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
                 var rule = await repository.Find<RuleRow>(reference.RuleId, reference.RuleVersion)
                     ?? throw new InvalidOperationException("Missing referenced policy version");
                 if (rule.ExecutionJson is not null) throw new InvalidOperationException("Missing request manifest.");
-                var candidate = rule.Candidate();
+                var candidate = new RuleCandidate(rule.Id, rule.Version, rule.Code, rule.SchemaVersion, rule.ToPolicy());
                 rules.Add(candidate);
                 if (reference.WorkflowNodes.Count > 0)
                     workflows.Add(Qualify(BuildWorkflow(reference.WorkflowNodes, candidate.Policy.Expression), rule.Id, rule.Version));
@@ -307,14 +307,14 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
             rows.RemoveAll(r => r.Id == draft.Id);
             rows.Add(draft);
         }
-        var rules = rows.Select(r => r.Candidate()).ToArray();
+        var schemaSnapshot = schema.ToSchema();
+        var rules = rows.Select(r => r.Candidate(schemaSnapshot)).ToArray();
         var selected = Engine.SelectPolicies(context, rules).ToArray();
         var selection = Engine.ExplainSelection(context, rules);
         if (selected.Length == 0) throw new ArgumentException("No matching policy");
         var groups = (await repository.List<GroupRow>(g => g.Customer == Scope.Customer))
             .ToDictionary(g => g.Id, g => g.GetMembers().Distinct().Order(StringComparer.Ordinal).ToArray());
         var definitions = await repository.List<PublishedWorkflowRow>();
-        var schemaSnapshot = schema.ToSchema();
         var policies = selected.Select(r => new FrozenPolicy(r,
             rows.Single(row => row.Id == r.Id && row.Version == r.Version).Plan())).ToArray();
         var workflows = new List<WorkflowNode>();

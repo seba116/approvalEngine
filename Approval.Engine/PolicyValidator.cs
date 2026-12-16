@@ -4,12 +4,15 @@ public static class PolicyValidator
 {
     /// <summary>Checks a rule against its schema and current group memberships before saving or publishing it.</summary>
     public static void Validate(Policy p, Schema s, IReadOnlyDictionary<string, string[]> groups,
-        bool autonomousWorkflow = false, CompletionRules? rules = null)
+        bool autonomousWorkflow = false, CompletionRules? rules = null, ResolvedCriteria? entry = null)
     {
         if (string.IsNullOrWhiteSpace(p.Name))
             throw new ArgumentException("Name required");
-        // Require the criteria the schema makes mandatory in every rule.
-        foreach (var f in s.Fields.Where(f => f.RequiredInRule))
+        // The resolver already checked mandatory coverage on every expanded V2 path.
+        if (entry is not null && (p.Criteria.Length != 0 || entry.Usage != CriteriaUsage.Entry ||
+            entry.Schema.Code != s.Code || entry.Schema.Version != s.Version))
+            throw new ArgumentException("Choose either flat criteria or a Boolean Entry for this schema.");
+        foreach (var f in s.Fields.Where(f => entry is null && f.RequiredInRule))
             if (!p.Criteria.Any(c => c.Key == f.Key))
                 throw new ArgumentException("Required criterion: " + f.Key);
         // Check that each criterion uses a declared field, an allowed operator, and valid values.

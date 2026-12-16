@@ -1,4 +1,5 @@
 using Approval;
+using Approval.Authoring;
 using Approval.Application;
 using Approval.Application.Security;
 using Approval.Infrastructure;
@@ -48,6 +49,7 @@ builder.Services.AddSingleton(sp => new IdentityDirectory(sp.GetRequiredService<
 builder.Services.AddSingleton<ITenantMembershipSource>(sp => new SqliteTenantMembershipSource(sp.GetRequiredService<RuntimeSettings>().ConnectionString));
 builder.Services.AddSingleton(sp => new RefusalAudit(sp.GetRequiredService<RuntimeSettings>().ConnectionString));
 builder.Services.AddScoped<ApprovalService>();
+builder.Services.AddCriteriaAuthoring(builder.Configuration);
 builder.Services.AddScoped<NamedCriteriaService>();
 builder.Services.AddScoped<ApprovalRequestService>();
 builder.Services.AddScoped<Approval.Contracts.IApprovalController, ApprovalFacade>();
@@ -59,6 +61,7 @@ builder.Services.AddControllers(options => options.Filters.Add(new ContractValid
         options.JsonSerializerOptions.Converters.Add(new CriteriaRequestJsonConverter<Approval.Contracts.CriteriaDraftRequest>());
         options.JsonSerializerOptions.Converters.Add(new CriteriaRequestJsonConverter<Approval.Contracts.CriteriaPermissionsRequest>());
         options.JsonSerializerOptions.Converters.Add(new CriteriaRequestJsonConverter<Approval.Contracts.ResolveCriteriaRequest>());
+        options.JsonSerializerOptions.Converters.Add(new CriteriaRequestJsonConverter<Approval.Contracts.AnalyzeCriteriaRequest>());
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter<Approval.Contracts.FieldKind>(System.Text.Json.JsonNamingPolicy.CamelCase, allowIntegerValues: false));
         options.JsonSerializerOptions.Converters.Add(new System.Text.Json.Serialization.JsonStringEnumConverter(allowIntegerValues: false));
     });

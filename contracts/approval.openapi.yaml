@@ -156,6 +156,31 @@ paths:
           description: Unknown schema
         '409':
           description: Permissions already set
+  /api/criteria/analyze:
+    post:
+      operationId: analyzeCriteria
+      description: Check a V2 expression against the consuming tenant schema. Optional context evaluation requires Simulate.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalyzeCriteriaRequest'
+      responses:
+        '200':
+          description: Server findings, verified examples, reference occurrences and optional three-state trace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CriteriaInspection'
+        '400':
+          description: Invalid expression, pin, schema compatibility or context
+        '401':
+          description: Authentication required
+        '403':
+          description: Tenant permission required
+        '404':
+          description: Unknown schema
   /api/criteria/resolve:
     post:
       operationId: resolveCriteria
@@ -618,6 +643,52 @@ components:
             items:
               type: string
               pattern: '^(EQ|NE|IN|NOT_IN|GT|GTE|LT|LTE|BETWEEN|NOT_BETWEEN)$'
+    AnalyzeCriteriaRequest:
+      type: object
+      required: [schemaCode, schemaVersion, usage, document]
+      properties:
+        schemaCode: {type: string, minLength: 1}
+        schemaVersion: {type: integer, minimum: 1}
+        usage: {type: string, pattern: '^(entry|inFlow)$'}
+        document: {type: object, description: Strict BooleanTreeV2 document}
+        compareWith: {type: object, description: Optional second document for a same-priority Entry or ordered First Match comparison}
+        context: {type: object, description: Optional test values for the first document}
+    CriteriaInspection:
+      type: object
+      required: [blocksPublication, incompleteReason, findings, references, trace]
+      properties:
+        blocksPublication: {type: boolean}
+        incompleteReason: {type: string}
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriteriaFinding'
+        references:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriteriaReference'
+        trace:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriteriaTrace'
+    CriteriaFinding:
+      type: object
+      required: [kind, certainty, severity, subject]
+      properties:
+        kind: {type: string}
+        certainty: {type: string}
+        severity: {type: string}
+        subject: {type: string}
+        related: {type: string}
+        status: {type: string}
+        reason: {type: string}
+        witness: {type: object, description: Context replayed by the runtime evaluator}
+    CriteriaTrace:
+      type: object
+      required: [path, result]
+      properties:
+        path: {type: string}
+        result: {type: string}
     ResolveCriteriaRequest:
       type: object
       required: [schemaCode, schemaVersion, usage, document]
@@ -803,7 +874,7 @@ components:
         executionDocument:
           type: string
           nullable: true
-          description: Version 1 execution definition JSON with optional minimumDistinctSignatures and root. Mutually exclusive with workflow. Decisions require tenant V2 permissions.
+          description: Version 1 execution definition JSON with optional minimumDistinctSignatures, root and Boolean V2 entry. Mutually exclusive with workflow. Entry requires empty policy.criteria. Decisions and Boolean Entry require tenant V2 permissions.
     RuleVersion:
       type: "object"
       required:
@@ -937,6 +1008,10 @@ components:
         name: {type: string}
         priority: {type: integer}
         reason: {type: string, enum: [Selected, LowerPriority, CriteriaNotMatched]}
+        entryTrace:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriteriaTrace'
         criteria:
           type: array
           items:

@@ -5,7 +5,7 @@ using Op = Approval.BooleanComparisonOperator;
 namespace Approval.Application;
 
 /// <summary>Tenant-scoped immutable revisions. Each write and its audit event share one transaction.</summary>
-public sealed class NamedCriteriaService(IApprovalRepository repository, ApprovalExecutionScope scope)
+public sealed class NamedCriteriaService(IApprovalRepository repository, ApprovalExecutionScope scope, ICriteriaInspector inspector)
 {
     public bool Secured => scope.Secured;
 
@@ -106,7 +106,8 @@ public sealed class NamedCriteriaService(IApprovalRepository repository, Approva
             throw new InvalidOperationException("Criteria version is already published.");
 
         // Recheck stored content and its dependency graph before signing this exact version.
-        ValidateRevision(row, await BindAsync(row.Code, row.SchemaVersion), ReadFragment(row.Document));
+        var resolved = ValidateRevision(row, await BindAsync(row.Code, row.SchemaVersion), ReadFragment(row.Document));
+        inspector.Inspect(resolved).RequirePublishable();
         row.CheckerPrincipalId = scope.ActorKey;
         await SaveAsync($"Criteria published: {id:D}/{version}");
         await tx.CommitAsync();
@@ -130,6 +131,33 @@ public sealed class NamedCriteriaService(IApprovalRepository repository, Approva
         return result;
     }
 
+    public async Task<CriteriaInspection> AnalyzeAsync(string schemaCode, int schemaVersion, string usage,
+        string document, string? compareWith, string? context)
+    {
+        Demand(ApprovalPermission.ReadSchema);
+        Demand(ApprovalPermission.ReadPolicy);
+        if (context is not null) Demand(ApprovalPermission.Simulate);
+        var resolved = await ResolveAsync(schemaCode, schemaVersion, usage, document);
+        var other = compareWith is null ? null : await ResolveAsync(schemaCode, schemaVersion, usage, compareWith);
+        CriteriaTrace[] trace = [];
+        if (context is not null)
+        {
+            var options = ApprovalJson.CreateOptions();
+            options.AllowDuplicateProperties = false;
+            var values = JsonSerializer.Deserialize<Dictionary<string, FieldValue>>(context, options)
+                ?? throw new ArgumentException("Expected a test context.");
+            CriteriaExplanation explanation;
+            try { explanation = resolved.Evaluate(values).Explanation; }
+            catch (IndeterminateCriteriaException e) when (e.Explanation is not null)
+            {
+                // In the editor only, retain the Unknown trace. Execution still throws.
+                explanation = e.Explanation;
+            }
+            trace = CriteriaTrace.From(explanation);
+        }
+        return new(inspector.Inspect(resolved, other), resolved.References, trace);
+    }
+
     internal static CriteriaDefinition.BooleanCriteria ReadFragment(string document) =>
         CriteriaDefinitionJson.Deserialize(document) is CriteriaDefinition.BooleanCriteria
             { Root: CriteriaRoot.Conditional } fragment ? fragment :
@@ -145,7 +173,7 @@ public sealed class NamedCriteriaService(IApprovalRepository repository, Approva
         return row is null ? null : VersionOf(row, ReadFragment(row.Document));
     }
 
-    private void ValidateRevision(NamedCriteriaRow row, CriteriaSchema schema, CriteriaDefinition.BooleanCriteria fragment)
+    private ResolvedCriteria ValidateRevision(NamedCriteriaRow row, CriteriaSchema schema, CriteriaDefinition.BooleanCriteria fragment)
     {
         // Count the incoming reference too. Entry coverage applies to the consuming tree,
         // so validate the reusable fragment with InFlow semantics.
@@ -156,6 +184,7 @@ public sealed class NamedCriteriaService(IApprovalRepository repository, Approva
                 ? VersionOf(row, fragment) : Published(id, version));
         // A published fragment must fit the V2 wire budget even when expanded.
         CriteriaDefinitionJson.Serialize(expanded.Definition);
+        return expanded;
     }
 
     private static void CheckSchemaKey(string code, int version)

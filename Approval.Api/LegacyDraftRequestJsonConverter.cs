@@ -13,6 +13,7 @@ namespace Approval.Api;
 internal sealed class LegacyDraftRequestJsonConverter : JsonConverter<Wire.DraftRequest>
 {
     private static bool IsReserved(string name) =>
+        name.Equals("entry", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("criteriaDefinition", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("minimumDistinctSignatures", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("allowApprovalWithoutSignatures", StringComparison.OrdinalIgnoreCase) ||

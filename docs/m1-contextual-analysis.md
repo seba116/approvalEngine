@@ -62,9 +62,9 @@ The report shares the solver's configured duration across at most 512 checks.
 Each query retains the existing bounds from M1.07. Remaining work after a budget
 limit or cancellation is signaled by `IncompleteReason`.
 
-The isolated service is usable for publication validation by later workflow
-slices. M1.09–M1.13 implement execution and lifecycle integration. Studio and
-simulation follow in M1.14–M1.16.
+[Studio](m1-criteria-editor.md) uses the service for expression checks and
+comparisons. Publication rechecks named definitions, Entry expressions and
+Decision paths. Runtime approvals use the frozen model independently.
 
 ## Verification
 

@@ -5,7 +5,7 @@ namespace Approval.Application;
 public sealed record ApprovalResult(bool Success, object? Value, string? Error);
 
 public sealed class ApprovalService(IApprovalRepository approvalRepository, ApprovalExecutionScope? execution = null,
-    ApprovalEngineSettings? settings = null)
+    ApprovalEngineSettings? settings = null, ICriteriaInspector? inspector = null)
 {
     private ApprovalExecutionScope Scope => execution ?? ApprovalExecutionScope.Demo;
     readonly JsonSerializerOptions json = ApprovalJson.CreateOptions();
@@ -140,7 +140,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository, Appr
                 plan = await ExecutionPlan.Bind(d.ExecutionDocument, s.ToSchema(), approvalRepository, Scope, groups);
             }
             PolicyValidator.Validate(d.Policy, s.ToSchema(), groups, d.Workflow is not null || plan?.Definition.Root is not null,
-                plan is null ? null : new(plan.Definition.MinimumDistinctSignatures));
+                plan is null ? null : new(plan.Definition.MinimumDistinctSignatures), plan?.ResolveEntry(s!.ToSchema()));
             if (d.Workflow is not null) ApprovalRequestService.ValidateWorkflow(d.Workflow, null, groups);
         }
         catch (Exception e)
@@ -196,7 +196,8 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository, Appr
             }
             PolicyValidator.Validate(policy, s!.ToSchema(), groups,
                 plan?.Definition.Root is not null || (definition is not null && policy.Expression is null),
-                plan is null ? null : new(plan.Definition.MinimumDistinctSignatures));
+                plan is null ? null : new(plan.Definition.MinimumDistinctSignatures), plan?.ResolveEntry(s!.ToSchema()));
+            if (plan is not null) plan.CheckPublication(s.ToSchema(), inspector);
             if (definition is not null)
             {
                 ApprovalRequestService.ValidateWorkflow(definition.Nodes.ToArray(), policy.Expression, groups);
@@ -244,8 +245,6 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository, Appr
         if (s == null)
             throw new Exception("Unknown schema");
         var schema = s.ToSchema();
-        var context = ContextProcessor.Prepare(schema,
-            key => q.Context.TryGetValue(key, out var value) ? ReadContextValue(key, value) : null);
         // 2. Load published rules. A regression run can swap in one draft without saving the change.
         var rows = await approvalRepository.List<RuleRow>(x => x.Customer == Scope.Customer && x.Code == q.Code && x.SchemaVersion == q.SchemaVersion && x.Status == "Published");
         if (draftId.HasValue)
@@ -258,7 +257,10 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository, Appr
         }
 
         // 3. Give the engine the candidate versions and current group memberships.
-        var candidates = rows.Select(r => r.Candidate()).ToArray();
+        var candidates = rows.Select(r => r.Candidate(schema)).ToArray();
+        var context = candidates.Any(r => r.Entry is not null)
+            ? ContextProcessor.PrepareInitial(schema, q.Context.ToDictionary(p => p.Key, p => ReadContextValue(p.Key, p.Value)))
+            : ContextProcessor.Prepare(schema, key => q.Context.TryGetValue(key, out var value) ? ReadContextValue(key, value) : null);
         var groups = await Groups();
         if (Engine.SelectPolicies(context, candidates).Any(r => r.Policy.Expression is null))
             throw new ArgumentException("Autonomous workflows require step-specific signature history; use Approval requests.");

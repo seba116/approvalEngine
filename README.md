@@ -11,6 +11,7 @@ The configuration model reflects the two levels discussed. **Platform configurat
 ## What you can do
 
 - **Define a use case** by registering a versioned schema with typed context fields, allowed operators, and required fields.
+- **Compose [Boolean criteria in Approval Studio](docs/m1-criteria-editor.md)** for policy selection and workflow conditions, with versioned references and server validation on secure tenants.
 - **Maintain approval groups** and refer to named groups or individual users in a signature expression.
 - **Version and publish rules** through a maker/checker workflow, with a record of each publication.
 - **Simulate an approval** and inspect the winning rules, the signer allocation that satisfied each rule, and the configuration used.
@@ -283,7 +284,7 @@ dotnet test tests/Approval.Tests.csproj
 ```
 
 The suite includes the [M1.07 criteria solver proof of concept](docs/m1-solver-poc.md).
-Its native Z3 tests target Linux x64. The API and runtime evaluator remain independent of Z3.
+Its native Z3 tests target Linux x64. The API packages the adapter for Studio authoring. Approval execution remains independent of Z3.
 
 Run the browser suite with Node.js and npm installed. CI uses Node.js 22.
 

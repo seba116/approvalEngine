@@ -33,7 +33,11 @@ internal static class ExecutionJson
 
 // Only the definition is supplied by the maker. The server binds the consuming schema,
 // operator permissions and every direct/transitive published reference in the same transaction.
-internal sealed record ExecutionDefinition(int Version, int MinimumDistinctSignatures = 1, PlanNode? Root = null);
+internal sealed record ExecutionDefinition(int Version, int MinimumDistinctSignatures = 1, PlanNode? Root = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingDefault)] JsonElement Entry = default)
+{
+    [JsonIgnore] public bool HasEntry => Entry.ValueKind != JsonValueKind.Undefined;
+}
 internal sealed record PlanNode(string Id, WorkflowNodeType Type, Node? Requirement = null,
     PlanNode[]? Children = null, PlanDecision? Decision = null, PlanFallback? OnAllChildrenSkipped = null);
 internal sealed record PlanDecision(DecisionStrategy Mode, PlanBranch[] Branches, PlanFallback OnNoMatch);
@@ -50,7 +54,7 @@ internal sealed record ExecutionPlan(ExecutionDefinition Definition, string Sche
         if (Encoding.UTF8.GetByteCount(document) > 1024 * 1024)
             throw new ArgumentException("Execution document exceeds 1 MiB.");
         var definition = ExecutionJson.Read<ExecutionDefinition>(document);
-        var permissions = scope.Secured && definition.Root is not null
+        var permissions = scope.Secured && (definition.Root is not null || definition.HasEntry)
             ? (await repository.Find<CriteriaPermissionsRow>(schema.Code, schema.Version))?.PermissionsJson : null;
         var pins = new Dictionary<(Guid, int), CriteriaPin>();
         CriteriaPin Lookup(Guid id, int version)
@@ -62,6 +66,7 @@ internal sealed record ExecutionPlan(ExecutionDefinition Definition, string Sche
         }
 
         var plan = new ExecutionPlan(definition, ExecutionJson.Hash(ExecutionJson.Write(schema)), permissions, []);
+        plan.ResolveEntry(schema, Lookup);
         var root = plan.Build(schema, Lookup);
         if (root is not null)
         {
@@ -94,6 +99,23 @@ internal sealed record ExecutionPlan(ExecutionDefinition Definition, string Sche
         return plan with { References = pins.Values.ToArray() };
     }
 
+    private static NamedCriteriaVersion Fragment(CriteriaPin pin) =>
+        new(pin.Id, pin.Version, pin.Code, pin.SchemaVersion, pin.Name,
+            ((CriteriaRoot.Conditional)NamedCriteriaService.ReadFragment(pin.Document).Root).Expression);
+
+    internal ResolvedCriteria? ResolveEntry(Schema schema, Func<Guid, int, CriteriaPin>? lookup = null)
+    {
+        if (!Definition.HasEntry) return null;
+        CheckSchema(schema);
+        var binding = NamedCriteriaService.Bind(schema, Permissions ??
+            throw new ArgumentException("Boolean Entry requires configured tenant V2 permissions."));
+        var pins = References.ToDictionary(p => (p.Id, p.Version));
+        return CriteriaResolver.Resolve(CriteriaDefinitionJson.Deserialize(Definition.Entry.GetRawText()),
+            binding, CriteriaUsage.Entry, (id, version) =>
+                Fragment(lookup?.Invoke(id, version) ?? pins.GetValueOrDefault((id, version))
+                    ?? throw new InvalidOperationException("Missing pinned Entry criteria version.")));
+    }
+
     internal WorkflowNode? Restore(Schema schema)
     {
         var versions = References.ToDictionary(p => (p.Id, p.Version));
@@ -101,11 +123,27 @@ internal sealed record ExecutionPlan(ExecutionDefinition Definition, string Sche
             ? pin : throw new InvalidOperationException("Missing pinned criteria version."));
     }
 
-    private WorkflowNode? Build(Schema schema, Func<Guid, int, CriteriaPin> lookup)
+    internal void CheckPublication(Schema schema, ICriteriaInspector? inspector)
+    {
+        ICriteriaInspector Inspector() => inspector ?? throw new InvalidOperationException("Criteria analysis is unavailable.");
+        var entry = ResolveEntry(schema);
+        if (entry is not null) Inspector().Inspect(entry).RequirePublishable();
+        if (Restore(schema) is { } root && ContainsDecision(root)) Inspector().CheckWorkflow(root, entry);
+
+        static bool ContainsDecision(WorkflowNode node) =>
+            node.Decision is not null || node.Subworkflows().Any(ContainsDecision);
+    }
+
+    private void CheckSchema(Schema schema)
     {
         if (Definition.Version != 1 || Definition.MinimumDistinctSignatures < 0 ||
             SchemaHash != ExecutionJson.Hash(ExecutionJson.Write(schema)))
             throw new ArgumentException("Invalid execution version, signature minimum or schema binding.");
+    }
+
+    private WorkflowNode? Build(Schema schema, Func<Guid, int, CriteriaPin> lookup)
+    {
+        CheckSchema(schema);
         if (Definition.Root is null) return null;
         CriteriaSchema? binding = null;
         int count = 0;
@@ -128,13 +166,8 @@ internal sealed record ExecutionPlan(ExecutionDefinition Definition, string Sche
                     throw new ArgumentException("Invalid Decision branches.");
                 decision = new(d.Mode, d.Branches.Select(b => new DecisionBranch(
                     CriteriaResolver.Resolve(CriteriaDefinitionJson.Deserialize(b.Condition.GetRawText()),
-                        binding, CriteriaUsage.InFlow, (id, version) =>
-                        {
-                            var pin = lookup(id, version);
-                            var fragment = NamedCriteriaService.ReadFragment(pin.Document);
-                            return new(pin.Id, pin.Version, pin.Code, pin.SchemaVersion, pin.Name,
-                                ((CriteriaRoot.Conditional)fragment.Root).Expression);
-                        }), Visit(b.Workflow, depth + 1))), Fallback(d.OnNoMatch));
+                        binding, CriteriaUsage.InFlow, (id, version) => Fragment(lookup(id, version))),
+                    Visit(b.Workflow, depth + 1))), Fallback(d.OnNoMatch));
             }
             return new(node.Id, node.Type, node.Requirement, node.Children?.Select(c => Visit(c, depth + 1)).ToArray())
             {

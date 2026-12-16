@@ -1,6 +1,6 @@
 # Named Boolean criteria
 
-A named criterion is a reusable conditional expression within one tenant and one schema code. A reference identifies a specific revision by both `definitionId` and `version`. New revisions have no effect on existing references. The secure API can publish and resolve these expressions. The legacy policy retains flat V1 Entry criteria. [Persistent Decisions](m1-execution-persistence.md) accept V2 references in workflow branches.
+A named criterion is a reusable conditional expression within one tenant and one schema code. A reference identifies a specific revision by both `definitionId` and `version`. New revisions have no effect on existing references. The secure API can publish and resolve these expressions. [Studio](m1-criteria-editor.md) supports pinned versions in Boolean Entry conditions. Legacy policies retain flat V1 Entry criteria. [Persistent Decisions](m1-execution-persistence.md) accept V2 references in workflow branches.
 
 ## Database upgrade
 
@@ -24,6 +24,7 @@ Use the [secure host](v1-secure-host-configuration.md) with a validated principa
 | `GET /api/criteria` and `GET /api/criteria/{id}/{version}` | `ReadPolicy` |
 | `POST /api/criteria/{id}/{version}/publish` | `PublishPolicy` and an authenticated checker distinct from the maker |
 | `POST /api/criteria/resolve` | `ReadPolicy` |
+| `POST /api/criteria/analyze` | `ReadPolicy` and `ReadSchema`, plus `Simulate` when testing a context |
 
 ### 1. Configure the consuming schema
 

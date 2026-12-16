@@ -44,6 +44,34 @@ public sealed partial class ApprovalFacade
             return new NoContentResult();
         });
 
+    public Task<ActionResult<Wire.CriteriaInspection>> AnalyzeCriteriaAsync(Wire.AnalyzeCriteriaRequest body) =>
+        CriteriaResult(async () =>
+        {
+            CheckEnvelope(body.AdditionalProperties);
+            var result = await criteria.AnalyzeAsync(body.SchemaCode, body.SchemaVersion, body.Usage,
+                Document(body.Document), body.CompareWith is null ? null : Document(body.CompareWith),
+                body.Context is null ? null : Document(body.Context));
+            return new Wire.CriteriaInspection
+            {
+                BlocksPublication = result.Report.BlocksPublication,
+                IncompleteReason = result.Report.IncompleteReason,
+                Findings = result.Report.Findings.Select(f => new Wire.CriteriaFinding
+                {
+                    Kind = f.Kind, Severity = f.Severity, Certainty = f.Certainty, Subject = f.Subject,
+                    Related = f.Related, Status = f.Status, Reason = f.Reason,
+                    Witness = f.Witness is null ? null : JsonSerializer.SerializeToElement(f.Witness, ApprovalJson.CreateOptions())
+                }).ToList(),
+                Trace = result.Trace.Select(ContractMapper.Trace).ToList(),
+                References = result.References.Select(Reference).ToList()
+            };
+        });
+
+    private static Wire.CriteriaReference Reference(CriteriaReferenceUse r) => new()
+    {
+        Path = r.Path, DefinitionId = r.DefinitionId, Version = r.Version,
+        SchemaVersion = r.SchemaVersion, Name = r.Name
+    };
+
     public Task<ActionResult<Wire.ResolvedCriteria>> ResolveCriteriaAsync(Wire.ResolveCriteriaRequest body) =>
         CriteriaResult(async () =>
         {
@@ -52,11 +80,7 @@ public sealed partial class ApprovalFacade
             return new Wire.ResolvedCriteria
             {
                 Document = JsonElement.Parse(CriteriaDefinitionJson.Serialize(resolved.Definition)),
-                References = resolved.References.Select(r => new Wire.CriteriaReference
-                {
-                    Path = r.Path, DefinitionId = r.DefinitionId, Version = r.Version,
-                    SchemaVersion = r.SchemaVersion, Name = r.Name
-                }).ToList()
+                References = resolved.References.Select(Reference).ToList()
             };
         });
 
