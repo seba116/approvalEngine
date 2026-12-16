@@ -16,8 +16,9 @@ public sealed record ContextFieldOrigin(string Key, ContextSource Source, string
 
 public sealed record RequestSnapshot(string Code, int SchemaVersion,
     IReadOnlyDictionary<string, FieldValue> Context, RuleCandidate[] Rules, Dictionary<string, string[]> Groups,
-    PolicySelectionExplanation[]? Selection = null)
+    PolicySelectionExplanation[]? Selection = null) : IWorkflowContext
 {
+    IReadOnlyDictionary<string, FieldValue> IWorkflowContext.Values => Context;
     public const int InitialRevision = 1;
     public int ContextRevision => InitialRevision;
     public IReadOnlyDictionary<string, FieldValue> Context { get; } =
@@ -352,7 +353,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
             if (step is not null && !step.Contains('/'))
             {
                 IEnumerable<WorkflowNode> Flatten(WorkflowNode n) =>
-                    new[] { n }.Concat((n.Children ?? []).SelectMany(Flatten));
+                    new[] { n }.Concat(n.Subworkflows().SelectMany(Flatten));
                 var matches = (before.Workflows ?? []).SelectMany(Flatten)
                     .Where(n => n.Id.EndsWith("/" + step, StringComparison.Ordinal)).ToArray();
                 if (matches.Length != 1) throw new ArgumentException("Scenario step is missing or ambiguous: " + step);
@@ -389,10 +390,15 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
         row.Version++;
     }
 
-    private static WorkflowNode Qualify(WorkflowNode node, Guid id, int version) => node with
+    internal static WorkflowNode Qualify(WorkflowNode node, Guid id, int version) => node with
     {
         Id = RequestExecution.Prefix(id, version) + node.Id,
-        Children = node.Children?.Select(child => Qualify(child, id, version)).ToArray()
+        Children = node.Children?.Select(child => Qualify(child, id, version)).ToArray(),
+        Decision = node.Decision is not { } d ? null : new WorkflowDecision(d.Mode,
+            d.Branches.Select(b => b with { Workflow = Qualify(b.Workflow, id, version) }),
+            d.OnNoMatch.Workflow is { } fallback
+                ? d.OnNoMatch with { Workflow = Qualify(fallback, id, version) }
+                : d.OnNoMatch)
     };
 
     internal static WorkflowNode BuildWorkflow(List<RequestWorkflowNodeRow> rows, Node? expression)

@@ -13,7 +13,7 @@ internal static class RequestExecution
         var history = History(view);
         bool closed = view.Status is not (RequestStatus.Pending or RequestStatus.InProgress);
         return Array.AsReadOnly(view.Workflows.SelectMany(root =>
-            Workflow.Inspect(root, history, view.Snapshot.Groups, closed)).ToArray());
+            Workflow.Inspect(root, history, view.Snapshot.Groups, closed, view.Snapshot)).ToArray());
     }
 
     internal static Transition Decide(RequestView view, RequestCommand command, bool requireEligibleRejection)
@@ -55,6 +55,17 @@ internal static class RequestExecution
         var signers = view.Events.Where(e => e.Action == "sign" && e.StepId is null)
             .Select(e => e.Actor).ToHashSet(StringComparer.Ordinal);
 
+        WorkflowExecution Evaluate(WorkflowNode root)
+        {
+            var execution = Workflow.Evaluate(root, history, groups, view.Snapshot, Final(root));
+            if (execution.ErrorCode is { } code)
+                throw new InvalidOperationException("Workflow routing error: " + code);
+            return execution;
+        }
+
+        // A routing error in a selected policy cannot be bypassed by signing a tied policy.
+        var current = workflows.ToDictionary(root => root.Id, Evaluate, StringComparer.Ordinal);
+
         if (command.StepId is null)
         {
             if (!combinations.Any(expr => Eligible(expr, command.Actor, groups)))
@@ -63,20 +74,22 @@ internal static class RequestExecution
         }
         else
         {
-            var branch = workflows.SingleOrDefault(root => Workflow.ActiveSteps(root, history, groups)
+            var branch = workflows.SingleOrDefault(root => current[root.Id].ActiveSteps
                 .Any(n => n.Id == command.StepId && Eligible(n.Requirement!, command.Actor, groups)));
             if (branch is null) throw new ArgumentException("Step is not active or actor is ineligible");
             if (history.Any(e => e.StepId == command.StepId && e.Signer == command.Actor))
                 throw new InvalidOperationException("Actor already signed this step");
             history = [.. history, new WorkflowSignature(command.StepId, command.Actor)];
-            if (!Workflow.CanComplete(branch, history, groups, Final(branch)))
+            // Report routing errors at newly reached Decisions before the look-ahead check.
+            var next = current[branch.Id] = Evaluate(branch);
+            if (!next.IsComplete && !Workflow.CanComplete(branch, history, groups, Final(branch), view.Snapshot))
                 throw new InvalidOperationException("Signature would leave no feasible completion in this policy");
         }
 
         // Legacy tied policies are independent alternatives. Final requirements still
         // apply to historical workflows attached to a combination expression.
         bool complete = combinations.Any(expr => Engine.Resolve(expr, signers, groups).Any()) ||
-            workflows.Any(root => Workflow.IsComplete(root, history, groups, Final(root)));
+            current.Values.Any(result => result.IsComplete);
         return complete ? RequestStatus.Approved : RequestStatus.InProgress;
     }
 
@@ -86,7 +99,7 @@ internal static class RequestExecution
         if (command.StepId is null && Combinations(view).Any(expr => Eligible(expr, command.Actor, groups)))
             return true;
         var history = History(view);
-        return (view.Workflows ?? []).Any(root => Workflow.ActiveSteps(root, history, groups)
+        return (view.Workflows ?? []).Any(root => Workflow.ActiveSteps(root, history, groups, view.Snapshot)
             .Any(n => (command.StepId is null || n.Id == command.StepId) && Eligible(n.Requirement!, command.Actor, groups)));
     }
 

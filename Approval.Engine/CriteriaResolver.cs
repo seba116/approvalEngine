@@ -25,16 +25,16 @@ public sealed class CriteriaResolutionException : ArgumentException
 /// <summary>A fully expanded tree bound to the consuming schema. Evaluation needs no further lookups.</summary>
 public sealed class ResolvedCriteria
 {
-    private readonly CriteriaSchema schema;
-    private readonly CriteriaUsage usage;
+    public CriteriaSchema Schema { get; }
+    public CriteriaUsage Usage { get; }
     private readonly CriteriaTraversalLimits limits;
 
     internal ResolvedCriteria(CriteriaDefinition.BooleanCriteria definition, CriteriaSchema schema,
         CriteriaUsage usage, CriteriaTraversalLimits limits, IEnumerable<CriteriaReferenceUse> references)
     {
         Definition = definition;
-        this.schema = schema;
-        this.usage = usage;
+        Schema = schema;
+        Usage = usage;
         this.limits = limits;
         References = Array.AsReadOnly(references.ToArray());
     }
@@ -44,10 +44,10 @@ public sealed class ResolvedCriteria
     public IReadOnlyList<CriteriaReferenceUse> References { get; }
 
     public CriteriaEvaluation Evaluate(IReadOnlyDictionary<string, FieldValue> values) =>
-        CriteriaEvaluator.Evaluate(Definition, schema, usage, values, limits);
+        CriteriaEvaluator.Evaluate(Definition, Schema, Usage, values, limits);
 
     public CriteriaEvaluation Evaluate(ApprovalContext context) =>
-        CriteriaEvaluator.Evaluate(Definition, schema, usage, context, limits);
+        CriteriaEvaluator.Evaluate(Definition, Schema, Usage, context, limits);
 }
 
 public static class CriteriaResolver

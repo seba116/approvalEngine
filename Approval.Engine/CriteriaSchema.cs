@@ -37,4 +37,24 @@ public sealed class CriteriaSchema
     }
 
     internal bool Allows(string key, Op op) => allowed.TryGetValue(key, out var set) && set.Contains(op);
+
+    // A reloaded version may be a separate instance. Check domains and V2 permissions,
+    // since matching identifiers alone cannot guarantee identical condition semantics.
+    internal bool SameBinding(CriteriaSchema other)
+    {
+        if (ReferenceEquals(this, other)) return true;
+        if (Code != other.Code || Version != other.Version || Snapshot.Fields.Length != other.Snapshot.Fields.Length)
+            return false;
+        foreach (var field in Snapshot.Fields)
+        {
+            var peer = other.Snapshot.Fields.SingleOrDefault(f => f.Key == field.Key);
+            if (peer is null || field.Kind != peer.Kind || field.RequiredInContext != peer.RequiredInContext ||
+                field.RequiredInRule != peer.RequiredInRule || !field.Options.SequenceEqual(peer.Options))
+                return false;
+            if (!allowed.TryGetValue(field.Key, out var ops)) ops = [];
+            if (!other.allowed.TryGetValue(field.Key, out var peerOps)) peerOps = [];
+            if (!ops.SetEquals(peerOps)) return false;
+        }
+        return true;
+    }
 }

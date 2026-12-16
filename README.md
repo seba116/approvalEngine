@@ -324,6 +324,8 @@ Configure a draft using the Workflow builder before publishing it with a separat
 
 The [execution state and initial context guide](docs/m1-workflow-execution.md) describes the node states, field provenance and context revision returned by the request API.
 
+The [Decision routing guide](docs/m1-decision-routing.md) covers the M1.10 engine, including First Match, Exclusive Match and nested branches. Decision configuration in the HTTP API and Studio follows in later milestones.
+
 | Operation | Endpoint |
 | --- | --- |
 | Attach draft workflow | POST /api/approval-requests/workflows/{ruleId}/{version} |

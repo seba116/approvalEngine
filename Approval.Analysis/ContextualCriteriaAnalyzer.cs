@@ -55,6 +55,31 @@ public sealed class ContextualCriteriaAnalyzer(CriteriaAnalysisService analysis)
         return run.Report();
     }
 
+    /// <summary>Analyze the exact ordered conditions and resolved pins used by one executable Decision.</summary>
+    public SemanticAnalysisReport AnalyzeDecision(WorkflowNode node, IReadOnlyList<CriteriaCondition>? scope = null,
+        CancellationToken cancellationToken = default)
+    {
+        Workflow.Validate(node);
+        var decision = node.Decision ?? throw new ArgumentException("Expected a Decision node.", nameof(node));
+        var branches = decision.Branches.Select(b => new AnalysisBranch(b.Workflow.Id, b.Condition.Definition)).ToArray();
+        var mode = decision.Mode switch
+        {
+            DecisionStrategy.FirstMatch => DecisionMode.FirstMatch,
+            DecisionStrategy.ExclusiveMatch => DecisionMode.ExclusiveMatch,
+            _ => throw new ArgumentOutOfRangeException(nameof(node))
+        };
+        // Analysis also accepts incomplete drafts. Executable Decisions require an explicit action.
+        var fallback = decision.OnNoMatch.Kind switch
+        {
+            NoMatchAction.Workflow => RoutingFallback.Workflow,
+            NoMatchAction.Skip => RoutingFallback.Skip,
+            NoMatchAction.Error => RoutingFallback.Error,
+            _ => throw new ArgumentOutOfRangeException(nameof(node))
+        };
+        return AnalyzeDecision(decision.Branches[0].Condition.Schema,
+            new AnalysisDecision(node.Id, mode, branches, fallback), scope, cancellationToken);
+    }
+
     public SemanticAnalysisReport AnalyzeDecision(CriteriaSchema schema, AnalysisDecision decision,
         IReadOnlyList<CriteriaCondition>? scope = null, CancellationToken cancellationToken = default)
     {

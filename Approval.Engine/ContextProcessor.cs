@@ -2,7 +2,15 @@ using System.Collections.ObjectModel;
 
 namespace Approval;
 
-public sealed class ApprovalContext
+/// <summary>Initial values bound to one exact revision of the consuming schema.</summary>
+public interface IWorkflowContext
+{
+    string Code { get; }
+    int SchemaVersion { get; }
+    IReadOnlyDictionary<string, FieldValue> Values { get; }
+}
+
+public sealed class ApprovalContext : IWorkflowContext
 {
     internal ApprovalContext(Schema schema, Dictionary<string, FieldValue> values)
     {

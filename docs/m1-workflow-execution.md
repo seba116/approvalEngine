@@ -28,8 +28,8 @@ separately. Existing nodes use `NotApplicable`. Conditional branches can move
 from `AwaitingSelection` to `Selected` or `NotSelected`. Only a selected
 conditional branch can activate. Active nodes can complete structurally, close,
 skip explicitly or enter `Error` with a reason code. All four outcomes are
-terminal for that activation. Decision routing and fallback behavior are
-scheduled for M1.10 and M1.11.
+terminal for that activation. [Decision routing](m1-decision-routing.md) is
+available in the engine. Collective fallback behavior is scheduled for M1.11.
 
 ## Initial context
 
