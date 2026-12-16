@@ -28,13 +28,49 @@ public static class Workflow
     public static IEnumerable<WorkflowNode> ActiveSteps(WorkflowNode root,
         IReadOnlyList<WorkflowSignature> history, IReadOnlyDictionary<string, string[]> groups)
     {
-        if (IsComplete(root, history, groups)) yield break;
-        if (root.Type == WorkflowNodeType.Approval) { yield return root; yield break; }
-        foreach (var child in root.Children!)
+        foreach (var (node, state) in LegacyExecution(root, history, groups, closed: false, activeOnly: true))
+            if (node.Type == WorkflowNodeType.Approval && state.Phase == WorkflowPhase.Active)
+                yield return node;
+    }
+
+    /// <summary>Reconstruct legacy activation from the frozen definition and step-specific history.</summary>
+    public static IReadOnlyList<WorkflowNodeState> Inspect(WorkflowNode root,
+        IReadOnlyList<WorkflowSignature> history, IReadOnlyDictionary<string, string[]> groups, bool closed = false) =>
+        Array.AsReadOnly(LegacyExecution(root, history, groups, closed, activeOnly: false).Select(x => x.State).ToArray());
+
+    private static IEnumerable<(WorkflowNode Node, WorkflowNodeState State)> LegacyExecution(
+        WorkflowNode root, IReadOnlyList<WorkflowSignature> history, IReadOnlyDictionary<string, string[]> groups,
+        bool closed, bool activeOnly)
+    {
+        Validate(root);
+        return Visit(root, activated: true, closed, Resolve(root, history, groups).Any());
+
+        IEnumerable<(WorkflowNode, WorkflowNodeState)> Visit(WorkflowNode node, bool activated, bool stopped, bool complete)
         {
-            if (IsComplete(child, history, groups)) continue;
-            foreach (var step in ActiveSteps(child, history, groups)) yield return step;
-            if (root.Type == WorkflowNodeType.Sequence) yield break;
+            if (activeOnly && (complete || !activated)) yield break;
+            var state = WorkflowNodeState.Initial(node);
+            if (activated)
+            {
+                state = state.Activate();
+                if (complete) state = state.CompleteStructure();
+                else if (stopped) state = state.Close();
+            }
+            yield return (node, state);
+
+            // Legacy Alternative closes its other open paths on local completion.
+            // Structural completion still requires the existing ordered, disjoint allocation.
+            bool enter = activated;
+            foreach (var child in node.Children ?? [])
+            {
+                bool childComplete = enter && Resolve(child, history, groups).Any();
+                foreach (var item in Visit(child, enter, stopped || complete, childComplete))
+                    yield return item;
+                if (node.Type == WorkflowNodeType.Sequence && !childComplete)
+                {
+                    if (activeOnly) yield break;
+                    enter = false;
+                }
+            }
         }
     }
 

@@ -37,6 +37,50 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task WorkflowStateAndContextRevisionFollowTheSameStepAcrossReplayAndLiveCommands()
+    {
+        using var host = new Host();
+        using var client = host.CreateClient();
+        var saved = await client.PostAsJsonAsync("/api/rules", new
+        {
+            code = "PAYMENT_VALIDATION", schemaVersion = 1, actor = "Maker",
+            policy = new { name = "Review", priority = 100, criteria = new[] {
+                new { key = "amount", op = "BETWEEN", values = new[] { 0, 1000 } }
+            } },
+            workflow = new[] { new { id = "review", position = 0, type = "Approval",
+                requirement = new { type = "USER", target = "Alice" } } }
+        });
+        saved.EnsureSuccessStatusCode();
+        var id = (await saved.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        (await client.PostAsJsonAsync($"/api/rules/{id}/1/publish", new { name = "Checker" })).EnsureSuccessStatusCode();
+        var input = new { code = "PAYMENT_VALIDATION", schemaVersion = 1, actor = "Maker",
+            context = new { amount = 100, currency = "EUR" }, resourceId = "invoice-1", resourceVersion = "1" };
+        var created = await client.PostAsJsonAsync("/api/approval-requests", input);
+        created.EnsureSuccessStatusCode();
+        var initial = await created.Content.ReadFromJsonAsync<JsonElement>();
+        var step = Assert.Single(initial.GetProperty("workflowStates").EnumerateArray());
+        var stepId = Assert.Single(initial.GetProperty("activeStepIds").EnumerateArray()).GetString();
+        Assert.Equal(stepId, step.GetProperty("id").GetString());
+        Assert.Equal("Active", step.GetProperty("phase").GetString());
+        Assert.Equal("NotApplicable", step.GetProperty("selection").GetString());
+        var command = new { commandId = Guid.NewGuid(), expectedVersion = 1, action = "sign", actor = "Alice", stepId };
+        var simulation = await client.PostAsJsonAsync("/api/approval-simulations", new { input, commands = new[] { command } });
+        simulation.EnsureSuccessStatusCode();
+        var preview = await simulation.Content.ReadFromJsonAsync<JsonElement>();
+        var requestId = initial.GetProperty("id").GetGuid();
+        var signed = await client.PostAsJsonAsync($"/api/approval-requests/{requestId}/commands", command);
+        signed.EnsureSuccessStatusCode();
+        var final = await signed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Approved", final.GetProperty("status").GetString());
+        Assert.Empty(final.GetProperty("activeStepIds").EnumerateArray());
+        Assert.Equal("StructurallyComplete", final.GetProperty("workflowStates")[0].GetProperty("phase").GetString());
+        Assert.Equal(preview.GetProperty("workflowStates").GetRawText(), final.GetProperty("workflowStates").GetRawText());
+        Assert.Equal("Simulation", preview.GetProperty("snapshot").GetProperty("contextProvenance")[0].GetProperty("source").GetString());
+        Assert.Equal("DemoRequest", final.GetProperty("snapshot").GetProperty("contextProvenance")[0].GetProperty("source").GetString());
+        Assert.All(final.GetProperty("events").EnumerateArray(), e => Assert.Equal(1, e.GetProperty("contextRevision").GetInt32()));
+    }
+
+    [Fact]
     public async Task HighValuePaymentCannotFallBack()
     {
         using var h = new Host();

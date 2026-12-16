@@ -73,7 +73,7 @@ public static class CriteriaEvaluator
         if (validation.Status != CriteriaValidationStatus.Valid)
             throw new CriteriaValidationException(validation);
 
-        var context = ValidateContext(schema.Snapshot, values);
+        var context = ContextProcessor.PrepareInitial(schema.Snapshot, values).Values;
         var nodes = new List<CriteriaNodeResult>();
         var root = ((CriteriaDefinition.BooleanCriteria)definition).Root;
         if (root is CriteriaRoot.Unconditional)
@@ -112,22 +112,5 @@ public static class CriteriaEvaluator
             }
             return result;
         }
-    }
-
-    private static Dictionary<string, FieldValue> ValidateContext(Schema schema, IReadOnlyDictionary<string, FieldValue> values)
-    {
-        // Snapshot once using ordinal keys regardless of the caller's comparer.
-        var context = new Dictionary<string, FieldValue>(values, StringComparer.Ordinal);
-        foreach (var field in schema.Fields)
-        {
-            if (context.TryGetValue(field.Key, out var actual) && actual is null)
-                throw new ArgumentException("Null context value for " + field.Key, nameof(values));
-            CriteriaComparison.ValidateActual(field, actual);
-        }
-
-        var unknown = context.Keys.Except(schema.Fields.Select(f => f.Key), StringComparer.Ordinal).FirstOrDefault();
-        if (unknown is not null)
-            throw new ArgumentException("Unknown context field: " + unknown, nameof(values));
-        return context;
     }
 }

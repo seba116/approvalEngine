@@ -1146,8 +1146,9 @@ components:
         stepId: {type: string, nullable: true}
     ApprovalRequestEvent:
       type: object
-      required: [commandId, action, actor, at]
+      required: [commandId, action, actor, at, contextRevision]
       properties:
+        contextRevision: {type: integer, minimum: 1, description: Business context used by this event.}
         commandId: {type: string, format: uuid}
         action: {type: string}
         actor: {type: string}
@@ -1163,12 +1164,29 @@ components:
         schemaVersion: {type: integer}
         policy:
           $ref: '#/components/schemas/Policy'
+    ContextFieldOrigin:
+      type: object
+      description: Origin of a field in the enclosing snapshot. Historical requests can lack start evidence.
+      required: [key, source]
+      properties:
+        key: {type: string}
+        source:
+          type: string
+          enum: [AuthenticatedRequest, DemoRequest, Simulation, Regression, Legacy]
+        actor: {type: string, nullable: true}
+        at: {type: string, format: date-time, nullable: true}
+        commandId: {type: string, format: uuid, nullable: true}
     ApprovalRequestSnapshot:
       type: object
-      required: [code, schemaVersion, context, rules, groups]
+      required: [code, schemaVersion, context, contextRevision, contextProvenance, rules, groups]
       properties:
         code: {type: string}
         schemaVersion: {type: integer}
+        contextRevision: {type: integer, minimum: 1, description: Immutable initial business context used for selection.}
+        contextProvenance:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContextFieldOrigin'
         context:
           type: object
           additionalProperties: {}
@@ -1186,9 +1204,22 @@ components:
     ApprovalRequestStatus:
       type: string
       enum: [Pending, InProgress, Approved, Rejected, Cancelled, Expired]
+    WorkflowNodeState:
+      type: object
+      description: Execution state of a qualified node. Structural completion describes the node's local requirements.
+      required: [id, phase, selection]
+      properties:
+        id: {type: string}
+        phase:
+          type: string
+          enum: [Inactive, Active, StructurallyComplete, Skipped, Error, Closed]
+        selection:
+          type: string
+          enum: [NotApplicable, AwaitingSelection, Selected, NotSelected]
+        errorCode: {type: string, nullable: true}
     ApprovalRequestView:
       type: object
-      required: [id, resourceId, resourceVersion, version, status, snapshot, events, workflows, activeStepIds]
+      required: [id, resourceId, resourceVersion, version, status, snapshot, events, workflows, activeStepIds, workflowStates]
       properties:
         id: {type: string, format: uuid}
         resourceId: {type: string}
@@ -1206,6 +1237,10 @@ components:
           type: array
           description: Workflow steps currently open for signature; actor eligibility is checked separately.
           items: {type: string}
+        workflowStates:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowNodeState'
         workflows:
           type: array
           items:

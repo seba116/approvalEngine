@@ -299,6 +299,14 @@ public sealed partial class SecuredApiTests
         start.EnsureSuccessStatusCode();
         var view = await start.Content.ReadFromJsonAsync<JsonElement>();
         var requestId = view.GetProperty("id").GetGuid();
+        var snapshot = view.GetProperty("snapshot");
+        Assert.Equal(1, snapshot.GetProperty("contextRevision").GetInt32());
+        var origin = Assert.Single(snapshot.GetProperty("contextProvenance").EnumerateArray());
+        Assert.Equal("amount", origin.GetProperty("key").GetString());
+        Assert.Equal("AuthenticatedRequest", origin.GetProperty("source").GetString());
+        Assert.Equal(host.Maker, origin.GetProperty("actor").GetGuid());
+        Assert.Equal(view.GetProperty("events")[0].GetProperty("commandId").GetGuid(), origin.GetProperty("commandId").GetGuid());
+        Assert.Empty(view.GetProperty("workflowStates").EnumerateArray());
         var url = $"/api/approval-requests/{requestId}";
         Assert.Equal(HttpStatusCode.NotFound, (await other.GetAsync(url)).StatusCode);
         var cmdUrl = url + "/commands";
@@ -314,7 +322,10 @@ public sealed partial class SecuredApiTests
         var signed = await checker.PostAsJsonAsync(cmdUrl,
             new { commandId = Guid.NewGuid(), expectedVersion = 1, action = "sign", actor = host.Checker.ToString("D") });
         signed.EnsureSuccessStatusCode();
-        Assert.Equal("Approved", (await signed.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("status").GetString());
+        var completed = await signed.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Approved", completed.GetProperty("status").GetString());
+        Assert.Equal(1, completed.GetProperty("events")[1].GetProperty("contextRevision").GetInt32());
+        Assert.Equal(origin.GetRawText(), completed.GetProperty("snapshot").GetProperty("contextProvenance")[0].GetRawText());
 
         var simulation = await maker.PostAsJsonAsync("/api/simulate", new { code = schema.Code, schemaVersion = 1,
             context = new { amount = 5 }, signers = new[] { host.Checker.ToString("D") } });
@@ -389,6 +400,8 @@ public sealed partial class SecuredApiTests
         await host.Write("UPDATE ApprovalRequests SET TrustedIdentity=0");
         var url = $"/api/approval-requests/{requestId}";
         Assert.Equal(HttpStatusCode.OK, (await checker.GetAsync(url)).StatusCode);
+        var restored = await checker.GetFromJsonAsync<JsonElement>(url);
+        Assert.Equal("Legacy", restored.GetProperty("snapshot").GetProperty("contextProvenance")[0].GetProperty("source").GetString());
         Assert.Equal(HttpStatusCode.Forbidden, (await checker.PostAsJsonAsync(url + "/commands",
             new { commandId = Guid.NewGuid(), expectedVersion = 1, action = "sign", actor = host.Checker.ToString("D") })).StatusCode);
     }

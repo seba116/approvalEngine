@@ -322,6 +322,8 @@ The signature expression remains the final approval requirement. An optional ver
 
 Configure a draft using the Workflow builder before publishing it with a separate checker. Use the Approval request simulator to create a durable request for a resource ID and version, collect signatures, reload by request ID and inspect the audit history. The server reports active step IDs; actor eligibility and feasibility are checked again on every signature.
 
+The [execution state and initial context guide](docs/m1-workflow-execution.md) describes the node states, field provenance and context revision returned by the request API.
+
 | Operation | Endpoint |
 | --- | --- |
 | Attach draft workflow | POST /api/approval-requests/workflows/{ruleId}/{version} |
