@@ -407,6 +407,28 @@ public sealed partial class SecuredApiTests
     }
 
     [Fact]
+    public async Task ClassicBookmarksOpenOnlyStudioAndLeaveSecureApiAuthorizationIntact()
+    {
+        using var host = new Host();
+        await host.Initialize();
+        using var browser = host.Client();
+        const string query = "?legacy=1&returnUrl=https%3A%2F%2Fexample.org";
+        foreach (var method in new[] { HttpMethod.Get, HttpMethod.Head })
+        {
+            using var response = await browser.SendAsync(new HttpRequestMessage(method, "/index.html" + query));
+            Assert.Equal(HttpStatusCode.PermanentRedirect, response.StatusCode);
+            Assert.Equal("/studio.html" + query, response.Headers.Location?.OriginalString);
+            Assert.Empty(await response.Content.ReadAsByteArrayAsync());
+        }
+        var studio = await browser.GetStringAsync("/studio.html");
+        Assert.Contains("id='studioNav'", studio);
+        Assert.Equal(studio, await browser.GetStringAsync("/"));
+        Assert.Equal(HttpStatusCode.MethodNotAllowed, (await browser.PostAsync("/index.html", null)).StatusCode);
+        Assert.Equal(HttpStatusCode.NotFound, (await browser.GetAsync("/missing.html")).StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, (await browser.GetAsync("/api/rules")).StatusCode);
+    }
+
+    [Fact]
     public async Task StudioLoginChallengesConfiguredIssuerUsingAuthorizationCodeAndPkce()
     {
         using var host = new Host();

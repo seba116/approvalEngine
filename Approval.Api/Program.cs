@@ -177,6 +177,10 @@ using (var scope = app.Services.CreateScope())
     }
 }
 
+// Keep existing bookmarks on the same host, including the Studio attachment option.
+app.MapMethods("/index.html", [HttpMethods.Get, HttpMethods.Head], (HttpRequest request) =>
+    Results.LocalRedirect("~/studio.html" + request.QueryString, permanent: true, preserveMethod: true));
+
 var defaultFiles = new DefaultFilesOptions();
 defaultFiles.DefaultFileNames.Clear();
 defaultFiles.DefaultFileNames.Add("studio.html");

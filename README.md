@@ -29,7 +29,9 @@ Start the explicitly isolated demo application from the repository root. Secure 
 dotnet run --project Approval.Api/Approval.Api.csproj --no-launch-profile -- --Approval:Mode Demo --urls http://127.0.0.1:5080
 ```
 
-Open <http://127.0.0.1:5080>. On first startup, the app creates `approval-demo.db` in the working directory. When the database contains no schemas, it seeds the demo schemas, groups, and published rules. Later runs reuse the stored configuration.
+Open [Approval Studio](http://127.0.0.1:5080). Existing `/index.html` bookmarks redirect to Studio. See the [Classic migration guide and test mapping](docs/m1-classic-retirement.md) for the corresponding pages and workflow attachment steps.
+
+On first startup, the app creates `approval-demo.db` in the working directory. When the database contains no schemas, it seeds the demo schemas, groups, and published rules. Later runs reuse the stored configuration.
 
 To start with a separate SQLite file, set the `DemoApproval` connection string in PowerShell before running the app.
 
@@ -58,8 +60,8 @@ ssh -N -L 127.0.0.1:5080:127.0.0.1:5080 -i "<identity-path>" -p <ssh-port> <user
 
 ## Try the seeded scenarios
 
-1. Select **PAYMENT_VALIDATION v1** in **Approval flow** at the top. **Rule versions** lists payment rules across their schema versions and shows each rule's status.
-2. In **Approval simulator**, enter amount `100000`, select currency `EUR`, check **John**, and click **Evaluate**. The simulator shows **Approved (true)**. Open **Result details** to see that **Standard EUR** approved the payment.
+1. Open **Approval Policies** and select **PAYMENT_VALIDATION v1** in **Approval flow**. **Rule versions** lists payment rules across their schema versions and shows each rule's status.
+2. Open **Simulator**, enter amount `100000`, select currency `EUR`, check **John**, and click **Evaluate**. The simulator shows **Approved (true)**. Open **Result details** to see that **Standard EUR** approved the payment.
 3. Change the amount to `150000` and evaluate again with John alone. **High value EUR** is selected and the decision is denied.
 4. Add **Sarah** and evaluate again. John and Sarah satisfy the two-person CEO requirement.
 5. To try the alternative path at `150000`, select **John**, **Alice**, and **Bob**. John fills the CEO requirement, and Alice and Bob fill the two Treasury slots.
@@ -89,7 +91,7 @@ The seeded payment schema requires `amount` and `currency` in the context. As re
 
 ### Schema and groups
 
-A schema is identified by its `code` and positive integer `version`. Each field has a unique key within that schema, a display label, a kind, an operator allowlist, and an options array. Paste the following schema into **Platform configuration** and click **Register schema version**.
+A schema is identified by its `code` and positive integer `version`. Each field has a unique key within that schema, a display label, a kind, an operator allowlist, and an options array. Open **Schemas**, click **New schema**, expand **Advanced JSON** and paste the following schema. Click **Register schema version**.
 
 ```json
 {
@@ -112,17 +114,17 @@ A schema is identified by its `code` and positive integer `version`. Each field 
 - Use `string`, `number`, or `boolean` for field kinds. Supply values as the corresponding JSON types.
 - `requiredInContext` defaults to `true`. `requiredInRule` defaults to `false`. A field required in every rule must also be required in the context.
 - The browser uses the `options` list for choices on string and number fields. Boolean fields offer true and false. A nonempty options list constrains criterion values at draft and publish time. The simulation API checks context presence and type. If a rule evaluates a criterion whose field is missing, evaluation returns an error even when the schema marks that field optional.
-- In **Corporate groups**, create `Reviewers` with members `Alex, Sam`. Saving an existing group ID replaces its membership. Evaluations use the current membership.
+- In **Groups & signers**, create `Reviewers` with members `Alex, Sam`. Saving an existing group ID replaces its membership. Evaluations use the current membership.
 
 ### Rule configuration and publication
 
-1. Select **INTERNAL_REVIEW v1**, click **New rule**, and enter a name such as **Sensitive review**.
-2. Add the criterion `category EQ SENSITIVE`. Set the signature expression to `N_OF`, group `Reviewers`, count `2`. Review the generated policy JSON below the builder.
+1. In **Approval Policies**, select **INTERNAL_REVIEW v1**, click **New rule**, and enter a name such as **Sensitive review**.
+2. Add the criterion `category EQ SENSITIVE`. Set the signature expression to `N_OF`, group `Reviewers`, count `2`. Open **Definition preview** to review the generated policy JSON.
 3. Enter a simulated maker name and click **Save draft**. A new rule begins at version 1. **Load as new version** loads an existing rule into the builder. Saving creates the next version under the same ID.
 4. In **Rule versions**, enter a nonblank checker name different from the maker and click **Publish**. The app revalidates the draft, marks an earlier published version of the same rule as `Superseded`, and records the publication in the audit table. Those updates commit together.
-5. Set the simulator category to **SENSITIVE** and select Alex and Sam. The result should be approved. Try one signer or switch the category to **STANDARD** to see a denial when this is the only rule for the use case.
+5. In **Simulator**, set the category to **SENSITIVE** and select Alex and Sam. The result should be approved. Try one signer or switch the category to **STANDARD** to see a denial when this is the only rule for the use case.
 
-The rule list retains draft, published, and superseded versions. A SQLite constraint allows one published version per rule ID. Different rule IDs can be published for the same use case.
+Enable **Show inactive policies** to include superseded and retired versions in the rule list. A SQLite constraint allows one published version per rule ID. Different rule IDs can be published for the same use case.
 
 ## How decisions work
 
@@ -154,10 +156,10 @@ All rules in an evaluation must use the requested schema version. If published r
 
 ## Business regression tests
 
-1. Set the use case, context values, and signer checkboxes in the simulator.
-2. In **Business regression test manager**, enter a **Suite** and **Case name**, choose the **Expected decision**, then click **Save test case**. The saved case captures the current simulator inputs.
-3. Choose **Published** or a draft under **Configuration**. Use **Run case** for one saved case or **Run suite** for the named suite. Use **Refresh cases and history** if a newly saved draft is missing from the selector.
-4. Read the execution results or open **Details** on a history entry. **Load inputs** restores a case to the simulator.
+1. Open **Test Cases** and set the use case, context values and signer checkboxes.
+2. Enter a **Suite** and **Case name**, choose the **Expected decision**, then click **Save test case**. The saved case captures the current simulator inputs.
+3. In **Regression Tests**, choose **Published** or a draft under **Configuration**. Use **Run case** for one saved case or **Run suite** for the named suite. Use **Refresh cases and history** if a newly saved draft is missing from the selector.
+4. Open **Test Results** to review execution results or select **Details** on a history entry. **Load inputs** restores a case to the simulator.
 
 A draft run first evaluates the published baseline. It then evaluates again with the selected draft replacing the published version of the same rule ID, while retaining the other published rules. A new draft with no published version is added for that comparison. The draft must belong to the case’s use case and its version must be compatible with the case and the other active rules. For draft runs, use a suite whose cases share that use case and schema version.
 
@@ -228,7 +230,7 @@ The seeded configuration returns `approved: true` and selects **High value EUR**
 
 ```mermaid
 flowchart LR
-    Browser["Browser UI"] --> API["ASP.NET Core API"]
+    Browser["Approval Studio"] --> API["ASP.NET Core API"]
     Client["HTTP client"] --> API
     API --> Engine["Approval.Engine class library"]
     API --> Store["EF Core store"]
@@ -240,15 +242,15 @@ flowchart LR
 | [Approval.slnx](Approval.slnx) | Solution containing the API, engine, and test projects. |
 | [Approval.Api/](Approval.Api/) | ASP.NET Core MVC host, generated controller contract, controller actions, JSON adapters, demo data, and SQLite persistence. |
 | [Approval.Engine/](Approval.Engine/) | Standalone .NET 10 library with schema and policy models, context preparation, validation, rule selection, and signature resolution. |
-| [Store.cs](Approval.Api/Store.cs) | EF Core model, row types, keys, and indexes. |
-| [index.html](Approval.Api/wwwroot/index.html) | Browser-based configuration, rule builder, simulation, and business test manager. |
+| [Store.cs](Approval.Infrastructure/Store.cs) | EF Core model, row types, keys, and indexes. |
+| [studio.html](Approval.Api/wwwroot/studio.html) | Approval Studio for schemas, groups, policies, simulation, requests and regression tests. |
 | [tests/](tests/) | xUnit engine, HTTP API, and SQLite persistence tests. |
 | [ui-tests/](ui-tests/) | Playwright Chromium tests of the browser UI and live API. |
 | [.github/workflows/generic-approval-ci.yml](.github/workflows/generic-approval-ci.yml) | GitHub Actions build and test workflow. |
 
 SQLite uses relational tables for schema fields, allowed operators and options, rule criteria and typed operands, group memberships, audit entries, and business test cases and executions. Signature nodes store parent and sibling positions to reconstruct the expression tree. Numeric operands retain their exact decimal text so SQLite floating-point conversion cannot change a threshold.
 
-Schemas use `(Code, Version)`, rules use `(Id, Version)`, and groups use `(Customer, Id)` as their keys. The service uses the fixed customer identifier `demo`. Test executions reference the saved case and retain the rule versions, outcomes, signer allocations, and group membership used for each evaluation. The API builds its existing `json` response fields from these records.
+Schemas use `(Code, Version)`, rules use `(Id, Version)`, and groups use `(Customer, Id)` as their keys. The isolated demo uses the fixed customer identifier `demo`. Test executions reference the saved case and retain the rule versions, outcomes, signer allocations, and group membership used for each evaluation. The API builds its existing `json` response fields from these records.
 
 On startup, the app detects the previous JSON-based SQLite schema and converts it in one transaction. If a record cannot be migrated, startup fails and SQLite rolls back the database changes. Keep a backup of an existing database or Podman volume before upgrading.
 
@@ -321,9 +323,9 @@ The facade uses JSON converters to preserve polymorphic field values and decimal
 
 ## Durable approval requests and ordered workflows
 
-The signature expression remains the final approval requirement. An optional versioned workflow controls when signatures can be collected. Approval leaves reference a subtree of the policy expression using a zero-based slash-separated path; an empty path references the root. Sequence, Parallel and Alternative compose these leaves. Existing policies without a workflow retain unordered signature collection. Equal highest-priority policies remain independent alternatives.
+A combination policy can collect signatures in any order or use an attached workflow. For an attachment, the combination expression remains the final requirement. Approval leaves reference a subtree of the expression using a zero-based slash-separated path. An empty path references the root. A workflow policy instead defines a requirement on each approval step. Sequence, Parallel and Alternative compose these leaves. Existing policies without a workflow retain unordered signature collection. Equal highest-priority policies remain independent alternatives.
 
-Configure a draft using the Workflow builder before publishing it with a separate checker. In **Simulator**, use the isolated draft or published simulation to try a command sequence. **Start approval request** creates a durable request for a resource ID and version. Reload it by ID to collect signatures and inspect the audit history. The server checks actor eligibility and feasibility on every signature.
+For new ordered policies use **Workflow · ordered or parallel**. For a saved combination draft, [**Configure order**](docs/m1-classic-retirement.md) attaches signature paths before publication by a separate checker. In **Simulator**, use the isolated draft or published simulation to try a command sequence. **Start approval request** creates a durable request for a resource ID and version. Reload it by ID to collect signatures and inspect the audit history. The server checks actor eligibility and feasibility on every signature.
 
 The [execution state and initial context guide](docs/m1-workflow-execution.md) describes the node states, field provenance and context revision returned by the request API.
 
@@ -344,4 +346,4 @@ The OpenAPI contract defines the request and response models. NSwag generates th
 
 Persistence uses normalized request, context, rule reference, workflow node, group membership and event tables. Requests retain exact policy versions and copied memberships and workflow definitions. Request events have an explicit ordering. No JSON snapshot or event storage is required.
 
-The original unordered simulator and business regression manager remain unchanged; the request simulator exercises temporal workflow behavior. Workflow attachment is currently once per draft version; create a new draft version to revise a definition. Feasibility search is bounded and may reject unusually complex configurations. This remains a demo: production requires authenticated actors, resource authorization, tenant isolation, start idempotency, automatic expiry and operational concurrency testing. Do not treat demo cancellation or rejection commands as production authorization.
+Studio supports both unordered evaluations and ordered request simulations. Workflow attachment is currently once per draft version; create a new draft version to revise a definition. Feasibility search is bounded and may reject unusually complex configurations. This remains a demo: production requires authenticated actors, resource authorization, tenant isolation, start idempotency, automatic expiry and operational concurrency testing. Do not treat demo cancellation or rejection commands as production authorization.

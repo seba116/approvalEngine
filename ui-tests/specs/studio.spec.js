@@ -22,6 +22,17 @@ test('unified navigation exposes configuration and testing without classic link'
   await expect(page.getByRole('link',{name:'Classic interface'})).toHaveCount(0);
 });
 
+test('Classic bookmarks redirect to Studio and preserve the attachment option',async({page})=>{
+  const response = await page.goto('/index.html?legacy=1');
+  expect(response.status()).toBe(200);
+  expect((await response.request().redirectedFrom().response()).status()).toBe(308);
+  await expect(page).toHaveURL(/\/studio\.html\?legacy=1$/);
+  await expect(page.locator('#message')).toHaveText('OK');
+  await navigate(page,'Approval Policies');
+  await expect(page.locator('#legacyWorkflowDetails > summary')).toBeVisible();
+  await expect(page.locator('#simplePolicyPanel')).toBeVisible();
+});
+
 test('studio renders nested combination rules inside approval steps',async({page,request})=>{
   const response=await request.post('/api/rules',{data:{
     code:'PAYMENT_VALIDATION',schemaVersion:1,actor:'studio-maker',
