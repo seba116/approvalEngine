@@ -53,6 +53,12 @@ distinct sources. Historical requests without a start event report `Legacy`
 with unknown actor, time and command ID. This projection uses the existing
 SQLite schema.
 
+Studio replays the full command history for each draft simulation. Each replay
+creates a fresh start event. Studio ignores its timestamp and command ID when
+comparing snapshots, while still checking the field origins, context values,
+revision, selected policies and groups. A mismatch leaves the previous result
+on screen and prompts the user to start a new simulation.
+
 ## Verification
 
 [RequestExecution](../Approval.Application/RequestExecution.cs) evaluates

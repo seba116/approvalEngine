@@ -1278,7 +1278,21 @@ test('draft simulation uses shared execution without publication or operational 
     await expect(page.locator('#requestStatus')).toContainText(status);
     return response.json();
   };
-  await sign('Alice','first','InProgress');
+  const signed=await sign('Alice','first','InProgress');
+  expect(signed.snapshot.contextProvenance[0].commandId).not.toBe(initial.snapshot.contextProvenance[0].commandId);
+  // A replay must still refuse a different origin or context and keep Alice's progress.
+  for(const change of [snapshot=>snapshot.contextProvenance[0].actor='Other',snapshot=>snapshot.context.category='B']){
+    await page.route('**/api/approval-simulations',async route=>{
+      const response=await route.fetch();
+      const view=await response.json();
+      change(view.snapshot);
+      await route.fulfill({response,json:view});
+    },{times:1});
+    await page.locator('#requestActor').fill('Bob');
+    await page.locator('#applyRequest').click();
+    await expect(page.locator('#message')).toContainText('Configuration changed during simulation');
+    await expect(page.locator('#requestStatus')).toContainText('InProgress · version 2');
+  }
   const final=await sign('Bob','last','Approved');
   await expect(page.locator('#requestStatus')).toContainText('Draft simulation (not saved)');
   expect((await request.get('/api/approval-requests/'+initial.id)).status()).toBe(404);

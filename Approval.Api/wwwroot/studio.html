@@ -1256,6 +1256,11 @@
         requestControls();
       }
       let requestBusy=false, replay=null;
+      function simulationConfiguration(snapshot){
+        // Each stateless replay creates a new start event. Only its time and ID change.
+        const contextProvenance=snapshot.contextProvenance?.map(({at,commandId,...origin})=>origin);
+        return JSON.stringify({...snapshot,contextProvenance});
+      }
       function requestControls(){
         $('startRequest').disabled=requestBusy||!allows('StartRequest');
         $('loadRequest').disabled=requestBusy||!allows('ReadRequest');
@@ -1291,7 +1296,7 @@
           const command={commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor:$('requestActor').value,stepId:action==='sign'?$('requestStep').value||null:null};
           const next={...replay,commands:[...replay.commands,command]};
           const view=await api('approval-simulations','POST',next);
-          if(JSON.stringify(view.snapshot)!==JSON.stringify(requestView.snapshot))
+          if(simulationConfiguration(view.snapshot)!==simulationConfiguration(requestView.snapshot))
             throw Error('Configuration changed during simulation. Start a new simulation.');
           replay=next;showRequest(view);return;
         }
