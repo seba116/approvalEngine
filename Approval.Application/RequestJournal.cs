@@ -9,9 +9,9 @@ internal sealed record FrozenPolicy(RuleCandidate Rule, ExecutionPlan? Plan);
 internal sealed record RequestManifest(int Version, int ContextRevision, Schema Schema,
     FrozenPolicy[] Policies, bool AllowApprovalWithoutSignatures, string InputHash)
 {
-    internal static string Inputs(ApprovalRequestRow row) => ExecutionJson.Hash(ExecutionJson.Write(new
+    internal static string Inputs(ApprovalRequestRow row, bool omitRequestId = false) => ExecutionJson.Hash(ExecutionJson.Write(new
     {
-        row.Id, row.Customer, row.ResourceId, row.ResourceVersion, row.Code, row.SchemaVersion, row.SelectionJson,
+        Id = omitRequestId ? Guid.Empty : row.Id, row.Customer, row.ResourceId, row.ResourceVersion, row.Code, row.SchemaVersion, row.SelectionJson,
         Context = row.Context.OrderBy(c => c.Key, StringComparer.Ordinal),
         Groups = row.Groups.OrderBy(g => g.Name, StringComparer.Ordinal).Select(g => new
             { g.Name, Members = g.Members.Select(m => m.Name).Order(StringComparer.Ordinal) }),
@@ -159,6 +159,12 @@ internal sealed class RequestJournal
     {
         var accepted = view.Events[^1];
         var command = new RequestCommand(accepted.CommandId, view.Version - 1, accepted.Action, accepted.Actor, accepted.StepId);
+        return new CommandOutcome(1, view.Id, command, accepted.At, view.Version, view.Status, null, null, head,
+            Evidence(view, transition)).ToRow();
+    }
+
+    internal static JsonElement Evidence(RequestView view, RequestExecution.Transition transition)
+    {
         var executions = RequestExecution.EvaluateWorkflows(view).ToArray();
         var document = ExecutionJson.Write(new
         {
@@ -175,8 +181,7 @@ internal sealed class RequestJournal
             }),
             transition.ActivatedFallbacks, transition.Approval
         });
-        return new CommandOutcome(1, view.Id, command, accepted.At, view.Version, view.Status, null, null, head,
-            ExecutionJson.Read<JsonElement>(document)).ToRow();
+        return ExecutionJson.Read<JsonElement>(document);
     }
 
     internal RequestOutcomeRow Refused(RequestView view, RequestCommand command, Exception error) =>

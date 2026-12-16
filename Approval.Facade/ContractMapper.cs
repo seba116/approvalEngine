@@ -73,6 +73,11 @@ internal static class ContractMapper
         Selected = x.Selected.Select(r => new Wire.SelectedRule { Id = r.Id, Version = r.Version, Name = r.Name, Priority = r.Priority, Used = r.Used?.ToList() }).ToList(),
         Configuration = x.Configuration.Select(r => new Wire.RuleVersion { Id = r.Id, Version = r.Version, Status = ParseWire<Wire.RuleVersionStatus>(r.Status) }).ToList(),
         Groups = MapGroups(x.Groups), Selection = x.Selection?.Select(p => new Wire.PolicySelectionExplanation { Id = p.Id, Version = p.Version, Name = p.Name, Priority = p.Priority, Reason = ParseWire<Wire.PolicySelectionExplanationReason>(p.Reason), EntryTrace = p.EntryTrace?.Select(Trace).ToList(), Criteria = p.Criteria.Select(c => new Wire.CriterionExplanation { Key = c.Key, Operator = c.Operator.ToString(), Expected = c.Expected.Select(ScalarWire).ToList(), Actual = c.Actual is null ? null : ScalarWire(c.Actual), Matched = c.Matched }).ToList() }).ToList() };
+    internal static Wire.CriteriaReference Reference(CriteriaReferenceUse r) => new()
+    {
+        Path = r.Path, DefinitionId = r.DefinitionId, Version = r.Version,
+        SchemaVersion = r.SchemaVersion, Name = r.Name
+    };
     public static Wire.CriteriaTrace Trace(CriteriaTrace n) => new() { Path = n.Path, Result = n.Result };
 
     public static App.StartApprovalRequest ToApplication(Wire.StartApprovalRequest x) => new(
@@ -113,12 +118,48 @@ internal static class ContractMapper
     };
     public static Wire.ApprovalRequestView ToWire(App.RequestView x)
     {
-        var states = x.WorkflowStates;
-        return ToWire(x, states);
+        var runs = x.Executions();
+        return ToWire(x, runs.SelectMany(w => w.States).ToArray(), App.RoutingEvidence.From(x, runs));
     }
 
-    static Wire.ApprovalRequestView ToWire(App.RequestView x, IReadOnlyList<WorkflowNodeState> states) => new()
+    static Wire.FallbackEvidence Fallback(App.FallbackEvidence f) => new()
     {
+        NodeId = f.NodeId, Trigger = f.Trigger, Action = f.Action, WorkflowId = f.WorkflowId
+    };
+
+    static Wire.ApprovalRequestView ToWire(App.RequestView x, IReadOnlyList<WorkflowNodeState> states,
+        App.RoutingEvidence routing) => new()
+    {
+        Replay = x.Replay is not { } replay ? null : new Wire.ReplayTrace
+        {
+            Mode = replay.Mode, Basis = replay.Basis, Frames = replay.Frames.Select(f => new Wire.ReplayFrame
+            {
+                CommandId = f.CommandId, Action = f.Action, Actor = f.Actor, StepId = f.StepId, Version = f.Version,
+                Status = f.Status, Accepted = f.Accepted, Duplicate = f.Duplicate, Error = f.Error,
+                ActiveStepIds = f.ActiveStepIds.ToList(), SkippedIds = f.SkippedIds.ToList(), SelectedIds = f.SelectedIds.ToList(),
+                ActivatedFallbacks = f.ActivatedFallbacks.Select(Fallback).ToList()
+            }).ToList()
+        },
+        Routing = new Wire.RoutingEvidence
+        {
+            Decisions = routing.Decisions.Select(d => new Wire.DecisionEvidence
+            {
+                Id = d.Id, Mode = d.Mode, Outcome = d.Outcome, SelectedId = d.SelectedId,
+                Branches = d.Branches.Select(b => new Wire.BranchEvidence
+                {
+                    Id = b.Id, Result = b.Result, Trace = b.Trace.Select(Trace).ToList(),
+                    References = b.References.Select(Reference).ToList()
+                }).ToList()
+            }).ToList(),
+            Fallbacks = routing.Fallbacks.Select(Fallback).ToList(),
+            Approval = routing.Approval is not { } proof ? null : new Wire.ApprovalEvidence
+            {
+                RuleId = proof.RuleId, Version = proof.Version, EffectiveMinimum = proof.EffectiveMinimum,
+                Signers = proof.Signers.ToList(), AutomaticReason = proof.AutomaticReason,
+                Winners = proof.Winners.Select(w => new Wire.AlternativeWinner
+                    { AlternativeId = w.AlternativeId, BranchId = w.BranchId }).ToList()
+            }
+        },
         Id = x.Id, ResourceId = x.ResourceId, ResourceVersion = x.ResourceVersion, Version = x.Version,
         Status = ParseWire<Wire.ApprovalRequestStatus>(x.Status.ToString()),
         Snapshot = new Wire.ApprovalRequestSnapshot {

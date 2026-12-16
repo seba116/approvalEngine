@@ -63,7 +63,9 @@ public sealed partial class ApprovalFacade(App.ApprovalService service, App.Appr
     }
     public Task<ActionResult<Wire.ApprovalRequestView>> SimulateApprovalRequestAsync(Wire.ApprovalReplayRequest body) =>
         AdaptRequest(() => requests.Simulate(ContractMapper.ToApplication(body.Input), body.DraftId, body.DraftVersion,
-            body.Commands.Select(ContractMapper.ToApplication).ToArray()));
+            body.Commands.Select(ContractMapper.ToApplication).ToArray(), body.ExpectedBasis, body.CaptureRefusals == true));
+    public Task<ActionResult<Wire.ApprovalRequestView>> ReplayApprovalHistoryAsync(Guid id) =>
+        AdaptRequest(() => requests.ReplayHistory(id));
     public Task<ActionResult<Wire.ApprovalRequestView>> StartApprovalRequestAsync(Wire.StartApprovalRequest body) =>
         AdaptRequest(() => requests.Start(ContractMapper.ToApplication(body)), true);
     public Task<ActionResult<Wire.ApprovalRequestView>> GetApprovalRequestAsync(Guid id) =>

@@ -13,6 +13,7 @@ The configuration model reflects the two levels discussed. **Platform configurat
 - **Define a use case** by registering a versioned schema with typed context fields, allowed operators, and required fields.
 - **Compose [Boolean criteria in Approval Studio](docs/m1-criteria-editor.md)** for policy selection and workflow conditions, with versioned references and server validation on secure tenants.
 - **[Design Decision routes](docs/m1-decision-designer.md)** with ordered branches, dedicated fallback workflows and a read-only preview of the initial route.
+- **[Simulate a Decision workflow](docs/m1-decision-simulation.md)** to compare a draft with published rules, inspect signature allocation or verify a saved request.
 - **Maintain approval groups** and refer to named groups or individual users in a signature expression.
 - **Version and publish rules** through a maker/checker workflow, with a record of each publication.
 - **Simulate an approval** and inspect the winning rules, the signer allocation that satisfied each rule, and the configuration used.
@@ -322,11 +323,11 @@ The facade uses JSON converters to preserve polymorphic field values and decimal
 
 The signature expression remains the final approval requirement. An optional versioned workflow controls when signatures can be collected. Approval leaves reference a subtree of the policy expression using a zero-based slash-separated path; an empty path references the root. Sequence, Parallel and Alternative compose these leaves. Existing policies without a workflow retain unordered signature collection. Equal highest-priority policies remain independent alternatives.
 
-Configure a draft using the Workflow builder before publishing it with a separate checker. Use the Approval request simulator to create a durable request for a resource ID and version, collect signatures, reload by request ID and inspect the audit history. The server reports active step IDs; actor eligibility and feasibility are checked again on every signature.
+Configure a draft using the Workflow builder before publishing it with a separate checker. In **Simulator**, use the isolated draft or published simulation to try a command sequence. **Start approval request** creates a durable request for a resource ID and version. Reload it by ID to collect signatures and inspect the audit history. The server checks actor eligibility and feasibility on every signature.
 
 The [execution state and initial context guide](docs/m1-workflow-execution.md) describes the node states, field provenance and context revision returned by the request API.
 
-The [Decision routing guide](docs/m1-decision-routing.md) covers First Match, Exclusive Match and nested branches. See [persistent Decisions](docs/m1-execution-persistence.md) for the versioned draft API, SQLite migration and command retries. Graphical editing follows in Studio.
+The [Decision routing guide](docs/m1-decision-routing.md) covers First Match, Exclusive Match and nested branches. See [persistent Decisions](docs/m1-execution-persistence.md) for the versioned draft API, SQLite migration and command retries. Use the [Studio designer](docs/m1-decision-designer.md) to edit the route.
 
 The [workflow fallback guide](docs/m1-workflow-fallbacks.md) explains how to handle an all-skipped Sequence, Parallel or Alternative and resume a fallback without repeating its actions.
 

@@ -132,6 +132,17 @@ internal static class RequestExecution
             with { ActivatedFallbacks = activated };
     }
 
+    // Show only the allocation that can justify this terminal approval. A local
+    // step or a tied losing policy cannot contribute additional signatures.
+    internal static PolicyCompletion? ApprovalFor(RequestView view, WorkflowExecution[] executions)
+    {
+        if (view.Status != RequestStatus.Approved) return null;
+        var signers = view.Events.Where(e => e.Action == "sign" && e.StepId is null)
+            .Select(e => e.Actor).ToHashSet(StringComparer.Ordinal);
+        return Finish(view.Snapshot, executions, Combinations(view.Snapshot, view.Workflows ?? []).ToArray(),
+            signers, view.Status).Approval;
+    }
+
     // Tied policies are independent. Require a single proof from one selected version.
     private static Transition Finish(RequestSnapshot snapshot, IEnumerable<WorkflowExecution> workflows,
         RuleCandidate[] combinations, HashSet<string> signers, RequestStatus otherwise)

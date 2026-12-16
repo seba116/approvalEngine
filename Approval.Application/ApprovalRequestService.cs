@@ -30,6 +30,9 @@ public sealed record RequestCommand(Guid CommandId, int ExpectedVersion, string 
 public sealed record RequestView(Guid Id, string ResourceId, string ResourceVersion,
     int Version, RequestStatus Status, RequestSnapshot Snapshot, RequestEvent[] Events, WorkflowNode[]? Workflows = null)
 {
+    public WorkflowExecution[] Executions() => RequestExecution.EvaluateWorkflows(this).ToArray();
+    public ReplayTrace? Replay { get; init; }
+    public RoutingEvidence Routing => RoutingEvidence.From(this, RequestExecution.EvaluateWorkflows(this).ToArray());
     public IReadOnlyList<WorkflowNodeState> WorkflowStates =>
         Array.AsReadOnly(RequestExecution.EvaluateWorkflows(this).SelectMany(w => w.States).ToArray());
     public IReadOnlyList<FallbackActivation> Fallbacks =>
@@ -143,7 +146,7 @@ public sealed class RequestEventRow
 
 }
 
-public sealed class ApprovalRequestService(IApprovalRepository repository, ApprovalExecutionScope? execution = null,
+public sealed partial class ApprovalRequestService(IApprovalRepository repository, ApprovalExecutionScope? execution = null,
     ApprovalEngineSettings? settings = null)
 {
     private ApprovalExecutionScope Scope => execution ?? ApprovalExecutionScope.Demo;
@@ -272,18 +275,6 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
         return view;
     }
 
-    public async Task<RequestView> Simulate(StartApprovalRequest input, Guid? draftId, int? draftVersion, RequestCommand[] commands)
-    {
-        Scope.Demand(ApprovalPermission.Simulate);
-        if (draftId.HasValue != draftVersion.HasValue || draftVersion is <= 0)
-            throw new ArgumentException("Draft identity and positive version must be supplied together");
-        if (commands.Length > 100) throw new ArgumentException("At most 100 simulation commands");
-        var (row, _) = await Prepare(input, draftId, draftVersion);
-        foreach (var command in commands)
-            await Transition(row, command, ContextSource.Simulation);
-        return await View(row, ContextSource.Simulation);
-    }
-
     private async Task<(ApprovalRequestRow, RequestExecution.Transition)> Prepare(StartApprovalRequest input,
         Guid? draftId = null, int? draftVersion = null,
         bool requireAuthenticatedPolicy = false)
@@ -296,8 +287,6 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
         var context = ContextProcessor.PrepareInitial(schema.ToSchema(), input.Context);
         var rows = await repository.List<RuleRow>(r => r.Customer == Scope.Customer &&
             r.Code == input.Code && r.SchemaVersion == input.SchemaVersion && r.Status == "Published");
-        if (requireAuthenticatedPolicy && rows.Any(r => !repository.HasAuthenticatedPublication(r)))
-            throw new InvalidOperationException("Published configuration requires authenticated identity reconciliation.");
         if (draftId.HasValue)
         {
             var draft = await repository.Find<RuleRow>(draftId.Value, draftVersion!.Value);
@@ -307,6 +296,8 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
             rows.RemoveAll(r => r.Id == draft.Id);
             rows.Add(draft);
         }
+        if (requireAuthenticatedPolicy && rows.Any(r => r.Status == "Published" && !repository.HasAuthenticatedPublication(r)))
+            throw new InvalidOperationException("Published configuration requires authenticated identity reconciliation.");
         var schemaSnapshot = schema.ToSchema();
         var rules = rows.Select(r => r.Candidate(schemaSnapshot)).ToArray();
         var selected = Engine.SelectPolicies(context, rules).ToArray();
@@ -411,48 +402,6 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
         await repository.SaveChangesAsync();
         await tx.CommitAsync();
         return after;
-    }
-
-    public async Task<WorkflowTestResult> RunScenario(StartApprovalRequest input, Guid? draftId, int? draftVersion, WorkflowTestAction[] actions)
-    {
-        Scope.Demand(ApprovalPermission.RunTests);
-        if (actions.Length > 100) throw new ArgumentException("Maximum 100 scenario actions");
-        var (row, _) = await Prepare(input, draftId, draftVersion);
-        var checks = new List<WorkflowTestCheck>();
-        foreach (var action in actions)
-        {
-            var before = await View(row, ContextSource.Regression);
-            string? step = action.StepId;
-            if (step is not null && !step.Contains('/'))
-            {
-                IEnumerable<WorkflowNode> Flatten(WorkflowNode n) =>
-                    new[] { n }.Concat(n.Subworkflows().SelectMany(Flatten));
-                var matches = (before.Workflows ?? []).SelectMany(Flatten)
-                    .Where(n => n.Id.EndsWith("/" + step, StringComparison.Ordinal)).ToArray();
-                if (matches.Length != 1) throw new ArgumentException("Scenario step is missing or ambiguous: " + step);
-                step = matches[0].Id;
-            }
-            string? error = null;
-            try
-            {
-                var command = new RequestCommand(Guid.NewGuid(), row.Version, action.Action, action.Actor, step);
-                await Transition(row, command, ContextSource.Regression);
-            }
-            catch (ArgumentException e) { error = e.Message; }
-            catch (InvalidOperationException e) { error = e.Message; }
-            catch (UnauthorizedAccessException e) { error = e.Message; }
-            var accepted = error is null;
-            var passed = accepted == action.ExpectedAccepted && row.Status.ToString() == action.ExpectedStatus
-                && (accepted || row.Version == before.Version);
-            checks.Add(new(action, accepted, row.Status.ToString(), row.Version, error, passed));
-        }
-        return new(await View(row, ContextSource.Regression), checks.ToArray());
-    }
-
-    private async Task Transition(ApprovalRequestRow row, RequestCommand command, ContextSource? source = null)
-    {
-        var transition = RequestExecution.Decide(await View(row, source), command, requireEligibleRejection: true);
-        if (!transition.IsReplay) Append(row, command, transition);
     }
 
     private static void Append(ApprovalRequestRow row, RequestCommand command, RequestExecution.Transition transition)

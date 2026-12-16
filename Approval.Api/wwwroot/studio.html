@@ -7,6 +7,8 @@
     <script src="criteria-editor.js"></script>
     <link rel="stylesheet" href="decision-designer.css">
     <script src="decision-designer.js"></script>
+    <link rel="stylesheet" href="request-simulation.css">
+    <script src="request-simulation.js"></script>
     <script src="criteria-studio.js"></script>
     <style>
       body {
@@ -209,18 +211,32 @@
     </section>
     <section>
       <h2>Approval request simulator</h2>
-      <p>Uses the context above and published policies. Requests are persisted in the demo database; no real transaction is executed.</p>
+      <p>Use the context above to try a command sequence. Isolated simulations leave the request store unchanged.</p>
       <label>Resource ID <input id="requestResource" value="demo-payment"></label>
       <label>Resource version <input id="requestResourceVersion" value="1"></label>
       <label>Actor <input id="requestActor" value="John"></label>
-      <button id="startRequest">Start approval request</button>
-      <label>Request ID <input id="requestId"></label>
-      <button id="loadRequest">Reload request</button>
+      <div class="scenario-actions">
+        <button id="startSimulation">Simulate published workflow</button>
+        <button id="startRequest">Start approval request</button>
+        <span class="muted" id="startHelp">Starting an approval request saves it and its commands.</span>
+      </div>
+      <div class="scenario-actions">
+        <label>Request ID <input id="requestId"></label>
+        <button id="loadRequest">Reload request</button>
+        <button id="replayHistory">Verify historical replay</button>
+      </div>
+      <div id="requestBasis" hidden></div>
       <p><output id="requestStatus" aria-live="polite"></output></p>
       <div class="request-workspace"><div><h3>Workflow progress</h3><div id="requestSteps"></div></div><aside class="studio-panel"><h3>Audit history</h3><div id="requestHistory"></div></aside></div>
+      <div id="requestEvidence" hidden></div>
+      <label id="simulatedIdentity" hidden>Simulated actor <select id="simulatedActor"></select></label>
       <label>Action <select id="requestAction"><option>sign</option><option>reject</option><option>cancel</option><option>expire</option></select></label>
       <label>Step <select id="requestStep"></select></label>
       <button id="applyRequest">Submit command</button>
+      <button id="compareSimulation" hidden>Compare with published</button>
+      <button id="reviewSimulation" hidden>Review as test case</button>
+      <div id="requestComparison" role="status"></div>
+      <div id="requestTimeline" hidden></div>
       
     </section>
     <section>
@@ -370,7 +386,9 @@
         });
         let t = await r.text();
         if (!r.ok) { const error = Error(t); error.status = r.status; throw error; }
-        return t ? ((path.startsWith("criteria") || path === "workflows/inspect") ? exactJson(t) : JSON.parse(t)) : null
+        const precise = path.startsWith('criteria') || path === 'workflows/inspect' ||
+          path === 'approval-simulations' || path.startsWith('approval-requests');
+        return t ? (precise ? exactJson(t) : JSON.parse(t)) : null
       }
 
       function current() {
@@ -533,9 +551,12 @@
         return draftId?{draftId,draftVersion:Number(version)}:{};
       }
       function updateSimulationScope(){
+        requestControls();
         $('simulationScope').textContent=($('simulationDraft').value?'Draft substitution — no publication':'Published rules')+' for '+current().code+' v'+current().version;
       }
-      $('simulationDraft').onchange=()=>{simulationRequest++;clearDecision();updateSimulationScope();};
+      $('simulationDraft').onchange=()=>{
+        simulationRequest++;clearDecision();updateSimulationScope();clearScenario();
+      };
       $('signerSearch').oninput=()=>{const q=$('signerSearch').value.trim().toLowerCase();for(const label of $('signers').children)label.hidden=!label.textContent.toLowerCase().includes(q);};
 
       $('showInactivePolicies').onchange=renderRules;
@@ -583,6 +604,8 @@
             };
             for(const n of r.workflow.filter(n=>n.parentId==null))draw(n,summary);
           }
+          if(schema && allows('Simulate') && ['Published','Draft'].includes(r.status))
+            button(line, 'Open in simulator', () => openPolicySimulation(r,schema));
           button(line, 'Load as new version', () => run(async () => {
             if(!criteriaStudio.canReplacePolicy())return;
             if(schema !== current() && !criteriaStudio.canReplaceNamed())return;
@@ -644,6 +667,7 @@
           for(const member of members)el('span',member,list);
           button(card,'Edit group',()=>{$('groupName').value=name;$('members').value=members.join(', ');$('members').focus();});
         }
+        clearScenario();
         renderRules();
         criteriaStudio.designer?.invalidate();
         refreshWorkflowDrafts();
@@ -748,6 +772,7 @@
           $('type').value=criteriaStudio.index;
           return false;
         }
+        clearScenario();
         directWorkflowPolicy=null;setPolicyMode(false);
         criteriaStudio.reset();
         run(()=>criteriaStudio.connect());
@@ -874,7 +899,14 @@
 
       function testInput() {
         let context = {};
-        for (let e of $('context').querySelectorAll('[data-key]')) if (e.value !== '') context[e.dataset.key] = typed(current().fields.find(f => f.key === e.dataset.key), e.value);
+        for (const e of $('context').querySelectorAll('[data-key]')) {
+          if (e.validity.badInput) throw Error('Enter a valid value for ' + e.dataset.key);
+          if (e.value === '') continue;
+          const field = current().fields.find(f => f.key === e.dataset.key);
+          // Keep the original decimal token, even between adjacent .NET decimal values.
+          const value = field.kind === 'number' ? exactNumber(e.value) : typed(field,e.value);
+          Object.defineProperty(context, field.key, {value, enumerable:true});
+        }
         return {
           code: current().code,
           schemaVersion: current().version,
@@ -888,7 +920,7 @@
         $('testWorkflowEditor').hidden=$('testMode').value!=='workflow';
         const host=$('testActions');host.replaceChildren();
         const actors=[...new Set(Object.values(groups).flat())].sort();
-        const steps=[...new Set(ruleRows.filter(r=>r.code===current()?.code&&r.schemaVersion===current()?.version).flatMap(r=>(r.workflow||[]).filter(n=>n.type==='Approval').map(n=>n.id)))];
+        const steps=[...new Set(ruleRows.filter(r=>r.code===current()?.code&&r.schemaVersion===current()?.version).flatMap(scenarioSteps))];
         testActions.forEach((a,i)=>{
           const row=el('div',null,host);row.className='node';
           el('strong','Action '+(i+1),row);
@@ -896,7 +928,9 @@
           field('Signer',actors,'actor');field('Action',['sign','reject','cancel','expire'],'action');
           field('Approval step',['',...steps],'stepId');
           field('Expected status',['Pending','InProgress','Approved','Rejected','Cancelled','Expired'],'expectedStatus');
-          const l=el('label','Expected outcome',row);select(l,['Accepted','Refused'],a.expectedAccepted?'Accepted':'Refused',v=>a.expectedAccepted=v==='Accepted');
+          const l=el('label','Expected outcome',row);
+          select(l,['','Accepted','Refused'],a.expectedAccepted==null?'':a.expectedAccepted?'Accepted':'Refused',
+            v=>a.expectedAccepted=v ? v==='Accepted' : null).options[0].textContent='Choose outcome…';
           button(row,'Move up',()=>{if(i>0){[testActions[i-1],testActions[i]]=[testActions[i],testActions[i-1]];renderTestActions();}}).disabled=i===0;
           button(row,'Remove action',()=>{testActions.splice(i,1);renderTestActions();});
         });
@@ -920,7 +954,7 @@
         if (draft.selectedIndex < 0) draft.value = '';
         $('testCases').replaceChildren();
         for (let t of cases) {
-          let q = JSON.parse(t.json), line = el('div', t.suite + ' / ' + t.name + ' — expected ' +(q.expectedApproved ? 'Approved' : 'Not approved') + ' ', $('testCases'));
+          let q = exactJson(t.json), line = el('div', t.suite + ' / ' + t.name + ' — expected ' +(q.expectedApproved ? 'Approved' : 'Not approved') + ' ', $('testCases'));
           button(line, 'Run case', () => {studioPage(4);return run(() => executeTests(t.id, null));});
           button(line, 'Load inputs', () => {
             studioPage(3);
@@ -928,7 +962,7 @@
             if (idx < 0) return;
             $('type').value = idx;
             if($('type').onchange()===false)return;
-            for (let e of $('context').querySelectorAll('[data-key]')) e.value = String(q.input.context[e.dataset.key] ?? '');
+            for (let e of $('context').querySelectorAll('[data-key]')) e.value = contextText(q.input.context[e.dataset.key]);
             for (let e of $('signers').querySelectorAll('input')) e.checked = q.input.signers.includes(e.value);
             $('testName').value = t.name;
             $('testSuite').value = t.suite;
@@ -963,6 +997,7 @@
             el('div','Actual: '+(get(c,'accepted')?'Accepted':'Refused')+' / '+get(c,'status'),line);
             if(get(c,'error'))el('p',get(c,'error'),line);
           }
+          if (workflow?.view?.replay) renderScenarioReport(workflow.view,card);
           if(!checks.length&&!d.error&&!d.Error){
             const actual=d.actual||d.Actual, expected=d.test||d.Test;
             if(actual&&expected)el('p','Expected: '+((expected.expectedApproved??expected.ExpectedApproved)?'Approved':'Not approved')+' · Actual: '+((actual.approved??actual.Approved)?'Approved':'Not approved'),card);
@@ -985,6 +1020,9 @@
         await refreshTests()
       }
       $('saveTest').onclick = () => run(async() => {
+        if (!$('testExpected').value || ($('testMode').value==='workflow' &&
+          testActions.some(a => !a.expectedStatus || a.expectedAccepted == null)))
+          throw Error('Review the expected decision, status and outcome of each action before saving.');
         if($('testMode').value==='workflow'&&(!testActions.length||testActions.some(a=>!a.actor||a.action==='sign'&&!a.stepId)))throw Error('Add at least one action and choose a signer and approval step for each signature.');
         await api('test-cases', 'POST', {
           name: $('testName').value,
@@ -1309,8 +1347,7 @@
           $('workflowFeedback').textContent='Saved draft v'+saved.version+' · publish from Rule versions.';
         }else await api('approval-requests/workflows/'+$('workflowDraft').value,'POST',workflowRows());
       });
-      function showRequest(view) {
-        requestView=view;
+      function showRequest(view, scenario = null) {
         const snapshot=view.snapshot;
         const schemaIndex=schemas.findIndex(s=>s.code===snapshot.code&&s.version===snapshot.schemaVersion);
         if(schemaIndex>=0){
@@ -1319,12 +1356,16 @@
             if($('type').onchange()===false)return;
           }
           renderContext();
-          for(const e of $('context').querySelectorAll('[data-key]')) e.value=String(snapshot.context[e.dataset.key]??'');
+          for(const e of $('context').querySelectorAll('[data-key]')) e.value=contextText(snapshot.context[e.dataset.key]);
         }
+        requestView=view;
+        replay=scenario;
+        renderRequestEvidence(view);
         $('requestResource').value=view.resourceId;
         $('requestResourceVersion').value=view.resourceVersion;
         $('requestId').value=replay?'':view.id;
-        $('requestStatus').textContent=view.status+' · version '+view.version+(replay?' · Draft simulation (not saved)':'');
+        $('requestStatus').textContent=view.status+' · version '+view.version+
+          (replay?' · '+(replay.draftId?'Draft':'Published')+' simulation (not saved)':'');
         const steps=$('requestSteps'), picker=$('requestStep'), history=$('requestHistory');
         steps.replaceChildren(); picker.replaceChildren(); history.replaceChildren();
         showPolicySelection(steps,snapshot.rules.map(r=>({...r,name:r.policy.name,priority:r.policy.priority})),null,snapshot.groups,snapshot.selection);
@@ -1333,6 +1374,7 @@
           const row=el('div',null,parent); row.className='workflow-block';row.dataset.kind=n.type;
           el('div',n.type==='Approval'?expressionLabel(n.requirement):n.type,row).className='workflow-heading';
           el('div',n.id,row).className='muted';
+          renderStepState(row,n,view);
           if(n.type==='Approval') {
             const signatures=view.events.filter(e=>e.action==='sign'&&e.stepId===n.id);
             const signers=new Set(signatures.map(e=>e.actor));
@@ -1357,44 +1399,50 @@
         return JSON.stringify({...snapshot,contextProvenance});
       }
       function requestControls(){
-        $('startRequest').disabled=requestBusy||!allows('StartRequest');
+        const draft=!!$('simulationDraft').value;
+        $('startSimulation').hidden=draft;
+        $('startSimulation').disabled=requestBusy||!allows('Simulate');
+        $('startRequest').textContent=draft?'Simulate draft workflow':'Start approval request';
+        $('startRequest').disabled=requestBusy||!allows(draft?'Simulate':'StartRequest');
+        $('startRequest').classList.toggle('isolated',draft);
+        $('startHelp').hidden=draft;
         $('loadRequest').disabled=requestBusy||!allows('ReadRequest');
+        $('replayHistory').disabled=requestBusy||!allows('ReadRequest')||!allows('Simulate');
+        $('compareSimulation').disabled=$('reviewSimulation').disabled=requestBusy;
+        $('applyRequest').textContent=replay?'Simulate command':'Submit command';
         const permission={sign:'SignRequest',reject:'RejectRequest',cancel:'CancelRequest',expire:'ExpireRequest'}[$('requestAction').value];
-        $('applyRequest').disabled=requestBusy||!requestView||!['Pending','InProgress'].includes(requestView.status)||!(replay?allows('Simulate'):allows(permission));
+        $('applyRequest').disabled=requestBusy||!requestView||requestView.replay?.mode==='Historical'||!['Pending','InProgress'].includes(requestView.status)||!(replay?allows('Simulate'):allows(permission));
       }
       async function requestOperation(fn){
         if(requestBusy)return;
         requestBusy=true;requestControls();
         try{await run(fn);}finally{requestBusy=false;requestControls();}
       }
-      $('startRequest').onclick=()=>requestOperation(async()=>{
-        const {code,schemaVersion,context}=testInput();
-        const input={code,schemaVersion,context,resourceId:$('requestResource').value,resourceVersion:$('requestResourceVersion').value,actor:$('requestActor').value};
-        const draft=simulationDraft();
-        if(draft.draftId){
-          const next={input,...draft,commands:[]};
-          const view=await api('approval-simulations','POST',next);
-          replay=next;showRequest(view);
-        }else{
-          const view=await api('approval-requests','POST',input);
-          replay=null;showRequest(view);
-        }
-      });
-      $('loadRequest').onclick=()=>requestOperation(async()=>{
-        const view=await api('approval-requests/'+encodeURIComponent($('requestId').value));
-        replay=null;showRequest(view);
-      });
+      $('startRequest').onclick=()=>startScenario(!!$('simulationDraft').value);
+      $('startSimulation').onclick=()=>startScenario(true);
+      $('loadRequest').onclick=()=>openHistory(false);
+      $('replayHistory').onclick=()=>openHistory(true);
+      $('compareSimulation').onclick=()=>requestOperation(compareSimulation);
+      $('reviewSimulation').onclick=()=>run(reviewSimulation);
+      for (const id of ['context','requestResource','requestResourceVersion'])
+        $(id).addEventListener('input',()=>{ if(requestView?.replay||requestBusy) clearScenario(); });
+      $('requestId').addEventListener('input',clearScenario);
       $('applyRequest').onclick=()=>requestOperation(async()=>{
         if(!requestView) throw Error('Start or load a request first');
         const action=$('requestAction').value,id=requestView.id;
         if(replay){
-          const command={commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor:$('requestActor').value,stepId:action==='sign'?$('requestStep').value||null:null};
+          const actor=authenticatedSession.mode==='Secure'?$('simulatedActor').value:$('requestActor').value;
+          const command={commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor,
+            stepId:action==='sign'||action==='reject'?$('requestStep').value||null:null};
           const next={...replay,commands:[...replay.commands,command]};
+          const currentView=requestView;
           const view=await api('approval-simulations','POST',next);
-          if(simulationConfiguration(view.snapshot)!==simulationConfiguration(requestView.snapshot))
+          if(requestView!==currentView)return;
+          if(view.replay?.basis!==next.expectedBasis||simulationConfiguration(view.snapshot)!==simulationConfiguration(currentView.snapshot))
             throw Error('Configuration changed during simulation. Start a new simulation.');
-          replay=next;showRequest(view);return;
+          showRequest(view,next);return;
         }
+        if (requestView.replay?.mode==='Historical') throw Error('Historical replay is read-only.');
         try{
           showRequest(await api('approval-requests/'+id+'/commands','POST',{
             commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor:$('requestActor').value,

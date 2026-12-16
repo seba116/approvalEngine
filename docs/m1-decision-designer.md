@@ -76,7 +76,8 @@ Choose **Save workflow draft** to retain a structurally valid version.
 The checker can review the definition under **Rule versions**. Loading that
 version again keeps its step IDs, order, references and fallback actions.
 Replacing unsaved work prompts for confirmation. Navigating between Studio
-pages keeps the editor open in memory.
+pages keeps the editor open in memory. Use **Open in simulator** on the saved
+version to [test commands and compare it with published rules](m1-decision-simulation.md).
 
 ## Contract and tests
 

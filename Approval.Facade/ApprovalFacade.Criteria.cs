@@ -57,7 +57,7 @@ public sealed partial class ApprovalFacade
                 IncompleteReason = result.Report.IncompleteReason,
                 Findings = result.Report.Findings.Select(Finding).ToList(),
                 Trace = result.Trace.Select(ContractMapper.Trace).ToList(),
-                References = result.References.Select(Reference).ToList()
+                References = result.References.Select(ContractMapper.Reference).ToList()
             };
         });
 
@@ -105,12 +105,6 @@ public sealed partial class ApprovalFacade
             };
         });
 
-    private static Wire.CriteriaReference Reference(CriteriaReferenceUse r) => new()
-    {
-        Path = r.Path, DefinitionId = r.DefinitionId, Version = r.Version,
-        SchemaVersion = r.SchemaVersion, Name = r.Name
-    };
-
     public Task<ActionResult<Wire.ResolvedCriteria>> ResolveCriteriaAsync(Wire.ResolveCriteriaRequest body) =>
         CriteriaResult(async () =>
         {
@@ -119,7 +113,7 @@ public sealed partial class ApprovalFacade
             return new Wire.ResolvedCriteria
             {
                 Document = JsonElement.Parse(CriteriaDefinitionJson.Serialize(resolved.Definition)),
-                References = resolved.References.Select(Reference).ToList()
+                References = resolved.References.Select(ContractMapper.Reference).ToList()
             };
         });
 
