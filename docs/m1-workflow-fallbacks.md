@@ -101,9 +101,9 @@ It rejects missing, duplicate, unexpected or conflicting activation data.
 
 For a new accepted command, `RequestExecution` returns only the newly reached
 activations. Retry, rejection and look-ahead searches issue none. The caller
-must commit the transition atomically with the request. This slice covers
-the in-memory engine and command path. Database storage of Decision definitions
-and activation evidence is scheduled for M1.13.
+must commit the transition atomically with the request. See the
+[persistence guide](m1-execution-persistence.md) for database storage
+of Decision definitions and activation evidence.
 
 T-M1-11 exercises DEC-04 and DEC-06–09 through
 [workflow tests](../tests/WorkflowFallbackTests.cs),

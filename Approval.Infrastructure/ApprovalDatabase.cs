@@ -59,6 +59,7 @@ static class ApprovalDatabase
                 if (!fields.Contains(column))
                     await db.Database.ExecuteSqlRawAsync($"ALTER TABLE {table} ADD COLUMN {column} TEXT NULL");
             }
+            await ExecutionMigration.CheckAsync(db, true, addedRequests: !tables.Contains("ApprovalRequests"));
             await tx.CommitAsync();
         }
         finally

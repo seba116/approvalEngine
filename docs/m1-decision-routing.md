@@ -93,11 +93,12 @@ the same overlapping thresholds would produce an ambiguity above 100,000.
 
 ## Scope and verification
 
-M1.10 covers the typed engine and detached request commands. The existing
-HTTP and storage formats still accept the original workflow types.
+M1.10 covers the typed engine and detached request commands. The
+[persistence guide](m1-execution-persistence.md) covers versioned HTTP
+drafts, pinned dependencies and command recovery.
 [Composite fallbacks](m1-workflow-fallbacks.md) handle all-skipped paths
 in the engine. [Approval minima](m1-completion.md) apply at the root.
-Persistence and replay evidence follow in M1.13 and graphical Decision editing in M1.15.
+Graphical Decision editing follows in M1.15.
 
 [DecisionRoutingTests](../tests/DecisionRoutingTests.cs) covers the 54
 three-condition combinations across both modes, precedence, pins, schema

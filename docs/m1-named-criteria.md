@@ -1,6 +1,6 @@
 # Named Boolean criteria
 
-A named criterion is a reusable conditional expression within one tenant and one schema code. A reference identifies a specific revision by both `definitionId` and `version`. New revisions have no effect on existing references. The secure API can publish and resolve these expressions. The legacy policy endpoint continues to accept only flat V1 criteria. The Studio editor and Decision workflow integration are separate roadmap items.
+A named criterion is a reusable conditional expression within one tenant and one schema code. A reference identifies a specific revision by both `definitionId` and `version`. New revisions have no effect on existing references. The secure API can publish and resolve these expressions. The legacy policy retains flat V1 Entry criteria. [Persistent Decisions](m1-execution-persistence.md) accept V2 references in workflow branches.
 
 ## Database upgrade
 

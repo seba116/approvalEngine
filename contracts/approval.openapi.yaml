@@ -800,6 +800,10 @@ components:
           description: Autonomous workflow saved atomically with the draft; mutually exclusive with policy.expression.
           items:
             $ref: "#/components/schemas/WorkflowDefinitionNode"
+        executionDocument:
+          type: string
+          nullable: true
+          description: Version 1 execution definition JSON with optional minimumDistinctSignatures and root. Mutually exclusive with workflow. Decisions require tenant V2 permissions.
     RuleVersion:
       type: "object"
       required:
@@ -853,6 +857,10 @@ components:
         json:
           type: "string"
           description: "Serialized Policy JSON."
+        executionDocument:
+          type: string
+          nullable: true
+          description: Authored execution definition without internal dependency snapshots.
         workflow:
           type: "array"
           nullable: true
@@ -1081,7 +1089,7 @@ components:
 
     WorkflowNodeType:
       type: string
-      enum: [Approval, Sequence, Parallel, Alternative]
+      enum: [Approval, Sequence, Parallel, Alternative, Decision]
     WorkflowDefinitionNode:
       type: object
       required: [id, position, type]
@@ -1158,6 +1166,7 @@ components:
       type: object
       required: [id, version, code, schemaVersion, policy]
       properties:
+        minimumDistinctSignatures: {type: integer, minimum: 0, nullable: true}
         id: {type: string, format: uuid}
         version: {type: integer}
         code: {type: string}

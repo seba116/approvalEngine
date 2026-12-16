@@ -72,6 +72,12 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
 
         requests.ToTable("ApprovalRequests");
         requests.Property(x => x.Version).IsConcurrencyToken();
+        var outcomes = b.Entity<RequestOutcomeRow>();
+        outcomes.ToTable("RequestOutcomes");
+        Tenant(outcomes);
+        outcomes.HasKey(K("RequestId", "CommandId"));
+        outcomes.HasOne<ApprovalRequestRow>().WithMany().HasForeignKey(K("RequestId")).OnDelete(DeleteBehavior.Restrict);
+        outcomes.HasIndex(K("RequestId", "ResultVersion")).IsUnique().HasFilter("Accepted = 1");
         if (tenantKeys) requests.Property<bool>("TrustedIdentity").HasDefaultValue(false);
         requests.HasIndex(K("Customer", "ResourceId", "ResourceVersion"));
 

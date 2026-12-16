@@ -26,7 +26,7 @@ public sealed class TenantApprovalRepository : IApprovalRepository
 
     private static readonly HashSet<Type> Allowed =
         [typeof(SchemaRow), typeof(RuleRow), typeof(PublishedWorkflowRow), typeof(GroupRow),
-         typeof(ApprovalRequestRow), typeof(TestCaseRow), typeof(TestExecutionRow), typeof(AuditRow),
+         typeof(ApprovalRequestRow), typeof(RequestOutcomeRow), typeof(TestCaseRow), typeof(TestExecutionRow), typeof(AuditRow),
          typeof(CriteriaPermissionsRow), typeof(NamedCriteriaRow)];
 
     private static void RequireType<T>() where T : class
@@ -80,7 +80,7 @@ public sealed class TenantApprovalRepository : IApprovalRepository
     public async Task<ApprovalRequestRow?> FindRequestForUpdate(Guid id)
     {
         await Ensure();
-        return await RequestReader.ForUpdate(db, Scoped<ApprovalRequestRow>(), tenant, id);
+        return await RequestReader.ForUpdate(db, tenant, id);
     }
 
     public async Task<IReadOnlyList<NamedCriteriaSummary>> CriteriaSummariesAsync(Guid? definitionId = null)
@@ -209,8 +209,11 @@ public sealed class TenantApprovalRepository : IApprovalRepository
         // Explicit publish/retire events are retained. Other accepted mutations
         // receive a trusted audit row in the same SaveChanges/outer transaction.
         if (changed.Any(e => e.Entity is not AuditRow) && !changed.Any(e => e.Entity is AuditRow && e.State == EntityState.Added))
+        {
+            var result = changed.Any(e => e.Entity is RequestOutcomeRow { Accepted: false }) ? "Refused" : "Accepted";
             Add(new AuditRow { Customer = scope.Customer, Actor = scope.ActorKey,
-                Event = $"Accepted: {scope.CurrentOperation?.ToString() ?? "Business mutation"}" });
+                Event = $"{result}: {scope.CurrentOperation?.ToString() ?? "Business mutation"}" });
+        }
 
         await db.SaveChangesAsync();
     }
@@ -218,12 +221,6 @@ public sealed class TenantApprovalRepository : IApprovalRepository
     public async Task<IApprovalTransaction> BeginTransactionAsync()
     {
         await Ensure();
-        return new Transaction(await db.Database.BeginTransactionAsync());
-    }
-
-    private sealed class Transaction(IDbContextTransaction tx) : IApprovalTransaction
-    {
-        public Task CommitAsync() => tx.CommitAsync();
-        public ValueTask DisposeAsync() => tx.DisposeAsync();
+        return new ApprovalTransaction(db, await db.Database.BeginTransactionAsync());
     }
 }

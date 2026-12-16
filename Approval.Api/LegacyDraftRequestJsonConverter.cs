@@ -14,6 +14,8 @@ internal sealed class LegacyDraftRequestJsonConverter : JsonConverter<Wire.Draft
 {
     private static bool IsReserved(string name) =>
         name.Equals("criteriaDefinition", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("minimumDistinctSignatures", StringComparison.OrdinalIgnoreCase) ||
+        name.Equals("allowApprovalWithoutSignatures", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("criteriaSemanticsVersion", StringComparison.OrdinalIgnoreCase) ||
         name.Equals("semanticsVersion", StringComparison.OrdinalIgnoreCase);
 
@@ -24,6 +26,8 @@ internal sealed class LegacyDraftRequestJsonConverter : JsonConverter<Wire.Draft
         RejectVersionedMarkers(root);
         if (root.ValueKind == JsonValueKind.Object)
         {
+            if (root.EnumerateObject().Count(p => p.Name.Equals("executionDocument", StringComparison.OrdinalIgnoreCase)) > 1)
+                throw new JsonException("Duplicate execution document.");
             // Inspect every policy occurrence, including casing variants, rather
             // than letting a later duplicate hide an explicit version marker.
             foreach (var property in root.EnumerateObject())
@@ -40,7 +44,7 @@ internal sealed class LegacyDraftRequestJsonConverter : JsonConverter<Wire.Draft
     {
         if (value.ValueKind == JsonValueKind.Object &&
             value.EnumerateObject().Any(property => IsReserved(property.Name)))
-            throw new JsonException("Versioned criteria documents are not accepted by the legacy draft endpoint.");
+            throw new JsonException("Unexpected versioned criteria or execution setting in a legacy policy.");
     }
 
     private static JsonSerializerOptions WithoutGuard(JsonSerializerOptions options)

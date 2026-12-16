@@ -25,7 +25,15 @@ if (args is ["--migrate-named-criteria", var connectionString])
     return;
 }
 
+if (args is ["--migrate-execution", var executionConnection])
+{
+    await ExecutionMigration.ApplyAsync(executionConnection);
+    return;
+}
+
 var builder = WebApplication.CreateBuilder(args);
+builder.Services.AddSingleton(new ApprovalEngineSettings(
+    builder.Configuration.GetValue<bool>("Approval:AllowApprovalWithoutSignatures")));
 builder.Services.AddSingleton(sp => RuntimeSettings.From(sp.GetRequiredService<IConfiguration>()));
 builder.Services.AddDbContext<Store>((sp, options) => options.UseSqlite(sp.GetRequiredService<RuntimeSettings>().ConnectionString));
 builder.Services.AddDbContext<TenantBusinessStore>((sp, options) => options.UseSqlite(sp.GetRequiredService<RuntimeSettings>().ConnectionString));
@@ -138,7 +146,7 @@ using (var scope = app.Services.CreateScope())
     else
     {
         var db = scope.ServiceProvider.GetRequiredService<TenantBusinessStore>();
-        await db.Database.EnsureCreatedAsync();
+        bool created = await db.Database.EnsureCreatedAsync();
         await db.Database.OpenConnectionAsync();
         await using var check = db.Database.GetDbConnection().CreateCommand();
         check.CommandText = "SELECT sqlite_version()";
@@ -155,6 +163,8 @@ using (var scope = app.Services.CreateScope())
         if (Convert.ToInt64(await check.ExecuteScalarAsync()) != 1)
             throw new InvalidOperationException("Run the explicit tenant database migration before starting secure mode.");
         await NamedCriteriaMigration.VerifyAsync((SqliteConnection)db.Database.GetDbConnection());
+        if (created) await ExecutionMigration.ApplyAsync(runtime.ConnectionString);
+        await ExecutionMigration.VerifyAsync(db);
         check.CommandText = "PRAGMA foreign_key_check";
         await using (var violations = await check.ExecuteReaderAsync())
             if (await violations.ReadAsync()) throw new InvalidOperationException("Tenant database integrity check failed.");

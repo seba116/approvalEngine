@@ -42,7 +42,8 @@ public static class TenantBusinessKeyMigration
         var oldTables = await Names(read, "SELECT name FROM sqlite_master WHERE type='table' AND name NOT LIKE 'sqlite_%'", cancellationToken);
         if ((await Names(write, "SELECT name FROM sqlite_master WHERE name NOT LIKE 'sqlite_%'", cancellationToken)).Count != 0)
             throw new InvalidOperationException("Migration destination must be empty.");
-        if ((await Names(read, "SELECT name FROM sqlite_master WHERE type IN ('view','trigger')", cancellationToken)).Count != 0)
+        if ((await Names(read, "SELECT sql FROM sqlite_master WHERE type IN ('view','trigger')", cancellationToken))
+            .Except(ExecutionMigration.Triggers).Any())
             throw new InvalidOperationException("Custom views and triggers require explicit migration.");
 
         var sourceIndexes = await Names(read,
@@ -52,6 +53,7 @@ public static class TenantBusinessKeyMigration
 
         await RequireIntegrity(read, cancellationToken);
         await Execute(write, ddl, cancellationToken);
+        foreach (var trigger in ExecutionMigration.Triggers) await Execute(write, trigger, cancellationToken);
         await Execute(write, SqliteTenantMembershipSource.CatalogueSql, cancellationToken);
         // The entire copy is one transaction. Parent/child tables can be copied
         // in any order, but all constraints must hold before commit.
@@ -61,6 +63,13 @@ public static class TenantBusinessKeyMigration
         // Named criteria are tenant-only additions. There is no legacy data to copy into them.
         var business = newTables.Except(SecurityTables).Except(NamedCriteriaMigration.Tables).ToHashSet(StringComparer.Ordinal);
         var actualBusiness = oldTables.Except(SecurityTables).Except(OwnershipTables).ToHashSet(StringComparer.Ordinal);
+        if (!actualBusiness.Contains("RequestOutcomes"))
+        {
+            if ((await Columns(read, "Rules", cancellationToken)).Contains("ExecutionJson") ||
+                (await Columns(read, "ApprovalRequests", cancellationToken)).Contains("ManifestJson"))
+                throw new InvalidOperationException("Incomplete execution storage.");
+            business.Remove("RequestOutcomes");
+        }
         if (!business.SetEquals(actualBusiness))
             throw new InvalidOperationException("Source is not a complete supported relational Store; normalize it with the legacy application first.");
 
@@ -196,6 +205,8 @@ public static class TenantBusinessKeyMigration
         }
         if (table == "Audit") newColumns.Remove("ActorPrincipalId");
         if (table == "ApprovalRequests") newColumns.Remove("TrustedIdentity");
+        if (table == "Rules" && !oldColumns.Contains("ExecutionJson")) newColumns.Remove("ExecutionJson");
+        if (table == "ApprovalRequests" && !oldColumns.Contains("ManifestJson")) newColumns.Remove("ManifestJson");
         if (!oldColumns.SetEquals(newColumns))
             throw new InvalidOperationException($"Unexpected columns in legacy table {table}; explicit migration required.");
 

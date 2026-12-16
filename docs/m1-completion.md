@@ -85,10 +85,9 @@ An omitted `RuleCandidate.MinimumDistinctSignatures` preserves
 [legacy local closure](m1-workflow-execution.md). An explicit minimum on a new
 version binds the extended rules. The engine permission comes from the
 trusted snapshot. Historical versions and active requests keep their original
-semantics. The new configuration and completion evidence apply to the typed
-engine and detached command path. Durable storage of Decisions, settings,
-command outcomes and evidence follows in M1.13. HTTP and Studio authoring
-are separate work. Dynamic authority and purpose counters belong to M2/M3.
+semantics. [Execution persistence](m1-execution-persistence.md) covers
+versioned settings, Decisions, command outcomes and evidence. Graphical
+authoring follows in Studio. Dynamic authority and purpose counters belong to M2/M3.
 
 [T-M1-12 engine and command tests](../tests/CompletionTests.cs) and
 [SQLite concurrency tests](../tests/TerminalCommandTests.cs) exercise these rules.

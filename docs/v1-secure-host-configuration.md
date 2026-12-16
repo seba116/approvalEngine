@@ -1,5 +1,8 @@
 # M1.03 — Secure host configuration and shared engine activation
 
+For existing tenant databases, follow the [execution storage upgrade](m1-execution-persistence.md)
+before starting this version of the secure host.
+
 This increment introduces an explicitly gated secure application host. It does not merge or deploy the branch, and it does not provision real identities or secrets.
 
 ## Deployment modes

@@ -39,7 +39,9 @@ public sealed partial class ApprovalFacade(App.ApprovalService service, App.Appr
     public Task<ActionResult<IDictionary<string, ICollection<string>>>> ListGroupsAsync() => Adapt<IDictionary<string, ICollection<string>>>(service.ListGroups, x => ((Dictionary<string,string[]>)x).ToDictionary(p => p.Key, p => (ICollection<string>)p.Value));
     public Task<IActionResult> SaveGroupAsync(string id, IEnumerable<string> body) => Adapt(() => service.SaveGroup(id, body));
     public Task<ActionResult<ICollection<Wire.RuleRow>>> ListRulesAsync() => Adapt<ICollection<Wire.RuleRow>>(service.ListRules, x => ((IEnumerable<App.RuleRow>)x).Select(ContractMapper.ToWire).ToArray());
-    public Task<ActionResult<Wire.RuleRow>> SaveDraftAsync(Wire.DraftRequest body) => Adapt(() => service.SaveDraft(new(body.Id, body.Code, body.SchemaVersion, ContractMapper.ToDomain(body.Policy), body.Actor, body.Workflow?.Select(ContractMapper.ToApplication).ToArray())), x => ContractMapper.ToWire((App.RuleRow)x));
+    public Task<ActionResult<Wire.RuleRow>> SaveDraftAsync(Wire.DraftRequest body) => Adapt(() => service.SaveDraft(
+        new(body.Id, body.Code, body.SchemaVersion, ContractMapper.ToDomain(body.Policy), body.Actor,
+            body.Workflow?.Select(ContractMapper.ToApplication).ToArray(), body.ExecutionDocument)), x => ContractMapper.ToWire((App.RuleRow)x));
     public Task<IActionResult> RetireDraftAsync(Guid id, int version, Wire.PublishRequest body) => Adapt(() => service.RetireDraft(id, version, new(body.Name)));
     public Task<IActionResult> PublishDraftAsync(Guid id, int version, Wire.PublishRequest body) => Adapt(() => service.PublishDraft(id, version, new(body.Name)));
     public Task<ActionResult<Wire.SimulationResult>> SimulateApprovalAsync(Wire.SimulationRequest body) => Adapt(() => service.SimulateApproval(ContractMapper.ToApplication(body)), x => ContractMapper.ToWire((App.SimulationResult)x));

@@ -324,7 +324,7 @@ Configure a draft using the Workflow builder before publishing it with a separat
 
 The [execution state and initial context guide](docs/m1-workflow-execution.md) describes the node states, field provenance and context revision returned by the request API.
 
-The [Decision routing guide](docs/m1-decision-routing.md) covers the M1.10 engine, including First Match, Exclusive Match and nested branches. Decision configuration in the HTTP API and Studio follows in later milestones.
+The [Decision routing guide](docs/m1-decision-routing.md) covers First Match, Exclusive Match and nested branches. See [persistent Decisions](docs/m1-execution-persistence.md) for the versioned draft API, SQLite migration and command retries. Graphical editing follows in Studio.
 
 The [workflow fallback guide](docs/m1-workflow-fallbacks.md) explains how to handle an all-skipped Sequence, Parallel or Alternative and resume a fallback without repeating its actions.
 

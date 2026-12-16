@@ -4,7 +4,8 @@ namespace Approval.Application;
 
 public sealed record ApprovalResult(bool Success, object? Value, string? Error);
 
-public sealed class ApprovalService(IApprovalRepository approvalRepository, ApprovalExecutionScope? execution = null)
+public sealed class ApprovalService(IApprovalRepository approvalRepository, ApprovalExecutionScope? execution = null,
+    ApprovalEngineSettings? settings = null)
 {
     private ApprovalExecutionScope Scope => execution ?? ApprovalExecutionScope.Demo;
     readonly JsonSerializerOptions json = ApprovalJson.CreateOptions();
@@ -129,10 +130,17 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository, Appr
         var s = await approvalRepository.Find<SchemaRow>(d.Code, d.SchemaVersion);
         if (s == null)
             return BadRequest("Unknown schema");
+        ExecutionPlan? plan = null;
         try
         {
             var groups = await Groups();
-            PolicyValidator.Validate(d.Policy, s.ToSchema(), groups, d.Workflow is not null);
+            if (d.ExecutionDocument is not null)
+            {
+                if (d.Workflow is not null) return BadRequest("Choose a single workflow definition.");
+                plan = await ExecutionPlan.Bind(d.ExecutionDocument, s.ToSchema(), approvalRepository, Scope, groups);
+            }
+            PolicyValidator.Validate(d.Policy, s.ToSchema(), groups, d.Workflow is not null || plan?.Definition.Root is not null,
+                plan is null ? null : new(plan.Definition.MinimumDistinctSignatures));
             if (d.Workflow is not null) ApprovalRequestService.ValidateWorkflow(d.Workflow, null, groups);
         }
         catch (Exception e)
@@ -151,6 +159,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository, Appr
             Customer = Scope.Customer,
             Code = d.Code,
             SchemaVersion = d.SchemaVersion,
+            ExecutionJson = plan is null ? null : ExecutionJson.Write(plan),
             Maker = d.Actor
         };
         row.SetPolicy(d.Policy);
@@ -178,7 +187,16 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository, Appr
             var groups = await Groups();
             var policy = r.ToPolicy();
             var definition = await approvalRepository.Find<PublishedWorkflowRow>(id, version);
-            PolicyValidator.Validate(policy, s!.ToSchema(), groups, definition is not null && policy.Expression is null);
+            var plan = r.Plan();
+            if (plan is not null)
+            {
+                var checkedPlan = await ExecutionPlan.Bind(r.ExecutionDocument!, s!.ToSchema(), approvalRepository, Scope, groups);
+                if (definition is not null || ExecutionJson.Write(checkedPlan) != r.ExecutionJson)
+                    return BadRequest("Execution dependencies changed. Save a new draft.");
+            }
+            PolicyValidator.Validate(policy, s!.ToSchema(), groups,
+                plan?.Definition.Root is not null || (definition is not null && policy.Expression is null),
+                plan is null ? null : new(plan.Definition.MinimumDistinctSignatures));
             if (definition is not null)
             {
                 ApprovalRequestService.ValidateWorkflow(definition.Nodes.ToArray(), policy.Expression, groups);
@@ -240,7 +258,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository, Appr
         }
 
         // 3. Give the engine the candidate versions and current group memberships.
-        var candidates = rows.Select(r => new RuleCandidate(r.Id, r.Version, r.Code, r.SchemaVersion, r.ToPolicy())).ToArray();
+        var candidates = rows.Select(r => r.Candidate()).ToArray();
         var groups = await Groups();
         if (Engine.SelectPolicies(context, candidates).Any(r => r.Policy.Expression is null))
             throw new ArgumentException("Autonomous workflows require step-specific signature history; use Approval requests.");
@@ -325,7 +343,7 @@ public sealed class ApprovalService(IApprovalRepository approvalRepository, Appr
                     var input = new StartApprovalRequest(test.Input.Code, test.Input.SchemaVersion,
                         test.Input.Context.ToDictionary(p => p.Key, p => ReadContextValue(p.Key, p.Value)),
                         "regression-" + row.Id, "1", "regression");
-                    var result = await new ApprovalRequestService(approvalRepository, Scope)
+                    var result = await new ApprovalRequestService(approvalRepository, Scope, settings)
                         .RunScenario(input, q.DraftId, q.DraftVersion, test.WorkflowActions);
                     var passedWorkflow = result.Checks.All(c => c.Passed)
                         && (result.View.Status == RequestStatus.Approved) == test.ExpectedApproved;

@@ -130,7 +130,7 @@ public sealed class NamedCriteriaService(IApprovalRepository repository, Approva
         return result;
     }
 
-    private static CriteriaDefinition.BooleanCriteria ReadFragment(string document) =>
+    internal static CriteriaDefinition.BooleanCriteria ReadFragment(string document) =>
         CriteriaDefinitionJson.Deserialize(document) is CriteriaDefinition.BooleanCriteria
             { Root: CriteriaRoot.Conditional } fragment ? fragment :
             throw new ArgumentException("A named criterion requires a conditional V2 expression.");
@@ -183,7 +183,7 @@ public sealed class NamedCriteriaService(IApprovalRepository repository, Approva
         JsonSerializer.Deserialize<Dictionary<string, string[]>>(json) is { Count: > 0 } permissions
             ? permissions : throw new ArgumentException("Explicit field permissions are required.");
 
-    private static CriteriaSchema Bind(Schema schema, string json)
+    internal static CriteriaSchema Bind(Schema schema, string json)
     {
         var permissions = ReadPermissions(json);
         var fields = schema.Fields.ToDictionary(f => f.Key, StringComparer.Ordinal);

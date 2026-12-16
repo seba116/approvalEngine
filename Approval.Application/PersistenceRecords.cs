@@ -59,6 +59,14 @@ public class FieldOptionRow
 
 public class RuleRow
 {
+    [System.Text.Json.Serialization.JsonIgnore]
+    public string? ExecutionJson { get; set; }
+    internal ExecutionPlan? Plan() => ExecutionJson is null ? null :
+        Approval.Application.ExecutionJson.Read<ExecutionPlan>(ExecutionJson);
+    public string? ExecutionDocument => Plan() is { } plan
+        ? Approval.Application.ExecutionJson.Write(plan.Definition) : null;
+    internal RuleCandidate Candidate() => new(Id, Version, Code, SchemaVersion, ToPolicy())
+        { MinimumDistinctSignatures = Plan()?.Definition.MinimumDistinctSignatures };
     public Guid Id { get; set; }
     public int Version { get; set; }
     public string Customer { get; set; } = "";

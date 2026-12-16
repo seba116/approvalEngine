@@ -1,0 +1,146 @@
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+using System.Text.Json.Serialization;
+using Approval.Application.Security;
+
+namespace Approval.Application;
+
+public sealed record ApprovalEngineSettings(bool AllowApprovalWithoutSignatures = false);
+
+internal static class ExecutionJson
+{
+    private static readonly JsonSerializerOptions Options = Create();
+
+    private static JsonSerializerOptions Create()
+    {
+        var options = ApprovalJson.CreateOptions();
+        options.PropertyNameCaseInsensitive = false;
+        options.AllowDuplicateProperties = false;
+        options.UnmappedMemberHandling = JsonUnmappedMemberHandling.Disallow;
+        options.RespectNullableAnnotations = true;
+        options.RespectRequiredConstructorParameters = true;
+        options.MaxDepth = 128;
+        options.Converters.Add(new JsonStringEnumConverter(allowIntegerValues: false));
+        return options;
+    }
+
+    internal static string Write<T>(T value) => JsonSerializer.Serialize(value, Options);
+    internal static T Read<T>(string text) => JsonSerializer.Deserialize<T>(text, Options)
+        ?? throw new JsonException("Missing execution document.");
+    internal static string Hash(string text) => Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(text)));
+}
+
+// Only the definition is supplied by the maker. The server binds the consuming schema,
+// operator permissions and every direct/transitive published reference in the same transaction.
+internal sealed record ExecutionDefinition(int Version, int MinimumDistinctSignatures = 1, PlanNode? Root = null);
+internal sealed record PlanNode(string Id, WorkflowNodeType Type, Node? Requirement = null,
+    PlanNode[]? Children = null, PlanDecision? Decision = null, PlanFallback? OnAllChildrenSkipped = null);
+internal sealed record PlanDecision(DecisionStrategy Mode, PlanBranch[] Branches, PlanFallback OnNoMatch);
+internal sealed record PlanBranch(JsonElement Condition, PlanNode Workflow);
+internal sealed record PlanFallback(NoMatchAction Kind, PlanNode? Workflow = null);
+internal sealed record CriteriaPin(Guid Id, int Version, string Code, int SchemaVersion, string Name, string Document);
+
+internal sealed record ExecutionPlan(ExecutionDefinition Definition, string SchemaHash,
+    string? Permissions, CriteriaPin[] References)
+{
+    internal static async Task<ExecutionPlan> Bind(string document, Schema schema, IApprovalRepository repository,
+        ApprovalExecutionScope scope, IReadOnlyDictionary<string, string[]> groups)
+    {
+        if (Encoding.UTF8.GetByteCount(document) > 1024 * 1024)
+            throw new ArgumentException("Execution document exceeds 1 MiB.");
+        var definition = ExecutionJson.Read<ExecutionDefinition>(document);
+        var permissions = scope.Secured && definition.Root is not null
+            ? (await repository.Find<CriteriaPermissionsRow>(schema.Code, schema.Version))?.PermissionsJson : null;
+        var pins = new Dictionary<(Guid, int), CriteriaPin>();
+        CriteriaPin Lookup(Guid id, int version)
+        {
+            if (pins.TryGetValue((id, version), out var pin)) return pin;
+            var row = repository.FindPublishedCriteria(id, version)
+                ?? throw new ArgumentException("Unknown published criteria version.");
+            return pins[(id, version)] = new(id, version, row.Code, row.SchemaVersion, row.Name, row.Document);
+        }
+
+        var plan = new ExecutionPlan(definition, ExecutionJson.Hash(ExecutionJson.Write(schema)), permissions, []);
+        var root = plan.Build(schema, Lookup);
+        if (root is not null)
+        {
+            bool conditional = false;
+            int Capacity(WorkflowNode node)
+            {
+                if (node.Requirement is { } requirement)
+                {
+                    PolicyValidator.ValidateExpression(requirement, groups);
+                    return CapacityOf(requirement);
+                }
+                conditional |= node.Decision is not null;
+                var sizes = node.Subworkflows().Select(Capacity).ToArray();
+                return node.Type is WorkflowNodeType.Alternative or WorkflowNodeType.Decision ? sizes.Max() : sizes.Sum();
+            }
+            int CapacityOf(Node node) => node.Type switch
+            {
+                SignatureNodeType.User => 1,
+                SignatureNodeType.NOf => node.N,
+                SignatureNodeType.AllOf => groups[node.Target!].Distinct().Count(),
+                SignatureNodeType.Or => node.Children!.Max(CapacityOf),
+                _ => node.Children!.Sum(CapacityOf)
+            };
+            var minimum = definition.MinimumDistinctSignatures;
+            if (Capacity(root) < minimum)
+                throw new ArgumentException("Workflow cannot reach its signature minimum.");
+            // Conditional routes are checked against the actual validated input at start.
+            if (!conditional) Workflow.Validate(root, groups, new(minimum));
+        }
+        return plan with { References = pins.Values.ToArray() };
+    }
+
+    internal WorkflowNode? Restore(Schema schema)
+    {
+        var versions = References.ToDictionary(p => (p.Id, p.Version));
+        return Build(schema, (id, version) => versions.TryGetValue((id, version), out var pin)
+            ? pin : throw new InvalidOperationException("Missing pinned criteria version."));
+    }
+
+    private WorkflowNode? Build(Schema schema, Func<Guid, int, CriteriaPin> lookup)
+    {
+        if (Definition.Version != 1 || Definition.MinimumDistinctSignatures < 0 ||
+            SchemaHash != ExecutionJson.Hash(ExecutionJson.Write(schema)))
+            throw new ArgumentException("Invalid execution version, signature minimum or schema binding.");
+        if (Definition.Root is null) return null;
+        CriteriaSchema? binding = null;
+        int count = 0;
+        var root = Visit(Definition.Root, 0);
+        Workflow.Validate(root);
+        return root;
+
+        WorkflowNode Visit(PlanNode node, int depth)
+        {
+            if (node is null || depth > 8 || ++count > 100)
+                throw new ArgumentException("Invalid workflow node or tree limits.");
+            WorkflowFallback Fallback(PlanFallback action) => new(action.Kind,
+                action.Workflow is null ? null : Visit(action.Workflow, depth + 1));
+            WorkflowDecision? decision = null;
+            if (node.Decision is { } d)
+            {
+                binding ??= NamedCriteriaService.Bind(schema, Permissions ??
+                    throw new ArgumentException("Decisions require configured tenant V2 permissions."));
+                if (d.Branches.Length is < 1 or > 12 || d.Branches.Any(b => b is null))
+                    throw new ArgumentException("Invalid Decision branches.");
+                decision = new(d.Mode, d.Branches.Select(b => new DecisionBranch(
+                    CriteriaResolver.Resolve(CriteriaDefinitionJson.Deserialize(b.Condition.GetRawText()),
+                        binding, CriteriaUsage.InFlow, (id, version) =>
+                        {
+                            var pin = lookup(id, version);
+                            var fragment = NamedCriteriaService.ReadFragment(pin.Document);
+                            return new(pin.Id, pin.Version, pin.Code, pin.SchemaVersion, pin.Name,
+                                ((CriteriaRoot.Conditional)fragment.Root).Expression);
+                        }), Visit(b.Workflow, depth + 1))), Fallback(d.OnNoMatch));
+            }
+            return new(node.Id, node.Type, node.Requirement, node.Children?.Select(c => Visit(c, depth + 1)).ToArray())
+            {
+                Decision = decision,
+                OnAllChildrenSkipped = node.OnAllChildrenSkipped is { } skip ? Fallback(skip) : null
+            };
+        }
+    }
+}
