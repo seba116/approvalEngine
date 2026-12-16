@@ -2,6 +2,9 @@ using Op = Approval.BooleanComparisonOperator;
 
 namespace Approval;
 
+/// <summary>Read-only scalar domain of one field in the consuming schema.</summary>
+public sealed record CriteriaFieldDomain(string Key, FieldKind Kind, bool RequiredInContext, IReadOnlyList<string> Options);
+
 /// <summary>Domain-only V2 permissions bound to one snapshot of a consuming schema.</summary>
 public sealed class CriteriaSchema
 {
@@ -9,6 +12,9 @@ public sealed class CriteriaSchema
     internal Schema Snapshot { get; }
     public string Code => Snapshot.Code;
     public int Version => Snapshot.Version;
+
+    public IEnumerable<CriteriaFieldDomain> Domains => Snapshot.Fields.Select(f =>
+        new CriteriaFieldDomain(f.Key, f.Kind, f.RequiredInContext, Array.AsReadOnly(f.Options)));
 
     public CriteriaSchema(Schema schema, IReadOnlyDictionary<string, Op[]> permissions)
     {

@@ -282,6 +282,9 @@ Run the xUnit suite from the repository root.
 dotnet test tests/Approval.Tests.csproj
 ```
 
+The suite includes the [M1.07 criteria solver proof of concept](docs/m1-solver-poc.md).
+Its native Z3 tests target Linux x64. The API and runtime evaluator remain independent of Z3.
+
 Run the browser suite with Node.js and npm installed. CI uses Node.js 22.
 
 ```sh
