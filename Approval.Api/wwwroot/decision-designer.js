@@ -174,7 +174,7 @@ class DecisionDesigner {
       b.className = 'palette-item';
       b.disabled = (wrap && type === 'Approval') || depth >= 8 ||
         (!wrap && (node.decision?.branches || node.children).length >= 12) ||
-        (type === 'Decision' && !this.studio.canEdit);
+        (type === 'Decision' && !this.studio.canDesign);
     }
   }
 
@@ -215,7 +215,7 @@ class DecisionDesigner {
         if (type) this.wrap(node.id, type);
       });
       group.options[0].textContent = 'Choose a parent…';
-      group.options[4].disabled = !this.studio.canEdit;
+      group.options[4].disabled = !this.studio.canDesign;
     }
     if (position) this.order(host, position);
     if ((route?.branches || node.children)?.length === 1) {

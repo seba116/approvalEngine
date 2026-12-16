@@ -9,7 +9,8 @@ uses the same version 2 documents, resolver and evaluator in all three places.
 1. Use the [secure host](v1-secure-host-configuration.md) and select the intended
    tenant. Existing databases need the [catalogue](m1-named-criteria.md) and
    [execution storage](m1-execution-persistence.md) upgrades. The isolated demo
-   keeps the flat designer and has no access to the secure catalogue.
+   keeps flat Entry criteria and supports [inline Decision conditions](m1-decision-designer.md#try-a-decision-in-demo)
+   without access to the secure catalogue.
 2. Select **Reusable Criteria** and a schema version. With ReadSchema, ReadPolicy
    and ManageSchema, choose the permitted operators for each field. Confirm
    **Set V2 permissions** once. This freezes that schema version. An omitted

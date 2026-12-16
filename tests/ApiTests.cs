@@ -175,6 +175,109 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task DemoOffersTypedInlineOperatorsWithoutChangingTheLegacySchema()
+    {
+        using var host = new Host();
+        using var client = host.CreateClient();
+        const string permissions = "/api/criteria/permissions?schemaVersion=1&schemaCode=";
+        var payment = await client.GetFromJsonAsync<JsonElement>(permissions + "PAYMENT_VALIDATION");
+        Assert.Contains(payment.GetProperty("permissions").GetProperty("amount").EnumerateArray(), op => op.GetString() == "GT");
+        var document = await client.GetFromJsonAsync<JsonElement>(permissions + "DOCUMENT_SIGNATURE");
+        Assert.Equal(new[] { "EQ", "IN", "NE", "NOT_IN" }, document.GetProperty("permissions")
+            .GetProperty("legalReview").EnumerateArray().Select(op => op.GetString()).Order(StringComparer.Ordinal));
+        var invalid = await client.PostAsJsonAsync("/api/criteria/resolve", new {
+            schemaCode = "DOCUMENT_SIGNATURE", schemaVersion = 1, usage = "inFlow",
+            document = new { semanticsVersion = 2, mode = "conditional",
+                expression = new { kind = "comparison", fieldKey = "legalReview", op = "GT", values = new[] { false } } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, invalid.StatusCode);
+
+        var schemas = await client.GetFromJsonAsync<Schema[]>("/api/schemas", ApprovalJson.CreateOptions());
+        var schema = schemas!.Single(s => s.Code == "PAYMENT_VALIDATION");
+        Assert.Equal(new[] { CriterionOperator.Between }, schema.Fields.Single(f => f.Key == "amount").Operators);
+        (await client.PutAsJsonAsync("/api/schemas", schema, ApprovalJson.CreateOptions())).EnsureSuccessStatusCode();
+    }
+
+    static string DemoRoute(object condition)
+    {
+        object Step(string id, string target) =>
+            new { id, type = "Approval", requirement = new { type = "N_OF", target, n = 1 } };
+        var root = new { id = "gate", type = "Decision", decision = new {
+            mode = "FirstMatch",
+            branches = new[] { new { condition, workflow = Step("executive", "CEO") } },
+            onNoMatch = new { kind = "Workflow", workflow = Step("standard", "Treasury") }
+        }};
+        return JsonSerializer.Serialize(new { version = 1, root });
+    }
+
+    [Fact]
+    public async Task DemoRejectsNamedReferencesInTheEditorAndExecutionPlan()
+    {
+        using var host = new Host();
+        using var client = host.CreateClient();
+        var document = new { semanticsVersion = 2, mode = "conditional",
+            expression = new { kind = "reference", definitionId = Guid.NewGuid(), version = 1 } };
+        var editor = new { schemaCode = "PAYMENT_VALIDATION", schemaVersion = 1, usage = "inFlow", document };
+        foreach (var endpoint in new[] { "resolve", "analyze" })
+            Assert.Equal(HttpStatusCode.BadRequest, (await client.PostAsJsonAsync("/api/criteria/" + endpoint, editor)).StatusCode);
+        var draft = await client.PostAsJsonAsync("/api/rules", new {
+            code = "PAYMENT_VALIDATION", schemaVersion = 1, actor = "Maker", executionDocument = DemoRoute(document),
+            policy = new { name = "Review", priority = 100, criteria = new[] {
+                new { key = "amount", op = "BETWEEN", values = new[] { 0, 100000 } }
+            } }
+        });
+        Assert.Equal(HttpStatusCode.BadRequest, draft.StatusCode);
+    }
+
+    [Fact]
+    public async Task DemoPreviewsAndPublishesTheSameDecisionAndProtectsItsSchema()
+    {
+        using var host = new Host();
+        using var client = host.CreateClient();
+        async Task<JsonElement> Post(string url, object body)
+        {
+            using var result = await client.PostAsJsonAsync(url, body);
+            result.EnsureSuccessStatusCode();
+            return await result.Content.ReadFromJsonAsync<JsonElement>();
+        }
+
+        const string code = "PAYMENT_VALIDATION";
+        var document = new { semanticsVersion = 2, mode = "conditional",
+            expression = new { kind = "comparison", fieldKey = "amount", op = "GT", values = new[] { 50000 } } };
+        var context = new { amount = 50000, currency = "EUR" };
+        var entry = await client.PostAsJsonAsync("/api/criteria/resolve", new { schemaCode = code, schemaVersion = 1, usage = "entry", document });
+        Assert.Equal(HttpStatusCode.BadRequest, entry.StatusCode);
+        var resolved = await Post("/api/criteria/resolve", new { schemaCode = code, schemaVersion = 1, usage = "inFlow", document });
+        Assert.Empty(resolved.GetProperty("references").EnumerateArray());
+        var analysis = await Post("/api/criteria/analyze", new { schemaCode = code, schemaVersion = 1, usage = "inFlow", document, context });
+        Assert.Equal("False", Assert.Single(analysis.GetProperty("trace").EnumerateArray()).GetProperty("result").GetString());
+
+        var executionDocument = DemoRoute(document);
+        var criteria = new[] { new { key = "amount", op = "BETWEEN", values = new[] { 0, 100000 } } };
+        var preview = await Post("/api/workflows/inspect", new { schemaCode = code, schemaVersion = 1,
+            executionDocument, flatCriteria = criteria, context });
+        Assert.False(preview.GetProperty("blocksPublication").GetBoolean());
+        Assert.Contains(preview.GetProperty("nodes").EnumerateArray(), node =>
+            node.GetProperty("id").GetString() == "standard" && node.GetProperty("phase").GetString() == "Active");
+
+        var saved = await Post("/api/rules", new { code, schemaVersion = 1, actor = "Maker", executionDocument,
+            policy = new { name = "Review", priority = 100, criteria } });
+        var id = saved.GetProperty("id").GetGuid();
+        var schemas = await client.GetFromJsonAsync<Schema[]>("/api/schemas", ApprovalJson.CreateOptions());
+        var schema = schemas!.Single(s => s.Code == code);
+        schema.Fields[0] = schema.Fields[0] with { Label = "Changed" };
+        Assert.Equal(HttpStatusCode.BadRequest, (await client.PutAsJsonAsync("/api/schemas", schema, ApprovalJson.CreateOptions())).StatusCode);
+        (await client.PostAsJsonAsync($"/api/rules/{id}/1/publish", new { name = "Checker" })).EnsureSuccessStatusCode();
+        foreach (var (amount, step) in new[] { (50000m, "standard"), (50000.01m, "executive") })
+        {
+            var input = new { code, schemaVersion = 1, actor = "Maker", resourceId = "invoice", resourceVersion = "1",
+                context = new { amount, currency = "EUR" } };
+            var simulation = await Post("/api/approval-simulations", new { input, commands = Array.Empty<object>() });
+            Assert.Equal($"{id:N}/1/{step}", Assert.Single(simulation.GetProperty("activeStepIds").EnumerateArray()).GetString());
+        }
+    }
+
+    [Fact]
     public async Task OpenApiExposesTheSimulationContextValueSchema()
     {
         using var h = new Host();

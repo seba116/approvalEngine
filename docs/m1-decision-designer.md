@@ -4,12 +4,40 @@ A maker can change a workflow, test its initial route and save a new draft.
 A separate checker publishes the saved version. The server verifies the
 workflow again at publication.
 
+## Try a Decision in Demo
+
+Start the [local demo](../README.md#run-locally). Keep your existing demo
+database. On the seeded payment schema, try the following in a new draft.
+
+1. In **Approval Policies**, choose **PAYMENT_VALIDATION v1** and **New rule**.
+   Enter a name and priority 100 so a draft simulation takes precedence over
+   the seeded rules. Set the required amount range to 0 through **∞**.
+   The initial 0 to 0 range would exclude positive test amounts.
+2. Select **1 OF CEO**, then **Workflow · ordered or parallel**. Click
+   the approval heading, then **Decision** below **Alternative**. If the
+   approval is inside a Parallel group, selecting the group instead will put
+   the entire group inside the first branch.
+3. Keep **First Match**. In **Branch 1 · Edit condition** set **Amount EUR**,
+   **GT**, **50000**. Select the Decision heading and set **On No Match** to
+   **Workflow**. Select the new approval in that section and choose **Treasury**.
+4. In **Preview route**, try `{"amount":50000,"currency":"EUR"}` and then
+   `{"amount":50000.01,"currency":"EUR"}`. Only the Treasury approval is
+   active at the threshold. Only CEO is active above it.
+5. Choose **Save workflow draft**. Use **Load as new version** to edit it or
+   **Open in simulator** to try signatures without publishing.
+
+Demo uses flat Entry criteria and inline V2 conditions. The server supplies
+EQ, NE, IN and NOT_IN for Boolean fields, plus GT, GTE, LT, LTE, BETWEEN and
+NOT_BETWEEN for numeric and text fields. V1 operators stay unchanged. A
+draft or published execution plan pins the schema it uses. Use **Edit as new
+version** for schema changes. The secure catalogue remains unavailable in Demo.
+
 ## Create and edit a route
 
 Use a [secure tenant](v1-secure-host-configuration.md) with ReadSchema,
 ReadPolicy, ReadGroup and EditPolicy. Configure [V2 operators](m1-criteria-editor.md)
-for the schema version and create at least one group of signers. The demo
-continues to use the existing workflow designer.
+for the schema version and create at least one group of signers. In Demo,
+the local setup above provides the schema and groups.
 
 1. Open **Approval Policies**, choose the schema and create a rule or use
    **Load as new version**. Set the name, priority and Entry criteria.
@@ -23,7 +51,7 @@ continues to use the existing workflow designer.
    first step, then use **Move up** or **Move down** to move its entire
    workflow with its condition. Keyboard focus follows the step.
 4. **Edit condition** opens the shared [Boolean editor](m1-criteria-editor.md).
-   Use a comparison, a nested expression or a published reference. **Back to**
+   Use a comparison, a nested expression or, in Secure, a published reference. **Back to**
    returns to the Decision. Apply or discard pending JSON before saving.
 5. Select an approval to edit its signature requirements or wrap it with a
    new parent. Select a group to add children. Select a Decision to add
@@ -89,6 +117,8 @@ includes `blocksPublication`, `incompleteReason`, `findings`, `effectiveMinimum`
 and `nodes`, plus the preview outcome and feasibility when available.
 The [OpenAPI document](../contracts/approval.openapi.yaml) defines the wire format.
 
+- [Demo HTTP tests](../tests/ApiTests.cs) and a [browser test](../ui-tests/specs/demo-decision.spec.js)
+  cover inline conditions, routing thresholds, saving and catalogue isolation.
 - [Secure HTTP tests](../tests/SecuredDecisionDesignerTests.cs) exercise
   the resolver, solver, engine, tenant permissions and publication checks.
 - [Chromium tests](../ui-tests/specs/criteria-editor.spec.js) exercise

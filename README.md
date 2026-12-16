@@ -31,6 +31,8 @@ dotnet run --project Approval.Api/Approval.Api.csproj --no-launch-profile -- --A
 
 Open [Approval Studio](http://127.0.0.1:5080). Existing `/index.html` bookmarks redirect to Studio. See the [Classic migration guide and test mapping](docs/m1-classic-retirement.md) for the corresponding pages and workflow attachment steps.
 
+To try a [Decision in Demo](docs/m1-decision-designer.md#try-a-decision-in-demo), go to **Approval Policies** → **Workflow · ordered or parallel**, select the approval to route and click **Decision** under **Add step**. Inline conditions, route preview and draft simulation work with the local demo groups. Reusable criteria and Boolean Entry require a secure tenant.
+
 On first startup, the app creates `approval-demo.db` in the working directory. When the database contains no schemas, it seeds the demo schemas, groups, and published rules. Later runs reuse the stored configuration.
 
 To start with a separate SQLite file, set the `DemoApproval` connection string in PowerShell before running the app.

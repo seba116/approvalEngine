@@ -239,6 +239,7 @@ class CriteriaEditor {
       kind.setAttribute('aria-label', 'Condition type ' + path);
       const labels = ['Comparison','Reference','AND · all','OR · any','NOT · invert'];
       [...kind.options].forEach((o,i) => o.textContent = labels[i]);
+      if (authenticatedSession.mode === 'Demo') kind.querySelector('option[value="reference"]').remove();
       if (path === focusPath) focus = kind;
       const actions = el('div', null, bar);
       if (node.child || node.children?.length === 1)

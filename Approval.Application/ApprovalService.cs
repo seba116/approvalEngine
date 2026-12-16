@@ -57,6 +57,8 @@ public sealed partial class ApprovalService(IApprovalRepository approvalReposito
             return BadRequest("This schema version is pinned for V2 criteria. Register a new version.");
         var old = row.ToSchema();
         var rules = await approvalRepository.List<RuleRow>(r => r.Code == body.Code && r.SchemaVersion == body.Version && (r.Status == "Draft" || r.Status == "Published"));
+        if (!Scope.Secured && rules.Any(r => r.ExecutionJson is not null))
+            return BadRequest("This schema version is pinned by a workflow. Register a new version.");
         var errors = new List<string>();
         foreach (var rule in rules)
         {

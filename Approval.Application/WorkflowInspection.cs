@@ -7,12 +7,11 @@ public sealed record WorkflowInspection(CriteriaReport Report, int EffectiveMini
 
 public sealed partial class ApprovalService
 {
-    /// <summary>Bind the proposed document using the real tenant catalogue. No draft,
+    /// <summary>Bind the proposed document using the same scope as a saved draft. No draft,
     /// command, signature or approval request is created, even for an automatic route.</summary>
     public async Task<WorkflowInspection> InspectWorkflow(string code, int version, string document,
         string flatCriteria, string? context)
     {
-        if (!Scope.Secured) throw new UnauthorizedAccessException("Secure tenant required.");
         Scope.Demand(ApprovalPermission.ReadSchema);
         Scope.Demand(ApprovalPermission.ReadGroup);
         Scope.Demand(ApprovalPermission.ReadPolicy);

@@ -109,7 +109,7 @@ paths:
   /api/criteria/permissions:
     get:
       operationId: getCriteriaPermissions
-      description: Read the V2 operator permissions of an exact schema version. Requires ReadSchema on a secure host.
+      description: Read V2 operators for an exact schema version. Demo returns fixed inline operators by field type. Secure requires ReadSchema and configured permissions.
       parameters:
         - name: schemaCode
           in: query
@@ -159,7 +159,7 @@ paths:
   /api/workflows/inspect:
     post:
       operationId: inspectWorkflow
-      description: Check an unsaved tenant workflow and optionally evaluate its initial route. Never saves a draft or request.
+      description: Check an unsaved workflow and optionally evaluate its initial route. Demo supports inline Decisions with flat entry criteria. Never saves a draft or request.
       requestBody:
         required: true
         content:
@@ -184,7 +184,7 @@ paths:
   /api/criteria/analyze:
     post:
       operationId: analyzeCriteria
-      description: Check a V2 expression against the consuming tenant schema. Optional context evaluation requires Simulate.
+      description: Check a V2 expression against the consuming schema. Demo accepts inline inFlow conditions only. Optional context evaluation requires Simulate on secure hosts.
       requestBody:
         required: true
         content:
@@ -209,7 +209,7 @@ paths:
   /api/criteria/resolve:
     post:
       operationId: resolveCriteria
-      description: Validate and expand published pinned references against the consuming schema. Secure hosts only.
+      description: Validate inline inFlow conditions in Demo. Secure hosts also support entry conditions and expansion of published pinned references.
       requestBody:
         required: true
         content:

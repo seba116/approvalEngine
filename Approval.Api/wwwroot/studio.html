@@ -494,7 +494,7 @@
           if(v==='AND'||v==='OR')n.children=[defaultWorkflowRequirement()];
           else {n.target=v==='USER'?Object.values(groups).flat()[0]:Object.keys(groups)[0];if(v==='N_OF')n.n=1;}
           redraw();
-        });
+        }).setAttribute('aria-label','Signature rule');
         if(remove)button(row,removeLabel,remove);
         if(n.type==='AND'||n.type==='OR'){
           n.children??=[];
@@ -502,9 +502,11 @@
           button(row,addLabel,()=>{n.children.push(defaultWorkflowRequirement());redraw();});
         }else{
           const options=n.type==='USER'?[...new Set(Object.values(groups).flat())]:Object.keys(groups);
-          select(row,options,n.target,v=>{n.target=v;changed();});
+          select(row,options,n.target,v=>{n.target=v;changed();})
+            .setAttribute('aria-label',n.type==='USER'?'Signer':'Signer group');
           if(n.type==='N_OF'){
             const control=input(row,n.n,v=>{n.n=Number(v);},'number');
+            control.setAttribute('aria-label','Required signatures');
             control.onchange=changed;
           }
         }

@@ -37,12 +37,20 @@ public sealed class NamedCriteriaService(IApprovalRepository repository, Approva
 
     public async Task<IReadOnlyDictionary<string, string[]>> GetPermissionsAsync(string schemaCode, int schemaVersion)
     {
+        if (!Secured) return DemoPermissions(await SchemaAsync(schemaCode, schemaVersion));
         Demand(ApprovalPermission.ReadSchema);
         CheckSchemaKey(schemaCode, schemaVersion);
         var row = await repository.Find<CriteriaPermissionsRow>(schemaCode, schemaVersion)
             ?? throw new KeyNotFoundException("No V2 permissions configured for this schema version.");
         return ReadPermissions(row.PermissionsJson);
     }
+
+    // The isolated demo has no catalogue. Inline Decisions use the same fixed
+    // V2 operators in Studio and in the saved plan, independently of flat V1.
+    internal static Dictionary<string, string[]> DemoPermissions(Schema schema) =>
+        schema.Fields.ToDictionary(f => f.Key, f => f.Kind == FieldKind.Boolean
+            ? new[] { "EQ", "NE", "IN", "NOT_IN" }
+            : ["EQ", "NE", "IN", "NOT_IN", "GT", "GTE", "LT", "LTE", "BETWEEN", "NOT_BETWEEN"]);
 
     public async Task SetPermissionsAsync(string schemaCode, int schemaVersion,
         IReadOnlyDictionary<string, string[]> permissions)
@@ -116,7 +124,9 @@ public sealed class NamedCriteriaService(IApprovalRepository repository, Approva
 
     public async Task<ResolvedCriteria> ResolveAsync(string schemaCode, int schemaVersion, string usage, string document)
     {
-        Demand(ApprovalPermission.ReadPolicy);
+        scope.Demand(ApprovalPermission.ReadPolicy);
+        if (!Secured && usage != "inFlow")
+            throw new ArgumentException("Demo supports inline workflow conditions only.");
         var role = usage switch
         {
             "entry" => CriteriaUsage.Entry,
@@ -134,9 +144,9 @@ public sealed class NamedCriteriaService(IApprovalRepository repository, Approva
     public async Task<CriteriaInspection> AnalyzeAsync(string schemaCode, int schemaVersion, string usage,
         string document, string? compareWith, string? context)
     {
-        Demand(ApprovalPermission.ReadSchema);
-        Demand(ApprovalPermission.ReadPolicy);
-        if (context is not null) Demand(ApprovalPermission.Simulate);
+        scope.Demand(ApprovalPermission.ReadSchema);
+        scope.Demand(ApprovalPermission.ReadPolicy);
+        if (context is not null) scope.Demand(ApprovalPermission.Simulate);
         var resolved = await ResolveAsync(schemaCode, schemaVersion, usage, document);
         var other = compareWith is null ? null : await ResolveAsync(schemaCode, schemaVersion, usage, compareWith);
         CriteriaTrace[] trace = [];
@@ -169,6 +179,7 @@ public sealed class NamedCriteriaService(IApprovalRepository repository, Approva
 
     private NamedCriteriaVersion? Published(Guid id, int version)
     {
+        if (!Secured) throw new ArgumentException("Named criteria require a secure tenant.");
         var row = repository.FindPublishedCriteria(id, version);
         return row is null ? null : VersionOf(row, ReadFragment(row.Document));
     }
@@ -203,6 +214,7 @@ public sealed class NamedCriteriaService(IApprovalRepository repository, Approva
     private async Task<CriteriaSchema> BindAsync(string code, int version)
     {
         var schema = await SchemaAsync(code, version);
+        if (!Secured) return Bind(schema, DemoPermissions(schema));
         var permissions = await repository.Find<CriteriaPermissionsRow>(code, version)
             ?? throw new ArgumentException("V2 permissions have not been configured for this schema version.");
         return Bind(schema, permissions.PermissionsJson);
@@ -212,9 +224,10 @@ public sealed class NamedCriteriaService(IApprovalRepository repository, Approva
         JsonSerializer.Deserialize<Dictionary<string, string[]>>(json) is { Count: > 0 } permissions
             ? permissions : throw new ArgumentException("Explicit field permissions are required.");
 
-    internal static CriteriaSchema Bind(Schema schema, string json)
+    internal static CriteriaSchema Bind(Schema schema, string json) => Bind(schema, ReadPermissions(json));
+
+    private static CriteriaSchema Bind(Schema schema, IReadOnlyDictionary<string, string[]> permissions)
     {
-        var permissions = ReadPermissions(json);
         var fields = schema.Fields.ToDictionary(f => f.Key, StringComparer.Ordinal);
         var allowed = new Dictionary<string, Op[]>(StringComparer.Ordinal);
         foreach (var (key, names) in permissions)

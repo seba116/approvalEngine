@@ -1,4 +1,4 @@
-// Bind the shared editor to one tenant and one immutable consuming schema.
+// Bind the shared editor to the selected schema. Only Secure has a catalogue.
 class CriteriaStudio {
   constructor() {
     this.epoch = 0;
@@ -50,6 +50,10 @@ class CriteriaStudio {
     return this.available && this.grants && allows('EditPolicy');
   }
 
+  get canDesign() {
+    return authenticatedSession?.mode === 'Demo' ? !!this.grants : this.canEdit;
+  }
+
   canReplaceNamed() {
     return !this.namedRevision || confirm('Discard unsaved reusable criteria?');
   }
@@ -67,8 +71,10 @@ class CriteriaStudio {
   async connect() {
     const schema = current();
     this.index = $('type').value;
-    if (!this.available) return;
-    if (this.schema?.code === schema?.code && this.schema?.version === schema?.version && this.connected) return;
+    const demo = authenticatedSession?.mode === 'Demo';
+    if (!demo && !this.available) return;
+    if (this.connected && this.schema?.code === schema?.code && this.schema?.version === schema?.version &&
+        (!demo || JSON.stringify(this.schema?.fields) === JSON.stringify(schema?.fields))) return;
     const token = ++this.epoch;
     this.connected = false;
     this.schema = schema;
@@ -81,16 +87,21 @@ class CriteriaStudio {
     $('criteriaAvailability').textContent = 'Loading criteria…';
     const query = schema && new URLSearchParams({schemaCode:schema.code, schemaVersion:schema.version});
     const [revisions, grants] = await Promise.all([
-      api('criteria'),
+      demo ? [] : api('criteria'),
       schema ? api('criteria/permissions?' + query).catch(e => {
         if (e.status === 404) return null;
         throw e;
       }) : null
     ]);
     if (this.epoch !== token) return;
-    this.grants = grants?.permissions;
+    this.grants = schema?.fields.length ? grants?.permissions : null;
     this.revisions = revisions;
     this.connected = true;
+    if (demo) {
+      this.layout();
+      if (directWorkflowPolicy && !this.designer) renderWorkflow();
+      return;
+    }
     this.catalogue();
     $('criteriaAvailability').textContent = this.grants ?
       'Definitions are immutable. Saving creates a new revision. A different checker publishes it.' :
@@ -244,7 +255,7 @@ class CriteriaStudio {
   }
 
   get routingAvailable() {
-    return this.canEdit && allows('ReadGroup') && directWorkflowPolicy && !this.designer;
+    return this.canDesign && allows('ReadGroup') && directWorkflowPolicy && !this.designer;
   }
 
   startDesigner(wrapId) {

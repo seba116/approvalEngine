@@ -54,11 +54,17 @@ internal sealed record ExecutionPlan(ExecutionDefinition Definition, string Sche
         if (Encoding.UTF8.GetByteCount(document) > 1024 * 1024)
             throw new ArgumentException("Execution document exceeds 1 MiB.");
         var definition = ExecutionJson.Read<ExecutionDefinition>(document);
-        var permissions = scope.Secured && (definition.Root is not null || definition.HasEntry)
-            ? (await repository.Find<CriteriaPermissionsRow>(schema.Code, schema.Version))?.PermissionsJson : null;
+        if (!scope.Secured && definition.HasEntry)
+            throw new ArgumentException("Demo supports inline workflow conditions only.");
+        string? permissions = null;
+        if (definition.Root is not null || definition.HasEntry)
+            permissions = scope.Secured
+                ? (await repository.Find<CriteriaPermissionsRow>(schema.Code, schema.Version))?.PermissionsJson
+                : JsonSerializer.Serialize(NamedCriteriaService.DemoPermissions(schema));
         var pins = new Dictionary<(Guid, int), CriteriaPin>();
         CriteriaPin Lookup(Guid id, int version)
         {
+            if (!scope.Secured) throw new ArgumentException("Named criteria require a secure tenant.");
             if (pins.TryGetValue((id, version), out var pin)) return pin;
             var row = repository.FindPublishedCriteria(id, version)
                 ?? throw new ArgumentException("Unknown published criteria version.");
@@ -97,7 +103,12 @@ internal sealed record ExecutionPlan(ExecutionDefinition Definition, string Sche
             if (Capacity(root) < minimum)
                 throw new ArgumentException("Workflow cannot reach its signature minimum.");
             // Conditional routes are checked against the actual validated input at start.
-            if (!conditional) Workflow.Validate(root, groups, new(minimum));
+            if (!conditional)
+            {
+                Workflow.Validate(root, groups, new(minimum));
+                // Preserve the binding of pre-existing unconditional demo drafts.
+                if (!scope.Secured) plan = plan with { Permissions = null };
+            }
         }
         return plan with { References = pins.Values.ToArray() };
     }

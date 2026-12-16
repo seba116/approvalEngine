@@ -89,7 +89,8 @@ eligible principal IDs. Serialize the object once when setting
 - A Decision accepts FirstMatch or ExclusiveMatch. Its ordered branches use
   [V2 In-Flow conditions](m1-decision-routing.md) with inline expressions or
   exact published references. Each condition uses the consuming tenant's
-  explicit V2 operator permissions. The demo has no V2 catalogue.
+  explicit V2 operator permissions. [Demo](m1-decision-designer.md#try-a-decision-in-demo)
+  binds inline conditions with fixed operators per field type and has no V2 catalogue.
 - Sequence, Parallel and Alternative accept a `children` array and optional
   `onAllChildrenSkipped`. Both [fallback](m1-workflow-fallbacks.md) locations
   support Skip, Error and Workflow. Only Workflow carries a subworkflow.
