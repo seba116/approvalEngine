@@ -562,8 +562,8 @@
       $('showInactivePolicies').onchange=renderRules;
       function criterionDisplay(operator,values){
         const op=String(operator).toUpperCase(),v=values||[];
-        if(op==='BETWEEN')return 'BETWEEN '+String(v[0]??'—')+' and '+(v.length===1?'∞':String(v[1]??'—'));
-        return op+' '+v.map(String).join(', ');
+        if(op==='BETWEEN')return 'BETWEEN '+contextText(v[0]??'—')+' and '+(v.length===1?'∞':contextText(v[1]??'—'));
+        return op+' '+v.map(contextText).join(', ');
       }
       function renderRules() {
         if(!current()){$('rules').replaceChildren();$('rulesScope').textContent='No schema selected';return;}
@@ -646,7 +646,16 @@
         }
       }
 
+      // A saved request can load faster than the schema and rule lists on a cold host.
+      // Keep requests disabled until their context can be rendered without a later reset.
+      let pendingConfiguration = 0;
       async function refresh() {
+        pendingConfiguration++;
+        clearScenario();
+        try { await refreshConfiguration(); }
+        finally { pendingConfiguration--; requestControls(); }
+      }
+      async function refreshConfiguration() {
         const previous = current();
         await authReady;
         [schemas, groups, ruleRows] = await Promise.all([allows('ReadSchema')?api('schemas'):[], allows('ReadGroup')?api('groups'):{}, allows('ReadPolicy')?api('rules'):[]]);
@@ -667,7 +676,6 @@
           for(const member of members)el('span',member,list);
           button(card,'Edit group',()=>{$('groupName').value=name;$('members').value=members.join(', ');$('members').focus();});
         }
-        clearScenario();
         renderRules();
         criteriaStudio.designer?.invalidate();
         refreshWorkflowDrafts();
@@ -1399,22 +1407,22 @@
         return JSON.stringify({...snapshot,contextProvenance});
       }
       function requestControls(){
-        const draft=!!$('simulationDraft').value;
+        const draft=!!$('simulationDraft').value, busy=requestBusy||pendingConfiguration>0;
         $('startSimulation').hidden=draft;
-        $('startSimulation').disabled=requestBusy||!allows('Simulate');
+        $('startSimulation').disabled=busy||!allows('Simulate');
         $('startRequest').textContent=draft?'Simulate draft workflow':'Start approval request';
-        $('startRequest').disabled=requestBusy||!allows(draft?'Simulate':'StartRequest');
+        $('startRequest').disabled=busy||!allows(draft?'Simulate':'StartRequest');
         $('startRequest').classList.toggle('isolated',draft);
         $('startHelp').hidden=draft;
-        $('loadRequest').disabled=requestBusy||!allows('ReadRequest');
-        $('replayHistory').disabled=requestBusy||!allows('ReadRequest')||!allows('Simulate');
-        $('compareSimulation').disabled=$('reviewSimulation').disabled=requestBusy;
+        $('loadRequest').disabled=busy||!allows('ReadRequest');
+        $('replayHistory').disabled=busy||!allows('ReadRequest')||!allows('Simulate');
+        $('compareSimulation').disabled=$('reviewSimulation').disabled=busy;
         $('applyRequest').textContent=replay?'Simulate command':'Submit command';
         const permission={sign:'SignRequest',reject:'RejectRequest',cancel:'CancelRequest',expire:'ExpireRequest'}[$('requestAction').value];
-        $('applyRequest').disabled=requestBusy||!requestView||requestView.replay?.mode==='Historical'||!['Pending','InProgress'].includes(requestView.status)||!(replay?allows('Simulate'):allows(permission));
+        $('applyRequest').disabled=busy||!requestView||requestView.replay?.mode==='Historical'||!['Pending','InProgress'].includes(requestView.status)||!(replay?allows('Simulate'):allows(permission));
       }
       async function requestOperation(fn){
-        if(requestBusy)return;
+        if(requestBusy||pendingConfiguration)return;
         requestBusy=true;requestControls();
         try{await run(fn);}finally{requestBusy=false;requestControls();}
       }

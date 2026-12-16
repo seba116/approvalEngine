@@ -112,6 +112,19 @@ test('Historical verification stays read-only and separate from reloading a save
   await page.locator('#requestActor').fill('Alice');
   await page.locator('#applyRequest').click();
   await expect(page.locator('#requestStatus')).toContainText('InProgress');
+  const id = await page.locator('#requestId').inputValue();
+  let release;
+  const waiting = new Promise(resolve=>release=resolve);
+  await page.route('**/api/rules',async route=>{
+    await waiting;
+    await route.continue();
+  },{times:1});
+  await page.reload();
+  await page.locator('#studioNav').getByRole('button',{name:'Simulator',exact:true}).click();
+  await page.locator('#requestId').fill(id);
+  await expect(page.locator('#loadRequest')).toBeDisabled();
+  await expect(page.locator('#replayHistory')).toBeDisabled();
+  release();
   await page.locator('#replayHistory').click();
   await expect(page.locator('#requestBasis')).toContainText('Verified historical replay');
   await expect(page.locator('#requestTimeline .command-frame')).toHaveCount(2);
