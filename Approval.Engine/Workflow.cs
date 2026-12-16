@@ -18,38 +18,55 @@ public sealed record WorkflowNode(string Id, WorkflowNodeType Type,
 }
 
 public sealed record WorkflowSignature(string StepId, string Signer);
+public enum WorkflowFeasibility { Feasible, Infeasible, Undetermined }
 
 /// <summary>Evaluates an ordered history of step-specific signatures.
 /// Sequence requires strictly ordered allocations; parallel requires disjoint
 /// allocations; alternative requires one complete branch.</summary>
 public static partial class Workflow
 {
-    private sealed record Allocation(HashSet<string> Users, int First, int Last);
+    private sealed record Allocation(HashSet<string> Users, int First, int Last)
+    {
+        public AlternativeWinner[] Winners { get; init; } = [];
+    }
 
     public static bool IsComplete(WorkflowNode root, IReadOnlyList<WorkflowSignature> history,
-        IReadOnlyDictionary<string, string[]> groups, Node? finalRequirement = null, IWorkflowContext? context = null) =>
-        Evaluate(root, history, groups, context, finalRequirement).IsComplete;
+        IReadOnlyDictionary<string, string[]> groups, Node? finalRequirement = null, IWorkflowContext? context = null,
+        CompletionRules? rules = null) =>
+        Evaluate(root, history, groups, context, finalRequirement, rules: rules).IsComplete;
 
     public static IEnumerable<WorkflowNode> ActiveSteps(WorkflowNode root, IReadOnlyList<WorkflowSignature> history,
-        IReadOnlyDictionary<string, string[]> groups, IWorkflowContext? context = null) =>
-        Evaluate(root, history, groups, context).ActiveSteps;
+        IReadOnlyDictionary<string, string[]> groups, IWorkflowContext? context = null, CompletionRules? rules = null) =>
+        Evaluate(root, history, groups, context, rules: rules).ActiveSteps;
 
     public static IReadOnlyList<WorkflowNodeState> Inspect(WorkflowNode root,
         IReadOnlyList<WorkflowSignature> history, IReadOnlyDictionary<string, string[]> groups, bool closed = false,
-        IWorkflowContext? context = null) =>
-        Evaluate(root, history, groups, context, closed: closed).States;
+        IWorkflowContext? context = null, CompletionRules? rules = null) =>
+        Evaluate(root, history, groups, context, closed: closed, rules: rules).States;
 
     public static WorkflowExecution Evaluate(WorkflowNode root, IReadOnlyList<WorkflowSignature> history,
         IReadOnlyDictionary<string, string[]> groups, IWorkflowContext? context = null,
-        Node? finalRequirement = null, bool closed = false) =>
-        new Execution(root, groups, context).Evaluate(history, finalRequirement, closed);
+        Node? finalRequirement = null, bool closed = false, CompletionRules? rules = null) =>
+        new Execution(root, groups, context, rules).Evaluate(history, finalRequirement, closed);
 
     // Check whether a prefix can still be extended using the frozen membership.
     // Append potential signatures only to currently active steps; preserve real history.
     public static bool CanComplete(WorkflowNode root, IReadOnlyList<WorkflowSignature> history,
-        IReadOnlyDictionary<string, string[]> groups, Node? finalRequirement = null, IWorkflowContext? context = null)
+        IReadOnlyDictionary<string, string[]> groups, Node? finalRequirement = null, IWorkflowContext? context = null,
+        CompletionRules? rules = null) =>
+        Assess(root, history, groups, finalRequirement, context, rules) switch
+        {
+            WorkflowFeasibility.Feasible => true,
+            WorkflowFeasibility.Infeasible => false,
+            _ => throw new InvalidOperationException("Workflow feasibility search limit exceeded")
+        };
+
+    /// <summary>Budget exhaustion is inconclusive. Configuration and technical failures propagate.</summary>
+    public static WorkflowFeasibility Assess(WorkflowNode root, IReadOnlyList<WorkflowSignature> history,
+        IReadOnlyDictionary<string, string[]> groups, Node? finalRequirement = null, IWorkflowContext? context = null,
+        CompletionRules? rules = null)
     {
-        var execution = new Execution(root, groups, context);
+        var execution = new Execution(root, groups, context, rules);
         var users = groups.Values.SelectMany(x => x).ToHashSet();
         void Collect(Node n)
         {
@@ -64,11 +81,11 @@ public static partial class Workflow
         Visit(root);
         // A bounded search fails closed rather than allowing an unverified transition.
         int budget = 10000;
-        bool Search(IReadOnlyList<WorkflowSignature> prefix)
+        WorkflowFeasibility Search(IReadOnlyList<WorkflowSignature> prefix)
         {
-            if (--budget < 0) throw new InvalidOperationException("Workflow feasibility search limit exceeded");
+            if (--budget < 0) return WorkflowFeasibility.Undetermined;
             var result = execution.Evaluate(prefix, finalRequirement, closed: false);
-            if (result.IsComplete) return true;
+            if (result.IsComplete) return WorkflowFeasibility.Feasible;
             foreach (var step in result.ActiveSteps)
             {
                 foreach (var allocation in Engine.Resolve(step.Requirement!, users, groups))
@@ -79,15 +96,26 @@ public static partial class Workflow
                     // steps after every addition: a locally completed step closes,
                     // even if its allocation cannot satisfy the enclosing workflow.
                     foreach (var addition in additions)
-                        if (Search(prefix.Append(addition).ToArray())) return true;
+                    {
+                        var outcome = Search(prefix.Append(addition).ToArray());
+                        if (outcome != WorkflowFeasibility.Infeasible) return outcome;
+                    }
                 }
             }
-            return false;
+            return WorkflowFeasibility.Infeasible;
         }
         return Search(history);
     }
 
     public static void Validate(WorkflowNode root) => ValidateTree(root);
+
+    /// <summary>Publication check for a resolved workflow with known membership and routing.</summary>
+    public static void Validate(WorkflowNode root, IReadOnlyDictionary<string, string[]> groups,
+        CompletionRules rules, Node? finalRequirement = null, IWorkflowContext? context = null)
+    {
+        if (!CanComplete(root, [], groups, finalRequirement, context, rules))
+            throw new ArgumentException("Workflow cannot satisfy the policy.");
+    }
 
     private static CriteriaSchema? ValidateTree(WorkflowNode root)
     {
@@ -160,7 +188,7 @@ public static partial class Workflow
         {
             foreach (var child in node.Children!)
                 foreach (var allocation in Resolve(child, history, groups))
-                    yield return allocation;
+                    yield return allocation with { Winners = [new(node.Id, child.Id), .. allocation.Winners] };
             yield break;
         }
         foreach (var allocation in Combine(node.Children!, 0,
@@ -188,7 +216,10 @@ public static partial class Workflow
             if (current.Users.Overlaps(next.Users) || (ordered && next.First <= current.Last))
                 continue;
             var merged = new Allocation(current.Users.Union(next.Users).ToHashSet(),
-                Math.Min(current.First, next.First), Math.Max(current.Last, next.Last));
+                Math.Min(current.First, next.First), Math.Max(current.Last, next.Last))
+            {
+                Winners = [.. current.Winners, .. next.Winners]
+            };
             foreach (var result in Combine(children, index + 1, merged, ordered, history, groups))
                 yield return result;
         }

@@ -1,6 +1,16 @@
+using System.Text.Json.Serialization;
+
 namespace Approval;
 
-public record RuleCandidate(Guid Id, int Version, string Code, int SchemaVersion, Policy Policy);
+public record RuleCandidate(Guid Id, int Version, string Code, int SchemaVersion, Policy Policy)
+{
+    // Supplied by a versioned definition, never by a request command. Null denotes a legacy version.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MinimumDistinctSignatures { get; init; }
+
+    public CompletionRules? BindCompletion(bool allowApprovalWithoutSignatures = false) =>
+        MinimumDistinctSignatures is int minimum ? new(minimum, allowApprovalWithoutSignatures) : null;
+}
 public record RuleEvaluation(Guid Id, int Version, string Name, int Priority, IReadOnlySet<string>? Used);
 
 public record CriterionExplanation(string Key, CriterionOperator Operator, FieldValue[] Expected, FieldValue? Actual, bool Matched);
@@ -25,7 +35,8 @@ public static class Engine
         var available = signers.ToHashSet();
         var selected = matches
             .Select(rule => new RuleEvaluation(rule.Id, rule.Version, rule.Policy.Name, rule.Policy.Priority,
-                rule.Policy.Expression is null ? null : Resolve(rule.Policy.Expression, available, groups).FirstOrDefault()))
+                rule.Policy.Expression is null ? null :
+                    Completion.Evaluate(rule.Policy.Expression, available, groups, rule.BindCompletion())?.Signers.ToHashSet()))
             .ToArray();
 
         return new ApprovalDecision(selected);

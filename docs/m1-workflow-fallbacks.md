@@ -77,8 +77,8 @@ to enumerate all configured paths, including the fallback.
 - **Workflow** runs the selected subtree with the same context and groups.
   Its signatures participate in the owner's ordered, disjoint allocation.
   If that subtree skips, the owner propagates Skip to its parent once.
-- **Skip** propagates the skipped state. A root Skip by itself never satisfies
-  a signature requirement.
+- **Skip** propagates the skipped state. A root Skip must pass the
+  [approval checks](m1-completion.md) before automatic approval is possible.
 - **Error** stops routing with `NoMatch` or `AllChildrenSkipped`.
 
 On No Match is mandatory. A missing collective action is a publication blocker

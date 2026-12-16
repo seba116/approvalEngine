@@ -3,7 +3,8 @@ namespace Approval;
 public static class PolicyValidator
 {
     /// <summary>Checks a rule against its schema and current group memberships before saving or publishing it.</summary>
-    public static void Validate(Policy p, Schema s, IReadOnlyDictionary<string, string[]> groups, bool autonomousWorkflow = false)
+    public static void Validate(Policy p, Schema s, IReadOnlyDictionary<string, string[]> groups,
+        bool autonomousWorkflow = false, CompletionRules? rules = null)
     {
         if (string.IsNullOrWhiteSpace(p.Name))
             throw new ArgumentException("Name required");
@@ -38,10 +39,11 @@ public static class PolicyValidator
             return;
         }
         if (p.Expression is null) throw new ArgumentException("Signature expression required");
-        ValidateExpression(p.Expression, groups);
+        ValidateExpression(p.Expression, groups, rules);
     }
 
-    public static void ValidateExpression(Node expression, IReadOnlyDictionary<string, string[]> groups)
+    public static void ValidateExpression(Node expression, IReadOnlyDictionary<string, string[]> groups,
+        CompletionRules? rules = null)
     {
         // Validate tree limits and signer references before searching for a combination.
         void Check(Node n, int depth)
@@ -73,7 +75,7 @@ public static class PolicyValidator
         Check(expression, 0);
         // Even a valid tree can be impossible if multiple branches need the same signer.
         // Test whether any allocation exists with every configured member available.
-        if (!Engine.Resolve(expression, groups.Values.SelectMany(x => x).ToHashSet(), groups).Any())
+        if (Completion.Evaluate(expression, groups.Values.SelectMany(x => x).ToHashSet(), groups, rules) is null)
             throw new ArgumentException("Unsatisfiable expression");
     }
 }

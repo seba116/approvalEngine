@@ -328,6 +328,8 @@ The [Decision routing guide](docs/m1-decision-routing.md) covers the M1.10 engin
 
 The [workflow fallback guide](docs/m1-workflow-fallbacks.md) explains how to handle an all-skipped Sequence, Parallel or Alternative and resume a fallback without repeating its actions.
 
+The [completion guide](docs/m1-completion.md) explains which signatures count, when an Alternative wins and how concurrent approval and rejection commands are handled.
+
 | Operation | Endpoint |
 | --- | --- |
 | Attach draft workflow | POST /api/approval-requests/workflows/{ruleId}/{version} |

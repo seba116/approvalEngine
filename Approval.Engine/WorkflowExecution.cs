@@ -6,8 +6,9 @@ public enum FallbackTrigger { NoMatch, AllChildrenSkipped }
 public sealed record FallbackActivation(string NodeId, FallbackTrigger Trigger, NoMatchAction Action, string? WorkflowId);
 
 public sealed record WorkflowExecution(IReadOnlyList<WorkflowNodeState> States,
-    IReadOnlyList<WorkflowNode> ActiveSteps, IReadOnlyList<DecisionTrace> Decisions, bool IsComplete)
+    IReadOnlyList<WorkflowNode> ActiveSteps, IReadOnlyList<DecisionTrace> Decisions, CompletionEvidence? Completion)
 {
+    public bool IsComplete => Completion is not null;
     public string? ErrorCode => States[0].ErrorCode;
     public IReadOnlyList<FallbackActivation> Fallbacks { get; internal init; } = [];
 
@@ -32,9 +33,10 @@ public static partial class Workflow
     /// The caller supplies the pinned tree, initial context, membership and committed history.</summary>
     public static WorkflowExecution Restore(WorkflowNode root, IReadOnlyList<WorkflowSignature> history,
         IReadOnlyDictionary<string, string[]> groups, IReadOnlyList<FallbackActivation> recordedFallbacks,
-        IWorkflowContext? context = null, Node? finalRequirement = null, bool closed = false)
+        IWorkflowContext? context = null, Node? finalRequirement = null, bool closed = false,
+        CompletionRules? rules = null)
     {
-        var restored = Evaluate(root, history, groups, context, finalRequirement, closed);
+        var restored = Evaluate(root, history, groups, context, finalRequirement, closed, rules);
         if (restored.FallbacksSince(recordedFallbacks).Count != 0)
             throw new InvalidOperationException("Fallback history is incomplete for this execution.");
         return restored;
@@ -50,12 +52,15 @@ public static partial class Workflow
         private readonly WorkflowNode root;
         private readonly IReadOnlyDictionary<string, string[]> groups;
         private readonly ApprovalContext? context;
+        private readonly CompletionRules? rules;
         private readonly Dictionary<string, DecisionTrace> routes = new(StringComparer.Ordinal);
 
-        internal Execution(WorkflowNode root, IReadOnlyDictionary<string, string[]> groups, IWorkflowContext? input)
+        internal Execution(WorkflowNode root, IReadOnlyDictionary<string, string[]> groups, IWorkflowContext? input,
+            CompletionRules? rules)
         {
             this.root = root;
             this.groups = groups;
+            this.rules = rules;
             if (ValidateTree(root) is not { } schema) return;
             if (input is null || input.Code != schema.Code || input.SchemaVersion != schema.Version)
                 throw new ArgumentException("A Decision requires the exact consuming schema and initial context.", nameof(input));
@@ -68,16 +73,29 @@ public static partial class Workflow
             var approvals = new List<(int Index, WorkflowNode Step)>();
             var decisions = new List<DecisionTrace>();
             var fallbacks = new List<FallbackActivation>();
-            var completed = Visit(root, enter: true).Completed;
-            if (closed) CloseOpen(0);
+            var completion = Complete(Visit(root, enter: true));
+            if (closed || completion is not null) CloseOpen(0);
             var active = approvals.Where(a => states[a.Index].Phase == WorkflowPhase.Active)
                 .Select(a => a.Step).ToArray();
-            bool satisfied = completed is not null && (finalRequirement is null ||
-                Resolve(completed, history, groups).Any(a => Engine.Resolve(finalRequirement, a.Users, groups).Any()));
-            return new(states.AsReadOnly(), Array.AsReadOnly(active), decisions.AsReadOnly(), satisfied)
+            return new(states.AsReadOnly(), Array.AsReadOnly(active), decisions.AsReadOnly(), completion)
             {
                 Fallbacks = fallbacks.AsReadOnly()
             };
+
+            CompletionEvidence? Complete(Subtree tree)
+            {
+                if (tree.State.Phase == WorkflowPhase.Skipped && finalRequirement is null && history.Count == 0)
+                    return Completion.Validate([], rules, [], skippedRoot: true);
+                if (tree.Completed is null) return null;
+                foreach (var allocation in Resolve(tree.Completed, history, groups))
+                {
+                    if (finalRequirement is not null && !Engine.Resolve(finalRequirement, allocation.Users, groups).Any())
+                        continue;
+                    if (Completion.Validate(allocation.Users, rules, allocation.Winners) is { } proof)
+                        return proof;
+                }
+                return null;
+            }
 
             void CloseOpen(int start)
             {
@@ -117,7 +135,10 @@ public static partial class Workflow
                     ? VisitDecision(state, decision)
                     : VisitComposite(state, node);
 
-                if (result.State.Phase is WorkflowPhase.StructurallyComplete or WorkflowPhase.Error)
+                // Legacy versions close siblings locally. Extended versions defer closure
+                // through every ancestor until a complete allocation wins at the root.
+                if (result.State.Phase == WorkflowPhase.Error ||
+                    (rules is null && result.State.Phase == WorkflowPhase.StructurallyComplete))
                     CloseOpen(index + 1);
                 states[index] = result.State;
                 return result;
@@ -180,7 +201,14 @@ public static partial class Workflow
                 foreach (var child in node.Children!)
                 {
                     var subtree = Visit(child, advance);
-                    if (subtree.Completed is not null) completedChildren.Add(subtree.Completed);
+                    if (subtree.Completed is { } projected)
+                    {
+                        // A Decision or fallback projects its chosen subtree. Retain the
+                        // direct branch identity for the winner without renaming any step.
+                        completedChildren.Add(node.Type == WorkflowNodeType.Alternative && child.Id != projected.Id
+                            ? new WorkflowNode(child.Id, WorkflowNodeType.Sequence, Children: [projected])
+                            : projected);
+                    }
                     else if (subtree.State.Phase == WorkflowPhase.Skipped) skipped++;
                     else if (node.Type == WorkflowNodeType.Sequence) advance = false;
                     error ??= subtree.State.ErrorCode;

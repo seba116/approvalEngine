@@ -10,6 +10,7 @@ public interface IApprovalRepository
 {
     Task<List<T>> List<T>(Expression<Func<T, bool>>? predicate = null) where T : class;
     Task<T?> Find<T>(params object[] keys) where T : class;
+    Task<ApprovalRequestRow?> FindRequestForUpdate(Guid id) => Find<ApprovalRequestRow>(id);
     void Add<T>(T row) where T : class;
     void AddRange<T>(IEnumerable<T> rows) where T : class;
     Task SaveChangesAsync();

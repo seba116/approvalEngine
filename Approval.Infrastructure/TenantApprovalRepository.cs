@@ -77,6 +77,12 @@ public sealed class TenantApprovalRepository : IApprovalRepository
         return await db.Set<T>().FindAsync(fullKey);
     }
 
+    public async Task<ApprovalRequestRow?> FindRequestForUpdate(Guid id)
+    {
+        await Ensure();
+        return await RequestReader.ForUpdate(db, Scoped<ApprovalRequestRow>(), tenant, id);
+    }
+
     public async Task<IReadOnlyList<NamedCriteriaSummary>> CriteriaSummariesAsync(Guid? definitionId = null)
     {
         await Ensure();

@@ -24,6 +24,7 @@ public sealed record RequestSnapshot(string Code, int SchemaVersion,
     public IReadOnlyDictionary<string, FieldValue> Context { get; } =
         new ReadOnlyDictionary<string, FieldValue>(new Dictionary<string, FieldValue>(Context, StringComparer.Ordinal));
     public IReadOnlyList<ContextFieldOrigin> ContextProvenance { get; internal init; } = [];
+    internal bool AllowApprovalWithoutSignatures { get; init; }
 }
 public sealed record RequestCommand(Guid CommandId, int ExpectedVersion, string Action, string Actor, string? StepId = null);
 public sealed record RequestView(Guid Id, string ResourceId, string ResourceVersion,
@@ -289,17 +290,19 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
         var groups = (await repository.List<GroupRow>(g => g.Customer == Scope.Customer))
             .ToDictionary(g => g.Id, g => g.GetMembers());
         var definitions = await repository.List<PublishedWorkflowRow>();
-        if (!selected.Any(rule => {
+        var workflows = new List<WorkflowNode>();
+        foreach (var rule in selected)
+        {
             var definition = definitions.SingleOrDefault(d => d.RuleId == rule.Id && d.RuleVersion == rule.Version);
-            return definition is null
-                ? rule.Policy.Expression is not null &&
-                    Engine.Resolve(rule.Policy.Expression, groups.Values.SelectMany(x => x).ToHashSet(), groups).Any()
-                : Workflow.CanComplete(BuildWorkflow(definition.Nodes, rule.Policy.Expression), [], groups, rule.Policy.Expression);
-        })) throw new InvalidOperationException("No selected policy has a feasible approval path");
+            if (definition is not null)
+                workflows.Add(Qualify(BuildWorkflow(definition.Nodes, rule.Policy.Expression), rule.Id, rule.Version));
+        }
+        var snapshot = new RequestSnapshot(context.Code, context.SchemaVersion, context.Values, selected, groups, selection);
+        var start = RequestExecution.Start(snapshot, workflows);
         var row = new ApprovalRequestRow
         {
             Id = Guid.NewGuid(), Customer = Scope.Customer, ResourceId = input.ResourceId, ResourceVersion = input.ResourceVersion,
-            Version = 1, Status = RequestStatus.Pending,
+            Version = 1, Status = start.Status,
             Code = context.Code, SchemaVersion = context.SchemaVersion,
             SelectionJson = System.Text.Json.JsonSerializer.Serialize(selection, ApprovalJson.CreateOptions()),
             Context = context.Values.Select(x => RequestContextRow.From(x.Key, x.Value)).ToList(),
@@ -316,9 +319,9 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
         return row;
     }
 
-    private async Task<ApprovalRequestRow> Find(Guid id)
+    private async Task<ApprovalRequestRow> Find(Guid id, bool forUpdate = false)
     {
-        var row = await repository.Find<ApprovalRequestRow>(id);
+        var row = forUpdate ? await repository.FindRequestForUpdate(id) : await repository.Find<ApprovalRequestRow>(id);
         return row is not null && row.Customer == Scope.Customer ? row :
             throw new KeyNotFoundException("Unknown approval request");
     }
@@ -334,7 +337,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
         Scope.DemandCommand(command.Action);
         command = command with { Actor = Scope.AssertActor(command.Actor) };
         await using var tx = await repository.BeginTransactionAsync();
-        var row = await Find(id);
+        var row = await Find(id, forUpdate: true);
         if (Scope.Secured && !repository.HasTrustedRequestIdentity(row))
             throw new UnauthorizedAccessException("Historical request requires explicit identity reconciliation.");
         await Transition(row, command);
@@ -381,7 +384,7 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
 
     private async Task Transition(ApprovalRequestRow row, RequestCommand command, ContextSource? source = null)
     {
-        var transition = RequestExecution.Decide(await View(row, source), command, Scope.Secured);
+        var transition = RequestExecution.Decide(await View(row, source), command, requireEligibleRejection: true);
         if (transition.IsReplay) return;
 
         row.Events.Add(new RequestEventRow
