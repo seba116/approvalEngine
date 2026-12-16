@@ -1060,6 +1060,11 @@ test('autonomous nested canvas supports moving approvals between branches and pr
   await props.getByRole('button',{name:'Add approval step',exact:true}).click();
   await props.locator('select').nth(1).selectOption('USER');
   await props.locator('select').nth(2).selectOption('Alice');
+  // Keep the source and destination on screen together before pressing the mouse.
+  // Scrolling mid-gesture can prevent Chromium from starting a drag at 720px.
+  await node('Parallel','step-2').locator('..').evaluate(el=>el.scrollIntoView({block:'center'}));
+  await expect(node('Approval','step-3')).toBeInViewport();
+  await expect(canvas.locator('[data-parent="step-4"]')).toBeInViewport();
   await node('Approval','step-3').dragTo(canvas.locator('[data-parent="step-4"]'));
   const alternative=node('Alternative','step-4').locator('..');
   await expect(alternative.locator('.workflow-heading')).toHaveText(['Alternative · step-4','Approval · step-5','Approval · step-3']);

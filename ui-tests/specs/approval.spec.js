@@ -4,6 +4,11 @@ const {
 } = require('@playwright/test');
 const id = (p, s) => p.locator('#' + s);
 
+async function navigate(p, name) {
+  await id(p, 'studioNav').getByRole('button', { name, exact: true }).click();
+  await expect(id(p, 'studioTitle')).toHaveText(name);
+}
+
 async function type(p, code) {
   await id(p, 'type').selectOption({
     label: code + ' v1'
@@ -21,17 +26,21 @@ async function sign(p, ...names) {
 }
 
 async function preview(p) {
-  return JSON.parse(await id(p, 'preview').innerText());
+  const definition = id(p, 'preview');
+  if (!await definition.isVisible()) await p.locator('#simplePolicyPanel summary').click();
+  await expect(definition).toBeVisible();
+  return JSON.parse(await definition.innerText());
 }
 test.beforeEach(async({
   page
 }) => {
-  await page.goto('/index.html');
+  await page.goto('/studio.html');
   await expect(id(page, 'message')).toHaveText('OK');
 });
 test('approval flow controls the rule list and simulator fields', async({
   page: p
 }) => {
+  await navigate(p, 'Approval Policies');
   await expect(id(p, 'type').locator('option')).toHaveCount(2);
   await expect(id(p, 'type').locator('option').filter({
     hasText: 'PAYMENT_VALIDATION v1'
@@ -42,14 +51,17 @@ test('approval flow controls the rule list and simulator fields', async({
   await p.getByLabel('Approval flow').selectOption({ label: 'PAYMENT_VALIDATION v1' });
   await expect(id(p, 'rules')).toContainText('High value EUR');
   await expect(id(p, 'rules')).not.toContainText('High value contract');
+  await navigate(p, 'Simulator');
   await expect(p.locator('[data-key=amount]')).toBeVisible();
   await p.locator('[data-key=amount]').fill('100000');
   await sign(p, 'John');
   await evaluate(p, true);
 
+  await navigate(p, 'Approval Policies');
   await p.getByLabel('Approval flow').selectOption({ label: 'DOCUMENT_SIGNATURE v1' });
   await expect(id(p, 'rules')).toContainText('High value contract');
   await expect(id(p, 'rules')).not.toContainText('High value EUR');
+  await navigate(p, 'Simulator');
   await expect(p.locator('[data-key=contractValue]')).toBeVisible();
   await expect(id(p, 'decision')).toHaveText('');
   await expect(id(p, 'resultDetails')).toBeHidden();
@@ -57,6 +69,7 @@ test('approval flow controls the rule list and simulator fields', async({
 test('payment boundary and high priority cannot fall back', async({
   page: p
 }) => {
+  await navigate(p, 'Simulator');
   await type(p, 'PAYMENT_VALIDATION');
   await p.locator('[data-key=amount]').fill('100000');
   await sign(p, 'John');
@@ -70,6 +83,7 @@ test('payment boundary and high priority cannot fall back', async({
 test('alternative payment path requires distinct signers', async({
   page: p
 }) => {
+  await navigate(p, 'Simulator');
   await type(p, 'PAYMENT_VALIDATION');
   await p.locator('[data-key=amount]').fill('150000');
   await sign(p, 'John', 'Alice');
@@ -80,6 +94,7 @@ test('alternative payment path requires distinct signers', async({
 test('document schema renders typed controls and distinct legal approval', async({
   page: p
 }) => {
+  await navigate(p, 'Simulator');
   await type(p, 'DOCUMENT_SIGNATURE');
   await p.locator('[data-key=documentType]').selectOption('CONTRACT');
   await p.locator('[data-key=contractValue]').fill('750000');
@@ -91,6 +106,7 @@ test('document schema renders typed controls and distinct legal approval', async
 });
 
 test('business test replay preserves numeric, text, and boolean inputs', async({ page: p }) => {
+  await navigate(p, 'Test Cases');
   await type(p, 'DOCUMENT_SIGNATURE');
   await p.locator('[data-key=documentType]').selectOption('CONTRACT');
   await p.locator('[data-key=contractValue]').fill('750000.01');
@@ -106,11 +122,20 @@ test('business test replay preserves numeric, text, and boolean inputs', async({
   const savedCase = id(p, 'testCases').locator('div').filter({ hasText: caseName });
   await expect(savedCase).toBeVisible();
   await p.reload();
+  await navigate(p, 'Regression Tests');
   await savedCase.getByRole('button', { name: 'Load inputs' }).click();
+  await expect(id(p, 'studioTitle')).toHaveText('Test Cases');
+  await expect(p.locator('[data-key=documentType]')).toHaveValue('CONTRACT');
   await expect(p.locator('[data-key=contractValue]')).toHaveValue('750000.01');
   await expect(p.locator('[data-key=legalReview]')).toHaveValue('true');
 
+  for (const actor of ['John', 'David', 'Emma'])
+    await expect(p.locator('#signers input[value="' + actor + '"]')).toBeChecked();
   await savedCase.getByRole('button', { name: 'Run case' }).click();
+  await expect(id(p, 'testSuite')).toBeVisible();
+  await expect(id(p, 'testSuite')).toHaveValue('Typed context');
+  await expect(id(p, 'businessTestResults')).toContainText('1/1 passed');
+  await p.getByText('Technical result details', {exact:true}).click();
   await expect(id(p, 'testResults')).toContainText('1/1 passed');
   const historyEntry = id(p, 'testHistory').locator('div').filter({ hasText: caseName });
   await historyEntry.getByRole('button', { name: 'Details' }).click();
@@ -123,6 +148,7 @@ test('business test replay preserves numeric, text, and boolean inputs', async({
 test('criteria editor changes operators and removes criteria', async({
   page: p
 }) => {
+  await navigate(p, 'Approval Policies');
   await type(p, 'PAYMENT_VALIDATION');
   const row = p.locator('#criteria > div').first();
   await expect(row.locator('select').nth(1).locator('option')).toHaveCount(1);
@@ -156,6 +182,7 @@ test('criteria editor changes operators and removes criteria', async({
 test('recursive expression supports AND OR USER N_OF ALL_OF', async({
   page: p
 }) => {
+  await navigate(p, 'Approval Policies');
   const root = p.locator('#tree > .node');
   await root.locator(':scope > select').first().selectOption('AND');
   await root.locator(':scope > button').filter({
@@ -173,8 +200,10 @@ test('recursive expression supports AND OR USER N_OF ALL_OF', async({
   await b.locator(':scope > select').nth(1).selectOption('Legal');
   await second.locator(':scope > select').nth(1).selectOption('Treasury');
   await second.locator(':scope > input').fill('2');
-  let n = (await preview(p)).expression;
+  const n = (await preview(p)).expression;
   expect(n.type).toBe('AND');
+  expect(n.children[0].type).toBe('OR');
+  expect(n.children[0].children.map(x => x.target)).toEqual(['John','Legal']);
   expect(n.children[0].children.map(x => x.type)).toEqual(['USER', 'ALL_OF']);
   expect(n.children[1]).toMatchObject({
     type: 'N_OF',
@@ -189,6 +218,7 @@ test('recursive expression supports AND OR USER N_OF ALL_OF', async({
 test('invalid rule shows validation feedback', async({
   page: p
 }) => {
+  await navigate(p, 'Approval Policies');
   await id(p, 'name').fill('');
   await id(p, 'saveRule').click();
   await expect(id(p, 'message')).toContainText('Name required');
@@ -197,6 +227,8 @@ test('platform schema and corporate group persist and drive new rule lifecycle',
   page: p
 }) => {
   const code = 'UI_CUSTOM';
+  await id(p, 'newSchema').click();
+  await p.getByText('Advanced JSON', {exact:true}).click();
   await id(p, 'schema').fill(JSON.stringify({
     code,
     version: 1,
@@ -210,10 +242,13 @@ test('platform schema and corporate group persist and drive new rule lifecycle',
   }));
   await id(p, 'saveSchema').click();
   await expect(id(p, 'type').locator('option')).toContainText([code + ' v1']);
+  await navigate(p, 'Groups & signers');
   await id(p, 'groupName').fill('UIReviewers');
   await id(p, 'members').fill('UIAlice, UIBob');
   await id(p, 'saveGroup').click();
   await expect(id(p, 'groups')).toContainText('UIAlice');
+  await expect(id(p, 'groupCards')).toContainText('UIBob');
+  await navigate(p, 'Approval Policies');
   await type(p, code);
   await id(p, 'newRule').click();
   await id(p, 'name').fill('UI approval');
@@ -240,6 +275,7 @@ test('platform schema and corporate group persist and drive new rule lifecycle',
   })).toBeVisible();
   await p.reload();
   await expect(id(p, 'message')).toHaveText('OK');
+  await navigate(p, 'Simulator');
   await type(p, code);
   await sign(p, 'UIAlice');
   await evaluate(p, false);
@@ -247,6 +283,7 @@ test('platform schema and corporate group persist and drive new rule lifecycle',
   await evaluate(p, true);
   await p.locator('[data-key=category]').selectOption('B');
   await evaluate(p, false);
+  await navigate(p, 'Approval Policies');
   await p.locator('#rules > div').filter({
     hasText: 'UI approval v1 — Published'
   }).getByRole('button', {
@@ -260,6 +297,7 @@ test('platform schema and corporate group persist and drive new rule lifecycle',
   await row.getByRole('button', {
     name: 'Publish'
   }).click();
+  await id(p, 'showInactivePolicies').check();
   await expect(p.locator('#rules > div').filter({
     hasText: 'UI approval v1 — Superseded'
   })).toBeVisible();
