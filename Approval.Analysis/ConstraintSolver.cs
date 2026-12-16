@@ -37,8 +37,13 @@ public sealed class SolverResult
             ? new(SolverStatus.Error, reason) : throw new ArgumentOutOfRangeException(nameof(reason));
 }
 
-/// <summary>Require one specific three-valued outcome, including an explicit Unknown.</summary>
-public sealed record CriteriaCondition(CriteriaDefinition Definition, CriteriaUsage Usage, CriteriaTruth Expected);
+/// <summary>Require or exclude one specific outcome of the complete expression.</summary>
+public sealed record CriteriaCondition(CriteriaDefinition Definition, CriteriaUsage Usage, CriteriaTruth Expected)
+{
+    public bool ExcludeExpected { get; init; }
+
+    public bool Accepts(CriteriaTruth actual) => (actual == Expected) != ExcludeExpected;
+}
 
 /// <summary>Find one shared context satisfying all conditions under the same schema version.</summary>
 public sealed class ConstraintProblem

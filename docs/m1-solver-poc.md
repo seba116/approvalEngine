@@ -53,6 +53,8 @@ var result = analysis.Check(schema, [
 Pass validated BooleanTreeV2 definitions for the same consuming schema. Resolve
 published pins with `CriteriaResolver.Resolve` in the caller's scope and pass
 the resulting `Definition`. The service revalidates every root and its usage.
+Set `ExcludeExpected` to accept either of the other two root outcomes.
+See [M1.08 contextual analysis](m1-contextual-analysis.md) for publication findings.
 
 | Result | Meaning |
 | --- | --- |

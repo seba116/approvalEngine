@@ -18,7 +18,8 @@ public static class AnalysisRegistration
             timeout = TimeSpan.FromMilliseconds(ms);
         }
         services.AddKeyedSingleton<IConstraintSolver, Z3ConstraintSolver>("Z3");
-        return services.AddSingleton(sp =>
+        services.AddSingleton(sp =>
             new CriteriaAnalysisService(sp.GetRequiredKeyedService<IConstraintSolver>(provider), timeout));
+        return services.AddSingleton<ContextualCriteriaAnalyzer>();
     }
 }

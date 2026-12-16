@@ -17,12 +17,17 @@ public sealed class CriteriaAnalysisService
     }
 
     public SolverResult Check(CriteriaSchema schema, IReadOnlyList<CriteriaCondition> conditions,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default) => Check(schema, conditions, timeout, cancellationToken);
+
+    internal TimeSpan Timeout => timeout;
+
+    internal SolverResult Check(CriteriaSchema schema, IReadOnlyList<CriteriaCondition> conditions,
+        TimeSpan budget, CancellationToken cancellationToken)
     {
         var clock = Stopwatch.StartNew();
         SolverResult? Stopped() => cancellationToken.IsCancellationRequested
             ? SolverResult.Inconclusive(SolverReason.Cancelled)
-            : clock.Elapsed >= timeout ? SolverResult.Inconclusive(SolverReason.Timeout) : null;
+            : clock.Elapsed >= budget ? SolverResult.Inconclusive(SolverReason.Timeout) : null;
 
         if (Stopped() is { } stopped) return stopped;
         if (schema is null || conditions is null || conditions.Count == 0)
@@ -37,7 +42,7 @@ public sealed class CriteriaAnalysisService
         SolverResult result;
         try
         {
-            result = solver.Solve(new ConstraintProblem(schema, query, fields), timeout - clock.Elapsed, cancellationToken);
+            result = solver.Solve(new ConstraintProblem(schema, query, fields), budget - clock.Elapsed, cancellationToken);
         }
         catch (TimeoutException)
         {
@@ -75,11 +80,11 @@ public sealed class CriteriaAnalysisService
         try
         {
             var evaluation = CriteriaEvaluator.Evaluate(condition.Definition, schema, condition.Usage, witness);
-            return evaluation.Explanation.Result == condition.Expected;
+            return condition.Accepts(evaluation.Explanation.Result);
         }
         catch (IndeterminateCriteriaException error) when (error.Explanation?.Result == CriteriaTruth.Unknown)
         {
-            return condition.Expected == CriteriaTruth.Unknown;
+            return condition.Accepts(CriteriaTruth.Unknown);
         }
         catch (ArgumentException)
         {

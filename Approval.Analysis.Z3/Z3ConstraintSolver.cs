@@ -103,13 +103,14 @@ public sealed class Z3ConstraintSolver : IConstraintSolver
                 CriteriaRoot.Conditional conditional => Visit(conditional.Expression),
                 _ => throw new NotSupportedException()
             };
-            return condition.Expected switch
+            var expected = condition.Expected switch
             {
                 CriteriaTruth.True => truth.True,
                 CriteriaTruth.False => truth.False,
                 CriteriaTruth.Unknown => context.MkNot(context.MkOr(truth.True, truth.False)),
                 _ => throw new NotSupportedException()
             };
+            return condition.ExcludeExpected ? context.MkNot(expected) : expected;
         }
 
         private Truth Visit(CriteriaExpression expression) => expression switch

@@ -35,7 +35,7 @@ public sealed class ExhaustiveConformanceTests : ConstraintConformanceTests
                 if (clock.Elapsed >= timeout) return SolverResult.Inconclusive(SolverReason.Timeout);
                 if (--remaining < 0) return SolverResult.Inconclusive(SolverReason.ResourceLimit);
                 if (index == problem.Fields.Count)
-                    return problem.Conditions.All(c => Replay(problem.Schema, c, values) == c.Expected)
+                    return problem.Conditions.All(c => c.Accepts(Replay(problem.Schema, c, values)))
                         ? SolverResult.Satisfiable(values) : null;
 
                 var field = problem.Fields[index];
@@ -82,7 +82,7 @@ public abstract class ConstraintConformanceTests
         {
             Assert.NotNull(result.Witness);
             foreach (var condition in conditions)
-                Assert.Equal(condition.Expected, Replay(schema, condition, result.Witness));
+                Assert.True(condition.Accepts(Replay(schema, condition, result.Witness)));
         }
         else Assert.Null(result.Witness);
         return result;
@@ -123,6 +123,16 @@ public abstract class ConstraintConformanceTests
     {
         foreach (var target in Enum.GetValues<CriteriaTruth>())
             Check(Flags, target == expected, Condition(X, x), Condition(new Not(X), target));
+    }
+
+    [Theory]
+    [InlineData(True)]
+    [InlineData(False)]
+    [InlineData(Unknown)]
+    public void ExcludingAnOutcomeKeepsTheOtherTwo(CriteriaTruth excluded)
+    {
+        foreach (var target in Enum.GetValues<CriteriaTruth>())
+            Check(Flags, target != excluded, Condition(X, target), Condition(X, excluded) with { ExcludeExpected = true });
     }
 
     [Fact]
