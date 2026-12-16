@@ -3,17 +3,20 @@ namespace Approval.Application;
 /// <summary>Decide a command against a detached request. The caller authorizes the actor and commits the event.</summary>
 internal static class RequestExecution
 {
-    internal sealed record Transition(RequestStatus Status, bool IsReplay = false);
+    internal sealed record Transition(RequestStatus Status, bool IsReplay = false)
+    {
+        internal IReadOnlyList<FallbackActivation> ActivatedFallbacks { get; init; } = [];
+    }
 
     internal static string Prefix(Guid id, int version) => $"{id:N}/{version}/";
 
-    internal static IReadOnlyList<WorkflowNodeState> States(RequestView view)
+    internal static IEnumerable<WorkflowExecution> EvaluateWorkflows(RequestView view)
     {
-        if (view.Workflows is not { Length: > 0 }) return [];
+        if (view.Workflows is not { Length: > 0 }) yield break;
         var history = History(view);
         bool closed = view.Status is not (RequestStatus.Pending or RequestStatus.InProgress);
-        return Array.AsReadOnly(view.Workflows.SelectMany(root =>
-            Workflow.Inspect(root, history, view.Snapshot.Groups, closed, view.Snapshot)).ToArray());
+        foreach (var root in view.Workflows)
+            yield return Workflow.Evaluate(root, history, view.Snapshot.Groups, view.Snapshot, closed: closed);
     }
 
     internal static Transition Decide(RequestView view, RequestCommand command, bool requireEligibleRejection)
@@ -34,7 +37,7 @@ internal static class RequestExecution
 
         return command.Action switch
         {
-            "sign" => new(Sign(view, command)),
+            "sign" => Sign(view, command),
             "reject" when requireEligibleRejection && !CanReject(view, command) =>
                 throw new UnauthorizedAccessException("Actor is not eligible to reject this request."),
             "reject" => new(RequestStatus.Rejected),
@@ -44,7 +47,7 @@ internal static class RequestExecution
         };
     }
 
-    private static RequestStatus Sign(RequestView view, RequestCommand command)
+    private static Transition Sign(RequestView view, RequestCommand command)
     {
         var groups = view.Snapshot.Groups;
         var combinations = Combinations(view).ToArray();
@@ -65,6 +68,7 @@ internal static class RequestExecution
 
         // A routing error in a selected policy cannot be bypassed by signing a tied policy.
         var current = workflows.ToDictionary(root => root.Id, Evaluate, StringComparer.Ordinal);
+        IReadOnlyList<FallbackActivation> activated = [];
 
         if (command.StepId is null)
         {
@@ -81,16 +85,18 @@ internal static class RequestExecution
                 throw new InvalidOperationException("Actor already signed this step");
             history = [.. history, new WorkflowSignature(command.StepId, command.Actor)];
             // Report routing errors at newly reached Decisions before the look-ahead check.
-            var next = current[branch.Id] = Evaluate(branch);
+            var next = Evaluate(branch);
             if (!next.IsComplete && !Workflow.CanComplete(branch, history, groups, Final(branch), view.Snapshot))
                 throw new InvalidOperationException("Signature would leave no feasible completion in this policy");
+            activated = next.FallbacksSince(current[branch.Id].Fallbacks);
+            current[branch.Id] = next;
         }
 
         // Legacy tied policies are independent alternatives. Final requirements still
         // apply to historical workflows attached to a combination expression.
         bool complete = combinations.Any(expr => Engine.Resolve(expr, signers, groups).Any()) ||
             current.Values.Any(result => result.IsComplete);
-        return complete ? RequestStatus.Approved : RequestStatus.InProgress;
+        return new(complete ? RequestStatus.Approved : RequestStatus.InProgress) { ActivatedFallbacks = activated };
     }
 
     private static bool CanReject(RequestView view, RequestCommand command)

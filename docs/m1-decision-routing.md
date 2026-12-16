@@ -94,9 +94,9 @@ the same overlapping thresholds would produce an ambiguity above 100,000.
 ## Scope and verification
 
 M1.10 covers the typed engine and detached request commands. The existing
-HTTP and storage formats still accept the original workflow types. Composite
-fallbacks follow in M1.11. An all-skipped composite currently fails closed
-with `MissingCollectiveFallback`. Approval minima follow in M1.12, persistence
+HTTP and storage formats still accept the original workflow types.
+[Composite fallbacks](m1-workflow-fallbacks.md) handle all-skipped paths
+in the engine. Approval minima follow in M1.12, persistence
 and replay evidence in M1.13, and graphical Decision editing in M1.15.
 
 [DecisionRoutingTests](../tests/DecisionRoutingTests.cs) covers the 54

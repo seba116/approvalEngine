@@ -15,7 +15,7 @@ the solver reason. The service is registered by the opt-in
 | `AnalyzeEntry` | Policies that cannot be selected, ties at the highest matching priority, all-False gaps and Unknown results. |
 | `AnalyzeDecision` | Unreachable branches, local overlaps, equivalent matching conditions, all-False gaps, Unknown during routing and missing fallback configuration. |
 | `AnalyzeParallel` | Branches that can both be selected in different parallel Decisions. Equal caller-supplied requirement keys give a warning about potentially redundant approval requirements. |
-| `AnalyzeCollectiveGap` | A shared context where every normal child explicitly skips. The caller supplies known Skip conditions for children of a Sequence, Parallel or Alternative. |
+| `AnalyzeCollectiveGap` | A shared context where every normal child explicitly skips. Pass a [composite workflow](m1-workflow-fallbacks.md) to derive nested Skip conditions, or supply known Skip conditions directly. |
 
 ## Publication findings
 

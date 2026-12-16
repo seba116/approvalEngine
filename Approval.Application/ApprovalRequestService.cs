@@ -29,7 +29,10 @@ public sealed record RequestCommand(Guid CommandId, int ExpectedVersion, string 
 public sealed record RequestView(Guid Id, string ResourceId, string ResourceVersion,
     int Version, RequestStatus Status, RequestSnapshot Snapshot, RequestEvent[] Events, WorkflowNode[]? Workflows = null)
 {
-    public IReadOnlyList<WorkflowNodeState> WorkflowStates => RequestExecution.States(this);
+    public IReadOnlyList<WorkflowNodeState> WorkflowStates =>
+        Array.AsReadOnly(RequestExecution.EvaluateWorkflows(this).SelectMany(w => w.States).ToArray());
+    public IReadOnlyList<FallbackActivation> Fallbacks =>
+        Array.AsReadOnly(RequestExecution.EvaluateWorkflows(this).SelectMany(w => w.Fallbacks).ToArray());
 }
 
 public sealed class ApprovalRequestRow
@@ -394,6 +397,9 @@ public sealed class ApprovalRequestService(IApprovalRepository repository, Appro
     {
         Id = RequestExecution.Prefix(id, version) + node.Id,
         Children = node.Children?.Select(child => Qualify(child, id, version)).ToArray(),
+        OnAllChildrenSkipped = node.OnAllChildrenSkipped is { Workflow: { } child } collective
+            ? collective with { Workflow = Qualify(child, id, version) }
+            : node.OnAllChildrenSkipped,
         Decision = node.Decision is not { } d ? null : new WorkflowDecision(d.Mode,
             d.Branches.Select(b => b with { Workflow = Qualify(b.Workflow, id, version) }),
             d.OnNoMatch.Workflow is { } fallback

@@ -5,7 +5,14 @@ public enum NoMatchAction { Workflow = 1, Skip, Error }
 
 /// <summary>The branch ID is the ID of its subworkflow root. Conditions are bound before execution.</summary>
 public sealed record DecisionBranch(ResolvedCriteria Condition, WorkflowNode Workflow);
-public sealed record WorkflowFallback(NoMatchAction Kind, WorkflowNode? Workflow = null);
+public sealed record WorkflowFallback(NoMatchAction Kind, WorkflowNode? Workflow = null)
+{
+    internal void Validate()
+    {
+        if (!Enum.IsDefined(Kind) || (Kind == NoMatchAction.Workflow) != (Workflow is not null))
+            throw new ArgumentException("Only a workflow fallback requires a dedicated subworkflow.");
+    }
+}
 
 public sealed class WorkflowDecision
 {
@@ -14,9 +21,7 @@ public sealed class WorkflowDecision
         ArgumentNullException.ThrowIfNull(branches);
         ArgumentNullException.ThrowIfNull(onNoMatch);
         if (!Enum.IsDefined(mode)) throw new ArgumentOutOfRangeException(nameof(mode));
-        if (onNoMatch.Kind is not (NoMatchAction.Workflow or NoMatchAction.Skip or NoMatchAction.Error)
-            || (onNoMatch.Kind == NoMatchAction.Workflow) != (onNoMatch.Workflow is not null))
-            throw new ArgumentException("An explicit On No Match action with the corresponding payload is required.", nameof(onNoMatch));
+        onNoMatch.Validate();
 
         var ordered = branches.Take(13).ToArray();
         if (ordered.Length is 0 or > 12 || ordered.Any(b => b?.Workflow is null || b.Condition?.Usage != CriteriaUsage.InFlow))

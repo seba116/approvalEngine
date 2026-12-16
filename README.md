@@ -326,6 +326,8 @@ The [execution state and initial context guide](docs/m1-workflow-execution.md) d
 
 The [Decision routing guide](docs/m1-decision-routing.md) covers the M1.10 engine, including First Match, Exclusive Match and nested branches. Decision configuration in the HTTP API and Studio follows in later milestones.
 
+The [workflow fallback guide](docs/m1-workflow-fallbacks.md) explains how to handle an all-skipped Sequence, Parallel or Alternative and resume a fallback without repeating its actions.
+
 | Operation | Endpoint |
 | --- | --- |
 | Attach draft workflow | POST /api/approval-requests/workflows/{ruleId}/{version} |

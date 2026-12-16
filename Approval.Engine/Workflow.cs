@@ -6,9 +6,15 @@ public sealed record WorkflowNode(string Id, WorkflowNodeType Type,
     Node? Requirement = null, WorkflowNode[]? Children = null)
 {
     public WorkflowDecision? Decision { get; init; }
+    public WorkflowFallback? OnAllChildrenSkipped { get; init; }
 
-    public IEnumerable<WorkflowNode> Subworkflows() =>
-        Decision is not null ? Decision.Subworkflows() : Children ?? [];
+    /// <summary>Definition order, including a dedicated fallback after all normal children.</summary>
+    public IEnumerable<WorkflowNode> Subworkflows()
+    {
+        if (Decision is not null) return Decision.Subworkflows();
+        var children = Children ?? [];
+        return OnAllChildrenSkipped?.Workflow is { } fallback ? children.Append(fallback) : children;
+    }
 }
 
 public sealed record WorkflowSignature(string StepId, string Signer);
@@ -86,11 +92,21 @@ public static partial class Workflow
     private static CriteriaSchema? ValidateTree(WorkflowNode root)
     {
         CriteriaSchema? schema = null;
+        bool hasFallback = false;
         var ids = new HashSet<string>(StringComparer.Ordinal);
         void Visit(WorkflowNode node, int depth)
         {
             if (depth > 8 || node is null || string.IsNullOrWhiteSpace(node.Id) || !ids.Add(node.Id))
                 throw new ArgumentException("Invalid or duplicate workflow node ID");
+            if (node.OnAllChildrenSkipped is { } fallback)
+            {
+                if (node.Type is not (WorkflowNodeType.Sequence or WorkflowNodeType.Parallel or WorkflowNodeType.Alternative))
+                    throw new ArgumentException("Only composites support On All Children Skipped.");
+                fallback.Validate();
+                hasFallback = true;
+            }
+            if ((hasFallback || schema is not null) && ids.Count > 100)
+                throw new ArgumentException("A workflow with Decisions or fallbacks may contain at most 100 nodes.");
             if (node.Type == WorkflowNodeType.Decision)
             {
                 if (node.Decision is null || node.Requirement is not null || node.Children is { Length: > 0 })
@@ -114,11 +130,9 @@ public static partial class Workflow
             if (!Enum.IsDefined(node.Type) || node.Requirement is not null ||
                 node.Children is not { Length: > 0 and <= 12 })
                 throw new ArgumentException("Invalid composite workflow node");
-            foreach (var child in node.Children) Visit(child, depth + 1);
+            foreach (var child in node.Subworkflows()) Visit(child, depth + 1);
         }
         Visit(root, 0);
-        if (schema is not null && ids.Count > 100)
-            throw new ArgumentException("A workflow with Decisions may contain at most 100 nodes.");
         return schema;
     }
 

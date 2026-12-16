@@ -68,16 +68,8 @@ public sealed class ContextualCriteriaAnalyzer(CriteriaAnalysisService analysis)
             DecisionStrategy.ExclusiveMatch => DecisionMode.ExclusiveMatch,
             _ => throw new ArgumentOutOfRangeException(nameof(node))
         };
-        // Analysis also accepts incomplete drafts. Executable Decisions require an explicit action.
-        var fallback = decision.OnNoMatch.Kind switch
-        {
-            NoMatchAction.Workflow => RoutingFallback.Workflow,
-            NoMatchAction.Skip => RoutingFallback.Skip,
-            NoMatchAction.Error => RoutingFallback.Error,
-            _ => throw new ArgumentOutOfRangeException(nameof(node))
-        };
         return AnalyzeDecision(decision.Branches[0].Condition.Schema,
-            new AnalysisDecision(node.Id, mode, branches, fallback), scope, cancellationToken);
+            new AnalysisDecision(node.Id, mode, branches, Fallback(decision.OnNoMatch)), scope, cancellationToken);
     }
 
     public SemanticAnalysisReport AnalyzeDecision(CriteriaSchema schema, AnalysisDecision decision,
@@ -186,6 +178,33 @@ public sealed class ContextualCriteriaAnalyzer(CriteriaAnalysisService analysis)
         }
         return run.Report();
     }
+
+    /// <summary>Check all normal children of one reachable composite under a common context.</summary>
+    public SemanticAnalysisReport AnalyzeCollectiveGap(WorkflowNode composite,
+        IReadOnlyList<CriteriaCondition>? scope = null, CancellationToken cancellationToken = default)
+    {
+        Workflow.Validate(composite);
+        if (composite.Type is not (WorkflowNodeType.Sequence or WorkflowNodeType.Parallel or WorkflowNodeType.Alternative))
+            throw new ArgumentException("Expected a composite workflow node.", nameof(composite));
+
+        var compiler = new WorkflowSkipConditions();
+        var children = composite.Children!.Select(compiler.Describe).ToArray();
+        // A structurally non-skipping child can rule out a gap without a schema query.
+        if (compiler.Schema is null)
+            return new([new(FindingType.CollectiveGap, FindingCertainty.NoIssueDetected, FindingSeverity.Information,
+                composite.Id, null, SolverResult.Unsatisfiable())], SolverReason.None);
+        return AnalyzeCollectiveGap(compiler.Schema, composite.Id, children,
+            Fallback(composite.OnAllChildrenSkipped), scope, cancellationToken);
+    }
+
+    private static RoutingFallback Fallback(WorkflowFallback? action) => action?.Kind switch
+    {
+        null => RoutingFallback.Missing,
+        NoMatchAction.Workflow => RoutingFallback.Workflow,
+        NoMatchAction.Skip => RoutingFallback.Skip,
+        NoMatchAction.Error => RoutingFallback.Error,
+        _ => throw new ArgumentOutOfRangeException(nameof(action))
+    };
 
     public SemanticAnalysisReport AnalyzeCollectiveGap(CriteriaSchema schema, string id,
         IReadOnlyList<CollectiveChild> children, RoutingFallback onAllChildrenSkipped,
