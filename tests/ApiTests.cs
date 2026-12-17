@@ -278,6 +278,66 @@ public class ApiTests
     }
 
     [Fact]
+    public async Task WorkflowLabelsAreVersionedWithoutChangingStepIdentityOrHistoricalReplay()
+    {
+        using var host = new Host();
+        using var client = host.CreateClient();
+        const string code = "PAYMENT_VALIDATION";
+        var criteria = new[] { new { key = "amount", op = "BETWEEN", values = new[] { 0, 100000 } } };
+        Task<HttpResponseMessage> Save(Guid? id, string? label)
+        {
+            var step = new { id = "step-1", type = "Approval", label, requirement = new { type = "USER", target = "Alice" } };
+            var root = new { id = "root", type = "Sequence", children = new[] { step } };
+            return client.PostAsJsonAsync("/api/rules", new {
+                id, code, schemaVersion = 1, actor = "Maker", policy = new { name = "Review", priority = 100, criteria },
+                executionDocument = JsonSerializer.Serialize(new { version = 1, root })
+            });
+        }
+
+        const string initialLabel = "Trésorerie · Alice";
+        using var first = await Save(null, initialLabel);
+        first.EnsureSuccessStatusCode();
+        var id = (await first.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("id").GetGuid();
+        (await client.PostAsJsonAsync($"/api/rules/{id}/1/publish", new { name = "Checker" })).EnsureSuccessStatusCode();
+        using var start = await client.PostAsJsonAsync("/api/approval-requests", new {
+            code, schemaVersion = 1, actor = "Maker", resourceId = "invoice", resourceVersion = "1",
+            context = new { amount = 100, currency = "EUR" }
+        });
+        start.EnsureSuccessStatusCode();
+        var request = await start.Content.ReadFromJsonAsync<JsonElement>();
+        var stepId = $"{id:N}/1/step-1";
+        Assert.Equal(stepId, Assert.Single(request.GetProperty("activeStepIds").EnumerateArray()).GetString());
+
+        foreach (var invalid in new[] { "", "   ", new string('x', 81) })
+        {
+            using var refused = await Save(id, invalid);
+            Assert.Equal(HttpStatusCode.BadRequest, refused.StatusCode);
+        }
+        var revisedLabel = new string('x', 80);
+        using var revised = await Save(id, revisedLabel);
+        revised.EnsureSuccessStatusCode();
+        using var cleared = await Save(id, null);
+        cleared.EnsureSuccessStatusCode();
+        var rules = await client.GetFromJsonAsync<JsonElement>("/api/rules");
+        var versions = rules.EnumerateArray().Where(r => r.GetProperty("id").GetGuid() == id)
+            .ToDictionary(r => r.GetProperty("version").GetInt32(), r =>
+                JsonElement.Parse(r.GetProperty("executionDocument").GetString()!).GetProperty("root"));
+        Assert.Equal(3, versions.Count);
+        Assert.All(versions.Values, root => {
+            Assert.False(root.TryGetProperty("label", out _));
+            Assert.Equal("step-1", root.GetProperty("children")[0].GetProperty("id").GetString());
+        });
+        Assert.Equal(initialLabel, versions[1].GetProperty("children")[0].GetProperty("label").GetString());
+        Assert.Equal(revisedLabel, versions[2].GetProperty("children")[0].GetProperty("label").GetString());
+        Assert.False(versions[3].GetProperty("children")[0].TryGetProperty("label", out _));
+
+        using var replay = await client.PostAsync("/api/approval-requests/" + request.GetProperty("id") + "/replay", null);
+        replay.EnsureSuccessStatusCode();
+        var historical = await replay.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal(stepId, Assert.Single(historical.GetProperty("activeStepIds").EnumerateArray()).GetString());
+    }
+
+    [Fact]
     public async Task OpenApiExposesTheSimulationContextValueSchema()
     {
         using var h = new Host();

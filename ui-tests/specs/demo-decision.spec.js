@@ -28,7 +28,7 @@ test('Demo routes an existing approval by amount and reopens the saved Decision 
   await page.locator('#designPolicyWorkflow').click();
   const props = page.locator('#studioProperties'), canvas = page.locator('#workflowTree');
   const branch = page.locator('#branchEditors');
-  await props.locator('select').first().selectOption('Parallel');
+  await props.getByRole('radio', {name:'Parallel', exact:true}).check();
   await canvas.getByRole('button', {name:'Approval · step-1'}).click();
   await page.locator('#studioPalette').getByRole('button', {name:/^Decision/}).click();
   await expect(branch.locator('option[value="reference"]')).toHaveCount(0);
@@ -40,6 +40,7 @@ test('Demo routes an existing approval by amount and reopens the saved Decision 
   await expect(props.getByLabel('Required signatures')).toHaveValue('1');
   await props.getByLabel('Signer group').selectOption('Treasury');
 
+  await page.locator('#workflowValidate').click();
   for (const [amount, active] of [[49999.99,'step-3'], [50000,'step-3'], [50000.01,'step-1']]) {
     await page.locator('#routeContext').fill(JSON.stringify({amount}));
     await page.locator('#previewRoute').click();
@@ -47,6 +48,7 @@ test('Demo routes an existing approval by amount and reopens the saved Decision 
       .getByRole('button', {name:/Select step step-[13]$/});
     await expect(approvals).toHaveText([active]);
   }
+  await page.locator('#workflowSave').click();
   await page.locator('#savePlan').click();
   await expect(page.locator('#planSaved')).toContainText('Saved draft v1');
   await openPolicies();

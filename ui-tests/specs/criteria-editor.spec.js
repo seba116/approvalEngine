@@ -213,11 +213,13 @@ test('In-Flow uses the same model and preserves workflow and fallback on revisio
   await button(guard,'Validate criteria').click();
   await expect(guard.getByRole('status')).toContainText('Checked');
   expect(calls.find(c=>c.path==='criteria/analyze').body.usage).toBe('inFlow');
+  await page.locator('#workflowSave').click();
   await page.locator('#saveWorkflow').click();
   await button(page,'Load as new version').click();
   const branch = page.locator('#branchEditors');
   await expect(branch.getByLabel('Published definition')).toHaveValue(id+'/1');
   await type(branch,'1').selectOption('not');
+  await page.locator('#workflowSave').click();
   await page.locator('#savePlan').click();
   await expect(button(page,'Load as new version')).toHaveCount(2);
   const [a,b] = calls.filter(c=>c.path==='rules' && c.method==='POST').map(c=>JSON.parse(c.body.executionDocument));
@@ -266,6 +268,7 @@ test('Legacy AND stays flat until converted and a nested revision preserves its 
   const inner = page.getByRole('group',{name:/inner · ExclusiveMatch/});
   await expect(inner.getByLabel('Published definition')).toHaveValue(id+'/1');
   await type(inner,'1').selectOption('not');
+  await page.locator('#workflowSave').click();
   await page.locator('#savePlan').click();
   await expect(button(page,'Load as new version')).toHaveCount(3);
   const post = calls.find(c=>c.method==='POST' && c.path==='rules');
@@ -300,12 +303,14 @@ test('Decision keyboard reorder keeps branch conditions, IDs and requirements to
   await button(canvas,'Decision · step-1').click();
   await props.getByLabel('Strategy').selectOption('ExclusiveMatch');
   await page.locator('#workflowMinimum').fill('0');
+  await page.locator('#workflowSave').click();
   await save.click();
   await expect(page.locator('#planSaved')).toContainText('Saved draft v1');
   await button(page,'Load as new version').click();
   await expect(props.getByLabel('Strategy')).toHaveValue('ExclusiveMatch');
   await expect(branches.getByLabel('Value 1').last()).toHaveValue('9007199254740993.25');
   await expect(page.locator('#workflowMinimum')).toHaveValue('0');
+  await page.locator('#workflowSave').click();
   await save.click();
   await expect(page.locator('#planSaved')).toContainText('Saved draft v2');
   const docs = calls.filter(c => c.method==='POST' && c.path==='rules').map(c=>c.body.executionDocument);
@@ -333,6 +338,7 @@ test('Nested editing distinguishes collective backup from Decision Skip and pres
   page.once('dialog',d=>d.dismiss());
   await props.getByLabel('On All Children Skipped').selectOption('Skip');
   await expect(props.getByLabel('On All Children Skipped')).toHaveValue('Workflow');
+  await page.locator('#workflowSave').click();
   await save.click();
   await button(page,'Load as new version').click();
   await expect(button(canvas,'Decision · step-4')).toBeVisible();
@@ -347,10 +353,14 @@ test('Nested editing distinguishes collective backup from Decision Skip and pres
 });
 
 test('Route preview shows server findings and ambiguity, discards late results and keeps pending JSON', async ({page}) => {
-  let release;
+  let release, staticChecks = 0;
   const delayed = new Promise(resolve => release = resolve);
   const {calls,errors} = await setup(page,{inspect:async (r,body) => {
-    if (!body.context) await delayed;
+    // The first static check runs on entry. Hold the manual recheck until the user edits again.
+    if (!body.context) {
+      if (++staticChecks === 1) return r.fulfill({json:{...report,effectiveMinimum:1,nodes:[]}});
+      await delayed;
+    }
     return r.fulfill({json:{...report, effectiveMinimum:1,blocksPublication:true,
       findings:[{kind:'Overlap',certainty:'Proven',severity:'BlockPublication',subject:'root',related:'step-2',witness:{amount:4}}],
       outcome:'AmbiguousDecision',nodes:[{id:'step-1',phase:'Error',selection:'NotApplicable',decision:'Ambiguous'}]}});
@@ -361,17 +371,20 @@ test('Route preview shows server findings and ambiguity, discards late results a
   await branches.getByLabel('Value 1').fill('1');
   await button(props,'Add branch').click();
   await branches.getByLabel('Value 1').last().fill('0');
+  await page.locator('#workflowValidate').click();
+  await expect(page.locator('#routeStatus')).toContainText('Checked by the server');
   await page.locator('#routeContext').fill('{"amount":9007199254740993.25}');
   await page.locator('#previewRoute').click();
   await expect(page.locator('#routeStatus')).toContainText('Publication blocked');
   await expect(page.locator('#routeResults')).toContainText('Ambiguous Decision');
   await expect(page.locator('#routeResults')).toContainText('Overlap · Proven');
-  const request = calls.find(c=>c.path==='workflows/inspect');
+  const request = calls.find(c=>c.path==='workflows/inspect' && c.body.context);
   expect(request.raw).toContain('9007199254740993.25');
   expect(request.headers['x-approval-tenant']).toEqual(tenant);
   await expect(save).toBeEnabled();
   await page.locator('#checkWorkflow').click();
-  await expect.poll(()=>calls.filter(c=>c.path==='workflows/inspect').length).toBe(2);
+  await expect.poll(()=>staticChecks).toBe(2);
+  await page.locator('#workflowDesign').click();
   await button(branches,'Structured').last().click();
   await branches.getByLabel('Criteria JSON').last().fill('{');
   await button(props,'Move up').click();
@@ -400,10 +413,10 @@ test('Routing validation without simulation grant never submits a sample context
   const {calls,errors} = await setup(page,{permissions:['ReadSchema','ReadPolicy','ReadGroup','EditPolicy'],
     inspect:r=>r.fulfill({json:{...report,nodes:[],effectiveMinimum:1,incompleteReason:'Timeout'}})});
   const {props,branches} = await newDecision(page);
-  await expect(page.locator('#previewRoute')).toBeHidden();
   await props.getByLabel('On No Match').selectOption('Workflow');
   await branches.getByLabel('Value 1').fill('2');
-  await page.locator('#checkWorkflow').click();
+  await page.locator('#workflowValidate').click();
+  await expect(page.locator('#previewRoute')).toBeHidden();
   await expect(page.locator('#routeStatus')).toContainText('Analysis incomplete · Timeout');
   expect(calls.find(c=>c.path==='workflows/inspect').body.context).toBeUndefined();
   expect(errors).toEqual([]);

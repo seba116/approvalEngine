@@ -47,6 +47,11 @@ V2 document under `entry` and leave `policy.criteria` empty. An unordered policy
 `policy.expression` and omits the document's root. An autonomous workflow
 provides a root and omits `policy.expression`.
 
+Each workflow node can carry an optional `label` for display in Studio.
+Use nonblank text of up to 80 UTF-16 code units. Omit the label to display
+the node ID. Labels are stored with the draft version. Signatures, routing
+and replay continue to use the node ID.
+
 The following is the **content of the string** for a secure tenant with a
 numeric amount field, V2 permission for GT and a Finance group containing
 eligible principal IDs. Serialize the object once when setting
@@ -69,6 +74,7 @@ eligible principal IDs. Serialize the object once when setting
         },
         "workflow": {
           "id": "high",
+          "label": "Large payment review",
           "type": "Approval",
           "requirement": { "type": "N_OF", "target": "Finance", "n": 2 }
         }

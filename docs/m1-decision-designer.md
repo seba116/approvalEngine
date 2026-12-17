@@ -4,6 +4,37 @@ A maker can change a workflow, test its initial route and save a new draft.
 A separate checker publishes the saved version. The server verifies the
 workflow again at publication.
 
+## Work through a draft
+
+Select **Workflow · ordered or parallel** under **Approval Policies**.
+The same three steps apply to workflows with or without a Decision.
+
+1. **Design** is the editing step. Select a heading to change the step label,
+   type, signature requirements or routing. The label is optional and can
+   contain up to 80 characters. Clearing it restores the generated ID on the
+   canvas. Renaming a step keeps its ID and all historical versions.
+2. **Validate** displays the workflow and signatures in read-only mode and
+   checks the current draft automatically. To test a request, enter its
+   context and choose **Preview route**. Use **Back to design** to resume
+   editing the selected step. Studio keeps the sample input and clears the
+   previous results when you return to editing.
+3. **Save draft** shows the entry criteria, workflow and latest check result.
+   Going straight to this step shows a reminder if you skipped validation.
+   Only **Save workflow draft** creates a version. Publication requires a
+   separate action in **Rule versions**.
+
+**Node type** shows the possible choices together. A group that contains
+steps cannot become an Approval because an Approval has no children.
+For a group with one child, select the group and choose **Keep only child**
+to remove the wrapper and preserve the child and its signature rules.
+Review the confirmation first. Removing a Decision this way also removes
+its condition and fallback.
+
+Use the actions in **Properties** or right-click a step. With a step heading
+focused, **↑** and **↓** reorder siblings, **Delete** asks for confirmation
+and **Shift+F10** opens the same menu. **Escape** closes it. A branch moves
+with its condition. These shortcuts leave text and numeric fields alone.
+
 ## Try a Decision in Demo
 
 Start the [local demo](../README.md#run-locally). Keep your existing demo
@@ -20,10 +51,10 @@ database. On the seeded payment schema, try the following in a new draft.
 3. Keep **First Match**. In **Branch 1 · Edit condition** set **Amount EUR**,
    **GT**, **50000**. Select the Decision heading and set **On No Match** to
    **Workflow**. Select the new approval in that section and choose **Treasury**.
-4. In **Preview route**, try `{"amount":50000,"currency":"EUR"}` and then
+4. Choose **Validate**. In **Preview route**, try `{"amount":50000,"currency":"EUR"}` and then
    `{"amount":50000.01,"currency":"EUR"}`. Only the Treasury approval is
    active at the threshold. Only CEO is active above it.
-5. Choose **Save workflow draft**. Use **Load as new version** to edit it or
+5. Choose **Review draft**, then **Save workflow draft**. Use **Load as new version** to edit it or
    **Open in simulator** to try signatures without publishing.
 
 Demo uses flat Entry criteria and inline V2 conditions. The server supplies
@@ -42,8 +73,8 @@ the local setup above provides the schema and groups.
 1. Open **Approval Policies**, choose the schema and create a rule or use
    **Load as new version**. Set the name, priority and Entry criteria.
 2. Select **Workflow · ordered or parallel**. With an approval selected, choose
-   **Decision** in the palette to make that approval the first branch. Use
-   **Design routing** to keep an existing tree intact and edit it on this canvas.
+   **Decision** in the palette to make that approval the first branch.
+   To route an entire group, select it and choose **Decision** under **Node type**.
    A single In-Flow guard becomes an editable First Match Decision.
 3. Select the Decision heading. Choose **First Match** to take the first true
    branch, or **Exclusive Match** to require at most one true branch.
@@ -76,7 +107,7 @@ the local setup above provides the schema and groups.
 
 ## Check a draft before publication
 
-**Validate workflow** checks the unsaved tree, signature requirements,
+Entering **Validate** or choosing **Validate workflow** checks the unsaved tree, signature requirements,
 pinned references, Entry scope and ordered branch conditions. A proven
 overlap in First Match warns about order. A proven exclusive overlap,
 identical conditions, unreachable branches or a proven collective gap with
@@ -117,6 +148,9 @@ includes `blocksPublication`, `incompleteReason`, `findings`, `effectiveMinimum`
 and `nodes`, plus the preview outcome and feasibility when available.
 The [OpenAPI document](../contracts/approval.openapi.yaml) defines the wire format.
 
+- [Step controls](../ui-tests/specs/workflow-actions.spec.js) and
+  [draft stages](../ui-tests/specs/workflow-steps.spec.js) cover the inspector,
+  keyboard and menu actions, read-only review, validation and label persistence.
 - [Demo HTTP tests](../tests/ApiTests.cs) and a [browser test](../ui-tests/specs/demo-decision.spec.js)
   cover inline conditions, routing thresholds, saving and catalogue isolation.
 - [Secure HTTP tests](../tests/SecuredDecisionDesignerTests.cs) exercise

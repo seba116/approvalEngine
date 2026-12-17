@@ -2,6 +2,7 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Generic Approval Engine</title>
     <link rel="stylesheet" href="criteria-editor.css">
     <script src="criteria-editor.js"></script>
@@ -103,7 +104,8 @@
       .workflow-dropzone{border:1px dashed #9aaecb;border-radius:7px;padding:8px;text-align:center;color:#526784;font-size:12px;margin-top:8px;background:#ffffffa8}.workflow-dropzone.drop-active,.workflow-heading.drop-active{outline:2px solid #3268df;background:#e3edff}.workflow-heading[draggable=true]{cursor:grab}.workflow-heading{font-weight:650;text-align:left;max-width:100%;overflow-wrap:anywhere}
       .workflow-feedback{color:#a12727;font-size:14px}
       .signature-member.signed{background:#e5f6ea;border-color:#78bba5;color:#17643c}
-      [hidden]{display:none!important}\n      .policy-modes{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.policy-modes button[aria-pressed=true]{background:#214b83;color:white}.policy-modes button{padding:10px 16px} #directWorkflowHost .workflow-workspace{margin-top:16px}
+      [hidden]{display:none!important}
+      .policy-modes{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.policy-modes button[aria-pressed=true]{background:#214b83;color:white}.policy-modes button{padding:10px 16px} #directWorkflowHost .workflow-workspace{margin-top:16px}
       /* Expanded designer keeps the canvas and signature inspector side by side. */
       #directWorkflowHost .workflow-workspace{grid-template-columns: minmax(120px,145px) minmax(0,1fr) minmax(240px,300px);gap:12px}
       #directWorkflowHost .studio-canvas{padding:12px;overflow:auto}
@@ -127,6 +129,10 @@
 #signers{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:4px 12px;max-height:180px;overflow:auto;padding:8px;border:1px solid #d5dbe5;border-radius:8px;margin:8px 0}#signers label{margin:0;overflow-wrap:anywhere}#workflowRunHistory pre{max-height:420px;overflow:auto}.group-card{min-width:0;overflow-wrap:anywhere}.designer-expanded #expandDesigner{position:sticky;top:8px;z-index:5}
 .policy-status{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;vertical-align:middle;margin:0 6px;background:#e5e7eb;color:#374151}.policy-status[data-status="Draft"]{background:#fef3c7;color:#92400e}.policy-status[data-status="Published"]{background:#dcfce7;color:#166534}.policy-status[data-status="Retired"]{background:#fee2e2;color:#991b1b}
 </style>
+    <link rel="stylesheet" href="workflow-actions.css">
+    <link rel="stylesheet" href="workflow-steps.css">
+    <script src="workflow-actions.js"></script>
+    <script src="workflow-steps.js"></script>
   </head>
   <body><nav class='studio-nav' aria-label='Studio navigation'><h2>Approval Engine</h2><div id='studioNav'></div></nav><main class='studio-main'>
     <h1 id='studioTitle'>Approval Studio</h1>
@@ -157,6 +163,7 @@
     </section>
     <section>
       <h2>Approval Policy Designer</h2>
+      <div id="policyFields">
       <h3>1 · Policy identity</h3>
       <label>Policy name <input id="name"></label>
       <label>Priority <input id="priority" type="number" value="0"></label>
@@ -171,30 +178,65 @@
       <div class="policy-modes"><button id="simplePolicyMode" aria-pressed="true">Combination rule · unordered</button><button id="designPolicyWorkflow" aria-pressed="false">Workflow · ordered or parallel</button></div>
       <div id="simplePolicyPanel"><p>Define who must sign, without an imposed order.</p>
         <p id="attachmentNotice" role="status" hidden>The source version has an attached workflow. Saving copies the combination rule only. Use <strong>Configure order</strong> on the new draft to attach its workflow before publishing.</p><div id="tree"></div><button id="saveRule">Save draft</button><details><summary>Definition preview</summary><pre id="preview"></pre></details></div>
-      <button id="addGuard" hidden>Add In-Flow condition</button>
-      <div id="guardBox" hidden>
-        <p>Run the workflow when this condition matches. No match stops execution with an error.</p>
-        <div id="guardEditor"></div>
-        <button id="removeGuard">Remove In-Flow condition</button>
       </div>
-      <button id="designRouting" hidden>Design routing</button>
-      <button id="expandDesigner" hidden aria-pressed="false">Expand designer</button><div id="directWorkflowHost"></div>
-      <div id="advancedWorkflow" hidden>
-        <div id="branchEditors"></div>
-        <div id="workflowInspection">
-          <h3>4 · Check routing</h3>
-          <label>Minimum distinct signatures <input id="workflowMinimum" type="number" min="0" step="1"></label>
-          <button id="checkWorkflow">Validate workflow</button>
-          <div id="routeSample">
-            <label>Preview context (JSON object)<textarea id="routeContext" rows="3" placeholder="{}" spellcheck="false"></textarea></label>
-            <button id="previewRoute">Preview route</button>
-            <span class="muted">Initial state only. No signatures or requests are created.</span>
-          </div>
-          <p id="routeStatus" role="status"></p>
-          <div id="routeResults"></div>
+      <div id="workflowStages" hidden>
+        <div class="workflow-bar">
+          <nav aria-label="Workflow steps">
+            <button id="workflowDesign" aria-current="step"><span>1</span> Design</button>
+            <button id="workflowValidate"><span>2</span> Validate</button>
+            <button id="workflowSave"><span>3</span> Save draft</button>
+          </nav>
+          <button id="expandDesigner" aria-pressed="false">Expand designer</button>
         </div>
-        <button id="savePlan">Save workflow draft</button>
-        <span id="planSaved" role="status"></span>
+        <div id="workflowEdit">
+          <div class="workflow-settings">
+            <label>Minimum distinct signatures <input id="workflowMinimum" type="number" min="0" step="1" value="1" required></label>
+            <button id="addGuard" hidden>Add In-Flow condition</button>
+          </div>
+          <div id="guardBox" hidden>
+            <p>Run the workflow when this condition matches. No match stops execution with an error.</p>
+            <div id="guardEditor"></div>
+            <button id="removeGuard">Remove In-Flow condition</button>
+          </div>
+          <div id="directWorkflowHost"></div>
+          <div id="advancedWorkflow" hidden><div id="branchEditors"></div></div>
+          <div class="workflow-buttons"><button class="workflow-next" id="toValidation">Continue to validation →</button></div>
+        </div>
+        <div id="workflowReview" hidden>
+          <div class="workflow-review-head">
+            <div><strong id="reviewName"></strong><p id="reviewScope"></p><p id="reviewEntry"></p></div>
+            <span>Read-only</span>
+          </div>
+          <div class="workflow-review-grid">
+            <div class="studio-canvas" id="reviewTree" aria-label="Workflow overview"></div>
+            <div class="review-tools">
+              <div id="workflowInspection">
+                <h3>Validate the workflow</h3>
+                <p id="routeStatus" role="status"></p>
+                <button id="checkWorkflow">Validate workflow</button>
+                <div id="routeSample">
+                  <label>Preview context (JSON object)<textarea id="routeContext" rows="3" placeholder="{}" spellcheck="false" aria-describedby="contextHint"></textarea></label>
+                  <p class="muted" id="contextHint"></p>
+                  <button id="previewRoute">Preview route</button>
+                  <p class="muted">Preview the initial route without creating requests or signatures.</p>
+                </div>
+                <div id="routeResults" aria-live="polite"></div>
+              </div>
+              <div id="savePanel" hidden>
+                <h3>Review and save</h3>
+                <p id="reviewCheck"></p>
+                <p id="reviewIssue" role="alert"></p>
+                <p>Saving creates a draft version. A separate checker publishes it from Rule versions.</p>
+                <button id="savePlan">Save workflow draft</button>
+                <p id="planSaved" role="status"></p>
+              </div>
+              <div class="workflow-buttons">
+                <button id="backToDesign">← Back to design</button>
+                <button class="workflow-next" id="toSave">Review draft →</button>
+              </div>
+            </div>
+          </div>
+        </div>
       </div>
       <button id="newRule">New rule</button>
     </section>
@@ -809,34 +851,22 @@
         renderCriteria()
       };
       async function savePolicy(workflow) {
-        const revision = criteriaStudio.policyRevision, designer = criteriaStudio.designer;
+        const revision = criteriaStudio.policyRevision, designer = criteriaStudio.designer, draft = directWorkflowPolicy;
         const executionDocument = criteriaStudio.execution(workflow);
         const saved = await api('rules', 'POST', {
           id:editing, code:current().code, schemaVersion:current().version,
           policy:policy(), actor:$('maker').value, executionDocument,
           workflow:workflow && !executionDocument ? workflowRows() : undefined
         });
-        if (designer === criteriaStudio.designer) {
-          if (designer) editing = saved.id;
+        if (draft === directWorkflowPolicy && designer === criteriaStudio.designer) {
+          if (designer || workflow) editing = saved.id;
           if (revision === criteriaStudio.policyRevision) criteriaStudio.policyRevision = 0;
         }
         await refresh();
         return saved;
       }
       $('saveRule').onclick = () => run(() => savePolicy());
-      $('savePlan').onclick = () => run(async () => {
-        const designer = criteriaStudio.designer;
-        designer.saving = true;
-        designer.validate();
-        try {
-          const saved = await savePolicy();
-          if (designer === criteriaStudio.designer && !criteriaStudio.policyRevision)
-            $('planSaved').textContent = 'Saved draft v' + saved.version + ' · publish from Rule versions.';
-        } finally {
-          designer.saving = false;
-          if (designer === criteriaStudio.designer) designer.validate();
-        }
-      });
+      $('savePlan').onclick = () => run(() => workflowSteps.save());
       $('newRule').onclick = () => {
         if(!criteriaStudio.canReplacePolicy())return;
         criteriaStudio.reset();
@@ -1185,7 +1215,7 @@
       function workflowRows() {
         const rows = [];
         function visit(n, parentId, position) {
-          rows.push({id:n.id, parentId, position, type:n.type,
+          rows.push({id:n.id, label:n.label, parentId, position, type:n.type,
             expressionPath:!directWorkflowPolicy && n.type === 'Approval' ? n.expressionPath : null,
             requirement:directWorkflowPolicy && n.type === 'Approval' ? n.requirement : undefined});
           (n.children || []).forEach((c,i) => visit(c,n.id,i));
@@ -1224,7 +1254,8 @@
 
       function defaultWorkflowRequirement(){return {type:'N_OF',target:Object.keys(groups)[0],n:1};}
       function editWorkflowRequirement(n,host,remove){
-        renderSignatureCombination(n,host,{redraw:renderWorkflow,changed:renderWorkflow,addLabel:'Add requirement',removeLabel:'Remove requirement'},remove);
+        const update = () => { workflowEdited(); renderWorkflow(); };
+        renderSignatureCombination(n,host,{redraw:update,changed:update,addLabel:'Add requirement',removeLabel:'Remove requirement'},remove);
       }
       $('simplePolicyMode').onclick=()=>{directWorkflowPolicy=null;setPolicyMode(false);};
       $('expandDesigner').onclick=()=>{const expanded=document.body.classList.toggle('designer-expanded');$('expandDesigner').setAttribute('aria-pressed',String(expanded));$('expandDesigner').textContent=expanded?'Restore navigation':'Expand designer';};
@@ -1235,6 +1266,7 @@
         $('simplePolicyMode').setAttribute('aria-pressed',String(!workflow));
         $('designPolicyWorkflow').setAttribute('aria-pressed',String(workflow));
         const editor=$('workflowEditor');
+        workflowSteps.attach(workflow);
         $('legacyWorkflowDetails').closest('section').hidden=workflow||$('studioTitle').textContent!=='Approval Policies';
         if(workflow){$('directWorkflowHost').append(editor);$('saveWorkflow').textContent='Save workflow draft';}
         else{$('legacyWorkflowPicker').after(editor);$('saveWorkflow').textContent='Attach workflow to draft';}
@@ -1278,15 +1310,41 @@
         let selected=workflowRoot;
         function find(n){if(n.id===studioSelected)return n;for(const c of n.children||[]){const result=find(c);if(result)return result;}}
         selected=find(workflowRoot)||workflowRoot;
+        function selectStep(id, edited = false) {
+          studioSelected = id;
+          if (directWorkflowPolicy && edited) workflowEdited();
+          renderWorkflow();
+          if (directWorkflowPolicy) host.querySelector('.workflow-heading[aria-pressed=true]')?.focus({preventScroll:true});
+        }
         function add(n,kind){
-          if(n.type==='Approval')return;
+          if(n.type==='Approval'||(directWorkflowPolicy && workflowReadOnly()))return;
           const child={id:'step-'+(++workflowCounter),type:kind,expressionPath:kind==='Approval'?'':undefined,children:kind==='Approval'?undefined:[]};
           if(kind==='Approval'&&directWorkflowPolicy)child.requirement=defaultWorkflowRequirement();
-          (n.children ||= []).push(child);studioSelected=child.id;renderWorkflow();
+          (n.children ||= []).push(child);selectStep(child.id, true);
+        }
+        function changeType(type) {
+          if (type === 'Decision') return criteriaStudio.startDesigner(selected.id);
+          if (type === 'Approval') {
+            delete selected.children;
+            selected.requirement = defaultWorkflowRequirement();
+          } else if (selected.type === 'Approval') {
+            // Keep the approval's name and signature rule on the child.
+            selected.children = [{...selected, id:'step-' + ++workflowCounter}];
+            delete selected.label;
+            delete selected.requirement;
+            delete selected.expressionPath;
+          }
+          selected.type = type;
+          selectStep(selected.id, true);
         }
         const palette=$('studioPalette');palette.replaceChildren();
+        const wrapApproval = directWorkflowPolicy && selected.type === 'Approval';
+        $('paletteHelp').textContent = wrapApproval
+          ? 'Choose a group to keep this approval as its first step.'
+          : 'Select a group to add a child. Drag a block onto a group to insert it.';
         kinds.forEach((kind,i)=>{
-          const b=button(palette,kind,()=>add(selected,kind));b.className='palette-item';b.draggable=true;b.disabled=selected.type==='Approval';
+          const b=button(palette,kind,()=>wrapApproval ? changeType(kind) : add(selected,kind));
+          b.className='palette-item';b.draggable=true;b.disabled=selected.type==='Approval' && (!wrapApproval || kind==='Approval');
           el('small',descriptions[i],b);b.ondragstart=e=>e.dataTransfer.setData('text/plain',kind);
         });
         if (criteriaStudio.routingAvailable) {
@@ -1299,19 +1357,22 @@
           for(const child of n.children||[]){const found=locate(id,child,n);if(found)return found;}
         }
         function moveStep(id,target,before=null){
+          if (workflowReadOnly()) return;
           const source=locate(id);
           if(!source?.parent||target.type==='Approval'||locate(target.id,source.node)||before===source.node)return;
           source.parent.children.splice(source.parent.children.indexOf(source.node),1);
           const index=before?target.children.indexOf(before):target.children.length;
           target.children.splice(index<0?target.children.length:index,0,source.node);
-          studioSelected=id;renderWorkflow();
+          selectStep(id, true);
         }
         function draw(n,parent){
           const row=el('div',null,parent);row.className='workflow-block'+(n===selected?' selected':'');row.dataset.kind=n.type;
-          const heading=el('button',n.type+' · '+n.id,row);heading.className='workflow-heading';
+          const heading=button(row,workflowHeading(n),()=>selectStep(n.id));
+          heading.className='workflow-heading';
+          if (directWorkflowPolicy) workflowHeadingEvents(heading, n === selected);
           if(directWorkflowPolicy&&n!==workflowRoot){heading.draggable=true;heading.ondragstart=e=>{e.stopPropagation();e.dataTransfer.setData('application/x-approval-step',n.id);e.dataTransfer.effectAllowed='move';};}
           if(directWorkflowPolicy&&n!==workflowRoot){heading.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-approval-step')){e.preventDefault();e.stopPropagation();heading.classList.add('drop-active');}};heading.ondragleave=()=>heading.classList.remove('drop-active');heading.ondrop=e=>{const id=e.dataTransfer.getData('application/x-approval-step');if(!id)return;e.preventDefault();e.stopPropagation();const target=locate(n.id);if(target?.parent)moveStep(id,target.parent,n);};}
-          el('div',n.type==='Approval'?expressionLabel(requirement(n)):descriptions[kinds.indexOf(n.type)],row).className='muted';heading.onclick=()=>{studioSelected=n.id;renderWorkflow();};
+          el('div',n.type==='Approval'?expressionLabel(requirement(n)):descriptions[kinds.indexOf(n.type)],row).className='muted';
           if(n.type==='Approval')signatureDiagram(requirement(n),row,groups);
           else{
             row.ondragover=e=>{e.preventDefault();e.stopPropagation();};
@@ -1328,40 +1389,62 @@
         }
         draw(workflowRoot,host);
         const props=$('studioProperties');props.replaceChildren();
-        el('p',selected.id,props);
-        el('label','Node type',props);
-        select(props,criteriaStudio.routingAvailable ? [...kinds,'Decision'] : kinds,selected.type,v=>{
-          if(v===selected.type)return;
-          if(v==='Decision')return criteriaStudio.startDesigner(selected.id);
-          if(!directWorkflowPolicy){selected.type=v;selected.children=v==='Approval'?undefined:[];selected.expressionPath=v==='Approval'?'':undefined;renderWorkflow();return;}
-          if(v==='Approval'){
-            if((selected.children||[]).length){renderWorkflow();$('workflowFeedback').textContent='Remove or move child steps before converting to Approval.';return;}
-            selected.type=v;delete selected.children;selected.expressionPath='';
-            if(directWorkflowPolicy)selected.requirement=defaultWorkflowRequirement();
-          }else if(selected.type==='Approval'){
-            const child={...selected,id:'step-'+(++workflowCounter)};
-            selected.type=v;selected.children=[child];delete selected.expressionPath;delete selected.requirement;
-          }else selected.type=v;
-          renderWorkflow();
-        });
-        if(selected.type==='Approval'&&directWorkflowPolicy){
-          el('label','Step combination rule',props);
-          editWorkflowRequirement(selected.requirement,props);
-        }else if(selected.type==='Approval'){
-          el('label','Signature expression',props);
-          const c=el('select',null,props);
-          for(const p of paths){const o=el('option',p.label,c);o.value=p.path;}
-          c.value=selected.expressionPath||'';c.onchange=()=>{selected.expressionPath=c.value;renderWorkflow();};
-          signatureDiagram(paths.find(p=>p.path===(selected.expressionPath||''))?.node,props,groups);
-        }else button(props,'Add approval step',()=>add(selected,'Approval'));
-        function parentOf(n){if((n.children||[]).includes(selected))return n;for(const c of n.children||[]){const p=parentOf(c);if(p)return p;}}
-        const parent=parentOf(workflowRoot);
-        if(parent){
-          const index=parent.children.indexOf(selected);
-          const move=delta=>{const target=index+delta;if(target<0||target>=parent.children.length)return;[parent.children[index],parent.children[target]]=[parent.children[target],parent.children[index]];renderWorkflow();};
-          button(props,'Move up',()=>move(-1)).disabled=index===0;
-          button(props,'Move down',()=>move(1)).disabled=index===parent.children.length-1;
-          button(props,'Remove step',()=>{parent.children=parent.children.filter(c=>c!==selected);studioSelected=parent.id;renderWorkflow();});
+        props.oninput = null;
+        const parent = locate(selected.id).parent;
+        if (directWorkflowPolicy) {
+          const heading = host.querySelector('.workflow-heading[aria-pressed=true]');
+          workflowProperties(props, selected, heading, {
+            rename: workflowEdited,
+            allowDecision: criteriaStudio.routingAvailable,
+            changeType,
+            keepChild(child) {
+              if (parent) parent.children[parent.children.indexOf(selected)] = child;
+              else workflowRoot = child;
+              selectStep(child.id, true);
+            }
+          });
+          if (selected.type === 'Approval') {
+            el('label','Step combination rule',props);
+            editWorkflowRequirement(selected.requirement,props);
+            props.oninput = event => { if (event.target.type === 'number') workflowEdited(); };
+          }
+          const position = parent && {
+            parent, items:parent.children, index:parent.children.indexOf(selected)
+          };
+          workflowStepActions(props, selected, position, {
+            add: () => add(selected, 'Approval'),
+            selectAfterEdit: id => selectStep(id, true)
+          });
+          if (selected.type !== 'Approval' && criteriaStudio.routingAvailable) {
+            const picker = select(el('label', 'On All Children Skipped', props),
+              ['', 'Workflow', 'Skip', 'Error'], '', kind => {
+                if (kind) criteriaStudio.startDesigner(null, {id:selected.id, kind});
+              });
+            picker.options[0].textContent = 'Unset';
+            el('p', 'Only when every normal child skips.', props).className = 'muted';
+          }
+        } else {
+          el('p',selected.id,props);
+          el('label','Node type',props);
+          select(props,kinds,selected.type,v=>{
+            if(v===selected.type)return;
+            selected.type=v;selected.children=v==='Approval'?undefined:[];
+            selected.expressionPath=v==='Approval'?'':undefined;renderWorkflow();
+          });
+          if(selected.type==='Approval'){
+            el('label','Signature expression',props);
+            const c=el('select',null,props);
+            for(const p of paths){const o=el('option',p.label,c);o.value=p.path;}
+            c.value=selected.expressionPath||'';c.onchange=()=>{selected.expressionPath=c.value;renderWorkflow();};
+            signatureDiagram(paths.find(p=>p.path===(selected.expressionPath||''))?.node,props,groups);
+          }else button(props,'Add approval step',()=>add(selected,'Approval'));
+          if(parent){
+            const index=parent.children.indexOf(selected);
+            const move=delta=>{const target=index+delta;if(target<0||target>=parent.children.length)return;[parent.children[index],parent.children[target]]=[parent.children[target],parent.children[index]];renderWorkflow();};
+            button(props,'Move up',()=>move(-1)).disabled=index===0;
+            button(props,'Move down',()=>move(1)).disabled=index===parent.children.length-1;
+            button(props,'Remove step',()=>{parent.children=parent.children.filter(c=>c!==selected);studioSelected=parent.id;renderWorkflow();});
+          }
         }
         const issues=[];
         function validate(n){
@@ -1382,10 +1465,8 @@
       }
       $('workflowDraft').onchange = resetAttachment;
       $('saveWorkflow').onclick=()=>run(async()=>{
-        if(directWorkflowPolicy){
-          const saved=await savePolicy(workflowRoot);
-          $('workflowFeedback').textContent='Saved draft v'+saved.version+' · publish from Rule versions.';
-        }else {
+        if(directWorkflowPolicy) return workflowSteps.save();
+        else {
           const draft = ruleRows.find(r => r.id + '/' + r.version === $('workflowDraft').value);
           const nodes = workflowRows();
           await api('approval-requests/workflows/'+$('workflowDraft').value,'POST',nodes);
@@ -1507,6 +1588,7 @@
       });
       requestControls();
       const criteriaStudio = new CriteriaStudio();
+      const workflowSteps = new WorkflowSteps();
       $('name').oninput = $('priority').oninput = preview;
       run(async() => {
         await refresh();

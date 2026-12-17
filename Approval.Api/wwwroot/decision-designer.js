@@ -6,35 +6,21 @@ class DecisionDesigner {
     this.plan = studio.plan;
     this.selected = this.plan.root.id;
     this.editors = new WeakMap();
-    this.sequence = 0;
     this.counter = 0;
     this.help = $('paletteHelp').textContent;
     $('workflowEditor').classList.add('routing');
     $('workflowEnd').textContent = 'Check completion';
     $('workflowMinimum').value = this.plan.minimumDistinctSignatures ?? 1;
-    $('workflowMinimum').oninput = e => {
-      this.plan.minimumDistinctSignatures = e.target.valueAsNumber;
-      this.change(false);
-    };
-    $('routeSample').hidden = !allows('Simulate');
-    $('routeContext').value = '';
-    $('routeContext').oninput = () => this.invalidate();
-    $('checkWorkflow').onclick = () => this.inspect(false);
-    $('previewRoute').onclick = () => this.inspect(true);
     this.invalidate();
   }
 
   dispose() {
-    this.sequence++;
     $('paletteHelp').textContent = this.help;
     $('workflowEditor').classList.remove('routing');
     $('workflowEnd').textContent = 'Approve';
     $('studioProperties').oninput = null;
     for (const id of ['studioPalette','studioProperties','workflowTree','workflowFeedback','workflowPreview','routeResults','planSaved'])
       $(id).replaceChildren();
-    $('routeContext').value = '';
-    $('routeContext').oninput = $('workflowMinimum').oninput = null;
-    $('checkWorkflow').onclick = $('previewRoute').onclick = null;
   }
 
   change(redraw = true) {
@@ -44,11 +30,7 @@ class DecisionDesigner {
   }
 
   invalidate() {
-    this.sequence++;
-    $('routeResults').replaceChildren();
-    $('routeStatus').textContent = 'Validate the current workflow to check routing.';
-    $('routeStatus').dataset.state = 'pending';
-    $('planSaved').textContent = '';
+    workflowSteps.invalidate();
     if (this.rows) this.validate();
   }
 
@@ -107,18 +89,19 @@ class DecisionDesigner {
     const card = el('div', null, host);
     card.className = 'workflow-block' + (this.selected === node.id ? ' selected' : '');
     card.dataset.kind = node.type;
-    const heading = button(card, node.type + ' · ' + node.id, () => {
+    const heading = button(card, workflowHeading(node), () => {
       this.selected = node.id;
       this.render();
       this.focus();
     });
     heading.className = 'workflow-heading';
-    heading.setAttribute('aria-pressed', String(node.id === this.selected));
+    workflowHeadingEvents(heading, node.id === this.selected);
     this.rows.set(node.id, {node,replace,depth,position,heading});
 
     if (node.type === 'Approval') {
       el('div', expressionLabel(node.requirement), card).className = 'muted';
       signatureDiagram(node.requirement, card, groups);
+      workflowRouteDrag(this, heading, node, position);
       return;
     }
     const route = node.decision;
@@ -154,6 +137,7 @@ class DecisionDesigner {
       position.editor = editor;
       this.draw(children, item.workflow, child => item.workflow = child, depth + 1, position);
     });
+    workflowRouteDrag(this, heading, node, position);
     const action = route ? route.onNoMatch : node.onAllChildrenSkipped;
     const fallback = el('div', null, card);
     fallback.className = 'route-fallback';
@@ -178,11 +162,32 @@ class DecisionDesigner {
     }
   }
 
-  properties({node,position,depth}) {
+  properties({node,position,depth,heading,replace}) {
     const host = $('studioProperties');
     host.replaceChildren();
     host.oninput = null;
-    el('strong',node.type + ' · ' + node.id,host);
+    workflowProperties(host, node, heading, {
+      rename: () => this.change(false),
+      allowDecision: this.studio.canDesign && depth < 8,
+      changeType: type => {
+        if (node.type === 'Approval' || type === 'Decision') return this.wrap(node.id, type);
+        if (type === 'Approval') {
+          if (node.onAllChildrenSkipped && !confirm('Remove this group and its fallback?')) return this.render();
+          delete node.children;
+          delete node.onAllChildrenSkipped;
+          node.requirement = defaultWorkflowRequirement();
+        }
+        node.type = type;
+        this.change();
+        this.focus();
+      },
+      keepChild: child => {
+        replace(child);
+        this.selected = child.id;
+        this.change();
+        this.focus();
+      }
+    });
     const route = node.decision;
     if (route) {
       const strategy = select(el('label','Strategy',host), ['FirstMatch','ExclusiveMatch'], route.mode, mode => {
@@ -195,7 +200,6 @@ class DecisionDesigner {
         'The first true branch wins. Earlier branches take priority. An unknown result stops routing.' :
         'Exactly one branch may match. Multiple matches are ambiguous and stop routing.', host).className = 'muted';
       this.fallback(host, route, 'onNoMatch', 'On No Match');
-      button(host,'Add branch', () => this.add(node,'Approval')).disabled = route.branches.length >= 12 || depth >= 8;
     } else if (node.type === 'Approval') {
       el('p','Signature requirement',host);
       renderSignatureCombination(node.requirement,host,{
@@ -204,12 +208,17 @@ class DecisionDesigner {
       });
       host.oninput = e => { if (e.target.type === 'number') this.change(false); };
     } else {
-      select(el('label','Group type',host), ['Sequence','Parallel','Alternative'], node.type, type => {
-        node.type = type;
-        this.change();
-      });
       this.fallback(host, node, 'onAllChildrenSkipped', 'On All Children Skipped');
     }
+    workflowStepActions(host, node, position, {
+      add: () => this.add(node, 'Approval'),
+      disableAdd: (route?.branches || node.children)?.length >= 12 || depth >= 8,
+      selectAfterEdit: id => {
+        this.selected = id;
+        this.change();
+        this.focus();
+      }
+    });
     if (node.type !== 'Approval') {
       const group = select(el('label','Wrap selected step',host), ['','Sequence','Parallel','Alternative','Decision'], '', type => {
         if (type) this.wrap(node.id, type);
@@ -217,37 +226,6 @@ class DecisionDesigner {
       group.options[0].textContent = 'Choose a parent…';
       group.options[4].disabled = !this.studio.canDesign;
     }
-    if (position) this.order(host, position);
-    if ((route?.branches || node.children)?.length === 1) {
-      button(host, 'Keep only child', () => {
-        if (!confirm('Remove this parent, its condition and fallback, keeping only the child workflow?')) return;
-        const child = route ? route.branches[0].workflow : node.children[0];
-        this.rows.get(node.id).replace(child);
-        this.selected = child.id;
-        this.change();
-        this.focus();
-      });
-    }
-  }
-
-  order(host, {parent,items,index}) {
-    const label = parent.decision ? 'branch' : 'step';
-    el('p', this.words(parent.type) + ' · ' + label + ' ' + (index + 1) + ' of ' + items.length, host);
-    const move = delta => {
-      const target = index + delta;
-      [items[index],items[target]] = [items[target],items[index]];
-      this.change();
-      this.focus();
-    };
-    button(host, 'Move up', () => move(-1)).disabled = index === 0;
-    button(host, 'Move down', () => move(1)).disabled = index === items.length - 1;
-    button(host, 'Remove ' + label, () => {
-      if (!confirm('Remove this ' + label + ' and its entire subworkflow?')) return;
-      items.splice(index,1);
-      this.selected = parent.id;
-      this.change();
-      this.focus();
-    }).disabled = items.length === 1;
   }
 
   fallback(host, owner, key, label) {
@@ -306,65 +284,10 @@ class DecisionDesigner {
       issues.push(e.message);
     }
     $('workflowFeedback').textContent = issues.join(' ');
-    $('savePlan').disabled = !!this.saving || issues.length > 0 || !allows('EditPolicy');
-    $('checkWorkflow').disabled = $('previewRoute').disabled = issues.length > 0;
+    $('savePlan').disabled = !!workflowSteps.saving || issues.length > 0 || !allows('EditPolicy');
   }
 
   words(text) {
     return text?.replace(/([a-z])([A-Z])/g, '$1 $2');
-  }
-
-  async inspect(preview) {
-    const ticket = ++this.sequence;
-    const status = $('routeStatus'), results = $('routeResults');
-    results.replaceChildren();
-    status.dataset.state = 'pending';
-    status.textContent = 'Checking routing…';
-    try {
-      const schema = this.studio.schema;
-      const body = {schemaCode:schema.code, schemaVersion:schema.version, flatCriteria:policy().criteria,
-        executionDocument:this.studio.execution()};
-      const raw = preview ? {context:$('routeContext').value.trim() || '{}'} : {};
-      const report = await api('workflows/inspect','POST',body,raw);
-      if (ticket !== this.sequence) return;
-      const incomplete = report.incompleteReason !== 'None';
-      status.dataset.state = report.blocksPublication ? 'error' : incomplete ? 'pending' : 'ok';
-      status.textContent = (report.blocksPublication ? 'Publication blocked · you can still save a draft' :
-        'Checked by the server') + (incomplete ? ' · Analysis incomplete · ' + report.incompleteReason : '') +
-        ' · Effective signature minimum ' + report.effectiveMinimum;
-      if (preview) {
-        el('h4',['Preview',this.words(report.outcome),this.words(report.feasibility)].filter(Boolean).join(' · '),results);
-        for (const n of report.nodes) {
-          const line = el('div',null,results);
-          line.className = 'route-state';
-          const step = button(line,n.id,() => this.rows.get(n.id).heading.click());
-          step.setAttribute('aria-label','Select step ' + n.id);
-          el('span',[this.words(n.phase),n.selection === 'NotApplicable' ? null : this.words(n.selection),
-            n.condition && 'Condition ' + this.words(n.condition), this.words(n.decision), n.selectedId && '→ ' + n.selectedId,
-            n.fallbackTrigger && this.words(n.fallbackTrigger) + ' → ' + n.fallbackAction,
-            n.fallbackWorkflowId, this.words(n.errorCode)].filter(Boolean).join(' · '),line);
-        }
-      }
-      for (const f of report.findings.filter(f => f.certainty !== 'NoIssueDetected')) {
-        const row = el('details',null,results);
-        row.open = true;
-        row.dataset.severity = f.severity;
-        el('summary',[this.words(f.kind),this.words(f.certainty),this.words(f.severity),f.subject,f.related]
-          .filter(Boolean).join(' · '),row);
-        if (f.reason && f.reason !== 'None') el('p',f.reason,row);
-        if (f.witness) {
-          const text = JSON.stringify(f.witness);
-          el('pre','Verified example · ' + text,row);
-          if (allows('Simulate')) button(row,'Preview this example',() => {
-            $('routeContext').value = text;
-            this.inspect(true);
-          });
-        }
-      }
-    } catch (error) {
-      if (ticket !== this.sequence) return;
-      status.dataset.state = 'error';
-      status.textContent = 'Workflow validation error · ' + error.message;
-    }
   }
 }

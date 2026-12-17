@@ -6,7 +6,6 @@ class CriteriaStudio {
     this.branches = [];
     this.policyRevision = 0;
     this.namedRevision = 0;
-    $('designRouting').onclick = () => this.startDesigner();
     for (const id of ['name','priority','criteria','addCriterion']) {
       const changed = () => this.designer?.change(false);
       $(id).addEventListener('input', changed);
@@ -231,6 +230,7 @@ class CriteriaStudio {
   }
 
   reset() {
+    workflowSteps.reset();
     this.designer?.dispose();
     this.designer = null;
     this.policyRevision = 0;
@@ -248,8 +248,8 @@ class CriteriaStudio {
     $('addGuard').hidden = !edit || !directWorkflowPolicy || !!this.guard || !!this.plan?.root;
     $('guardBox').hidden = !this.guard || !directWorkflowPolicy;
     $('advancedWorkflow').hidden = !this.plan?.root;
-    $('designRouting').hidden = !this.routingAvailable;
     $('saveWorkflow').hidden = !!this.designer;
+    $('savePlan').hidden = !this.designer;
     $('simplePolicyMode').disabled = !!this.plan?.root || !!this.guard;
     $('expandDesigner').hidden = !directWorkflowPolicy;
   }
@@ -258,19 +258,30 @@ class CriteriaStudio {
     return this.canDesign && allows('ReadGroup') && directWorkflowPolicy && !this.designer;
   }
 
-  startDesigner(wrapId) {
+  startDesigner(wrapId, fallback) {
     if (!this.routingAvailable) return;
     run(() => {
       // Preserve the existing direct workflow, including an optional single guard.
+      const minimum = $('workflowMinimum').value;
       const document = this.execution(workflowRoot, true);
       this.plan = exactJson(document);
       this.guard = null;
       $('guardEditor').replaceChildren();
       this.designer = new DecisionDesigner(this);
+      // Preserve unfinished number input when switching to a conditional tree.
+      $('workflowMinimum').value = minimum;
       this.layout();
       this.policyRevision++;
       this.designer.render();
       if (wrapId) this.designer.wrap(wrapId, 'Decision');
+      if (fallback) {
+        const {id,kind} = fallback;
+        const group = this.designer.rows.get(id).node;
+        group.onAllChildrenSkipped = kind === 'Workflow' ?
+          {kind,workflow:this.designer.create('Approval')} : {kind};
+        this.designer.selected = id;
+        this.designer.change();
+      }
     });
   }
 
@@ -310,14 +321,19 @@ class CriteriaStudio {
   }
 
   execution(workflow, force = false) {
-    if (!force && !this.entry && !this.guard && !this.plan) return undefined;
+    const minimum = $('workflowMinimum').valueAsNumber;
+    const hasLabel = n => !!n.label || n.children?.some(hasLabel);
+    // Keep the existing wire format for plain, unlabeled, single-minimum workflows.
+    if (!force && !this.entry && !this.guard && !this.plan &&
+        (!workflow || (minimum === 1 && !hasLabel(workflow)))) return undefined;
     const plan = {...this.plan, version:1};
+    if (workflow && !plan.root && minimum !== 1) plan.minimumDistinctSignatures = minimum;
     if (this.entry) plan.entry = this.entry.value();
     else delete plan.entry;
     for (const {branch,editor} of this.branches) branch.condition = editor.value();
     if (workflow && !plan.root) {
-      const step = n => n.type === 'Approval' ? {id:n.id,type:n.type,requirement:n.requirement} :
-        {id:n.id,type:n.type,children:n.children.map(step)};
+      const step = n => ({id:n.id, label:n.label, type:n.type,
+        ...(n.type === 'Approval' ? {requirement:n.requirement} : {children:n.children.map(step)})});
       const root = step(workflow);
       plan.root = this.guard ? {id:'entry-gate',type:'Decision',decision:{
         mode:'FirstMatch',branches:[{condition:this.guard.value(),workflow:root}],onNoMatch:{kind:'Error'}

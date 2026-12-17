@@ -1,0 +1,127 @@
+#workflowStages {
+  --ink:#172e50;
+  --action:#2056b8;
+  --border:#d6e0ef;
+  margin-top:18px;
+  scroll-margin-top:82px;
+}
+.workflow-bar, .workflow-settings, .workflow-buttons, .workflow-review-head {
+  display:flex;
+  align-items:center;
+  justify-content:space-between;
+  flex-wrap:wrap;
+  gap:10px;
+}
+.workflow-bar {
+  border-block:1px solid var(--border);
+  padding:10px 0;
+  margin-bottom:14px;
+}
+.workflow-bar nav {
+  display:flex;
+  align-items:center;
+  flex:1 1 420px;
+  max-width:620px;
+  gap:8px;
+}
+.workflow-bar nav button {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  font-size:15px;
+  font-weight:600;
+  color:#465d7c;
+  text-align:left;
+  padding:6px 10px;
+  margin:0;
+  border:1px solid transparent;
+  border-radius:8px;
+  white-space:nowrap;
+}
+.workflow-bar nav button:not(:last-child)::after {
+  content:'';
+  width:clamp(10px,2.1vw,36px);
+  height:1px;
+  margin-left:6px;
+  background:#b3c5df;
+}
+.workflow-bar nav button span {
+  display:grid;
+  place-items:center;
+  width:26px;
+  height:26px;
+  border-radius:50%;
+  color:#40567a;
+  background:#e9eff8;
+  font-size:14px;
+}
+.workflow-bar nav button[aria-current=step] {
+  background:#eef4ff;
+  color:#184a9d;
+  border-color:#bdd0f5;
+}
+.workflow-bar nav button[aria-current=step] span, #workflowStages .workflow-next, #savePanel #savePlan {
+  background:var(--action);
+  color:white;
+  border-color:var(--action);
+}
+#workflowStages button:focus-visible, #workflowStages .workflow-block:focus-visible {
+  outline:3px solid #3475de;
+  outline-offset:2px;
+}
+.workflow-settings, .workflow-buttons {font-size:14px}
+.workflow-settings {justify-content:flex-start;gap:16px;color:#425675}
+.workflow-settings input {padding:6px 8px}
+.workflow-buttons {justify-content:flex-end;margin-top:12px}
+#workflowStages .workflow-next:hover:not(:disabled), #savePanel #savePlan:hover:not(:disabled) {background:#123d8a}
+.workflow-review-head {margin:20px 0 16px;color:var(--ink);overflow-wrap:anywhere}
+.workflow-review-head > div {flex:1 1 270px;min-width:0}
+.workflow-review-head strong {font-size:19px}
+.workflow-review-head p {font-size:14px;color:#4b617b;margin:4px 0}
+.workflow-review-head span, .preview-phase {
+  display:inline-block;
+  padding:4px 10px;
+  border-radius:16px;
+  font-size:13px;
+  font-weight:600;
+  background:#e9eff8;
+  color:#344965;
+}
+.workflow-review-grid {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(325px,1fr);align-items:start;gap:16px}
+#reviewTree {min-width:0;padding:12px}
+#reviewTree .workflow-block {padding:10px;cursor:default}
+#reviewTree .workflow-block > small {display:block;color:#567195;margin-top:3px}
+#reviewTree .workflow-block[data-kind=Decision] {border-color:#6991cc;background:#edf4ff}
+#reviewTree .workflow-block[data-phase=Active] {border-color:#1d8657}
+#reviewTree .workflow-block[data-phase=Active] > .preview-phase {color:#11673f;background:#d7f6e8}
+#reviewTree .workflow-block[data-phase=Error] > .preview-phase {color:#902b32;background:#ffe6e7}
+#reviewTree .preview-phase {margin-left:8px}
+#reviewTree .route-condition {overflow-wrap:anywhere;font-size:14px}
+.review-tools {min-width:0;position:sticky;top:82px}
+#workflowStages #workflowInspection, #savePanel {
+  margin:0;
+  border:1px solid var(--border);
+  border-radius:12px;
+  background:#f7faff;
+  padding:18px;
+  overflow-wrap:anywhere;
+}
+#savePanel h3 {margin-top:0}
+#workflowStages #routeStatus, #reviewCheck {margin:8px 0 14px}
+#routeSample {border-top:1px solid var(--border);padding-top:14px}
+#reviewIssue {color:#922724}
+#planSaved:empty, #reviewIssue:empty {display:none}
+#workflowStages pre {overflow-wrap:anywhere}
+#routeResults .route-state {padding:4px 0;border-bottom:1px solid var(--border)}
+#routeResults .route-state button {max-width:100%;text-align:left;overflow-wrap:anywhere}
+#routeResults .route-state span {font-size:14px}
+@media(max-width:1020px) {
+  .workflow-review-grid {grid-template-columns:1fr}
+  .review-tools {position:static;grid-row:1}
+}
+@media(max-width:600px) {
+  .workflow-bar nav {gap:4px}
+  .workflow-bar nav button {flex:1;flex-direction:column;gap:4px;padding:6px 3px;font-size:13px}
+  .workflow-bar nav button:not(:last-child)::after {display:none}
+  .studio-main section {padding:14px}
+}

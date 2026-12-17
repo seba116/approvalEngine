@@ -61,7 +61,7 @@
 #savePlan:disabled, #previewRoute:disabled { background: #d7e0ed; color: #4a5870; }
 
 #workflowEditor.routing .workflow-block { cursor: default; }
-#workflowEditor.routing .workflow-heading[aria-pressed=true] {
+#workflowEditor .workflow-heading[aria-pressed=true] {
   background: #214b83;
   color: white;
 }

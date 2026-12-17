@@ -38,8 +38,11 @@ internal sealed record ExecutionDefinition(int Version, int MinimumDistinctSigna
 {
     [JsonIgnore] public bool HasEntry => Entry.ValueKind != JsonValueKind.Undefined;
 }
+// Labels belong to the versioned definition. Keep unlabeled plans byte-compatible
+// and use only Id to bind workflow steps, signatures and replay evidence.
 internal sealed record PlanNode(string Id, WorkflowNodeType Type, Node? Requirement = null,
-    PlanNode[]? Children = null, PlanDecision? Decision = null, PlanFallback? OnAllChildrenSkipped = null);
+    PlanNode[]? Children = null, PlanDecision? Decision = null, PlanFallback? OnAllChildrenSkipped = null,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Label = null);
 internal sealed record PlanDecision(DecisionStrategy Mode, PlanBranch[] Branches, PlanFallback OnNoMatch);
 internal sealed record PlanBranch(JsonElement Condition, PlanNode Workflow);
 internal sealed record PlanFallback(NoMatchAction Kind, PlanNode? Workflow = null);
@@ -170,6 +173,8 @@ internal sealed record ExecutionPlan(ExecutionDefinition Definition, string Sche
         {
             if (node is null || depth > 8 || ++count > 100)
                 throw new ArgumentException("Invalid workflow node or tree limits.");
+            if (node.Label is { } label && (string.IsNullOrWhiteSpace(label) || label.Length > 80))
+                throw new ArgumentException("A step label must contain text and be at most 80 characters.");
             WorkflowFallback Fallback(PlanFallback action) => new(action.Kind,
                 action.Workflow is null ? null : Visit(action.Workflow, depth + 1));
             WorkflowDecision? decision = null;
