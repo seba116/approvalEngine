@@ -12,9 +12,9 @@ No database conversion, policy republishing or API change is required.
 | Register a schema | **Schemas** → **New schema**. Use the field editor or **Advanced JSON**. |
 | Maintain group membership | **Groups & signers** → **Edit group** or enter a new name. |
 | Author an unordered policy | **Approval Policies** → **New rule** → **Combination rule · unordered**. Open **Definition preview** for JSON. |
-| Design a workflow with a requirement on each step | **Approval Policies** → **Workflow · ordered or parallel**. See the [designer guide](m1-decision-designer.md). |
-| Attach an order to a combination draft | **Approval Policies** → **Configure order** on that draft. See below. |
-| Inspect or revise an old rule | **Approval Policies** → **Show inactive policies** → **View policy details** or **Load as new version**. |
+| Design a workflow with a requirement on each step | **Approval Policies** → **New rule** → **Workflow · ordered or parallel**. See the [designer guide](m1-decision-designer.md). |
+| Attach an order to a combination draft | **Rule versions** → **View details** → **Configure order** on that draft. See below. |
+| Inspect or revise an old rule | **Rule versions** → **All statuses** → **View details**. To revise it, choose **Load as new version**. |
 | Evaluate signers or collect signatures | **Simulator**. Use **Evaluate** for a combination. [Request simulation](m1-decision-simulation.md) explains isolated runs, durable requests and history. |
 | Save, replay or inspect a business case | **Test Cases**, **Regression Tests** and **Test Results** share the case catalogue and server history. |
 

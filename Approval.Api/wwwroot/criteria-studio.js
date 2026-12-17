@@ -6,8 +6,12 @@ class CriteriaStudio {
     this.branches = [];
     this.policyRevision = 0;
     this.namedRevision = 0;
-    for (const id of ['name','priority','criteria','addCriterion']) {
-      const changed = () => this.designer?.change(false);
+    for (const id of ['name','priority','criteria','addCriterion','tree']) {
+      const changed = () => {
+        $('savedCombination').textContent = '';
+        if (this.designer) this.designer.change(false);
+        else this.policyRevision++;
+      };
       $(id).addEventListener('input', changed);
       $(id).addEventListener('click', e => { if (e.target.closest('button')) changed(); });
     }

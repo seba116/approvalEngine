@@ -2,10 +2,17 @@ const {test,expect}=require('@playwright/test');
 async function navigate(page,name){
   await page.getByRole('button',{name,exact:true}).click();
 }
+async function publishDraft(page,version,name){
+  const card=page.locator(`#rules .policy-card[data-status="Draft"][data-version="${version}"]`).filter({hasText:name});
+  const toggle=card.locator('.policy-toggle');
+  if(await toggle.getAttribute('aria-expanded')==='false') await toggle.click();
+  await card.getByRole('button',{name:'Publish',exact:true}).click();
+}
 async function legacyWorkflow(page){
   const url=new URL(page.url());
   if(!url.searchParams.has('legacy')){url.searchParams.set('legacy','1');await page.evaluate(href=>history.replaceState(null,'',href),url.href);}
   await navigate(page,'Approval Policies');
+  await page.locator('#versionsTab').click();
   await page.locator('#legacyWorkflowDetails').evaluate(e=>e.open=true);
 }
 test('unified navigation exposes configuration and testing without classic link',async({page})=>{
@@ -14,7 +21,11 @@ test('unified navigation exposes configuration and testing without classic link'
   await expect(page.locator('#schemaFields')).toBeVisible();
   await navigate(page,'Approval Policies');
   await expect(page.locator('#legacyWorkflowDetails')).toBeHidden();
-  for(const [name,selector] of [['Approval Policies','#saveRule'],['Simulator','#startRequest'],['Test Cases','#saveTest'],['Regression Tests','#runAllTests'],['Test Results','#workflowRunHistory'],['Groups & signers','#saveGroup']]){
+  await expect(page.locator('#versionsTab')).toHaveAttribute('aria-selected','true');
+  await expect(page.locator('#saveRule')).toBeHidden();
+  await page.locator('#designerTab').click();
+  await expect(page.locator('#saveRule')).toBeVisible();
+  for(const [name,selector] of [['Simulator','#startRequest'],['Test Cases','#saveTest'],['Regression Tests','#runAllTests'],['Test Results','#workflowRunHistory'],['Groups & signers','#saveGroup']]){
     await navigate(page,name);
     await expect(page.locator(selector)).toBeVisible();
   }
@@ -30,6 +41,7 @@ test('Classic bookmarks redirect to Studio and preserve the attachment option',a
   await expect(page.locator('#message')).toHaveText('OK');
   await navigate(page,'Approval Policies');
   await expect(page.locator('#legacyWorkflowDetails > summary')).toBeVisible();
+  await page.locator('#designerTab').click();
   await expect(page.locator('#simplePolicyPanel')).toBeVisible();
 });
 
@@ -279,9 +291,10 @@ async function campaignSetup(page,request,kind='USER',publish=true){
   await page.locator('#tree select').nth(1).selectOption(kind==='USER'?alice:group);
   if(kind==='N_OF') await page.locator('#tree input[type=number]').fill('2');
   const rule=await (await submit('#saveRule','/api/rules')).json();
+  await page.locator('#versionsTab').click();
   if(publish){
     const pending=page.waitForResponse(r=>r.url().includes('/publish')&&r.request().method()==='POST');
-    await page.locator('#rules').getByRole('button',{name:'Publish',exact:true}).click();
+    await publishDraft(page,rule.version,'Policy '+key);
     expect((await pending).ok()).toBeTruthy();
     await expect(page.locator('#rules')).toContainText('Published');
   }
@@ -386,6 +399,7 @@ test('POL-02 create a new policy version through Studio',async({page,request})=>
   const revised=await (await c.submit('#saveRule','/api/rules')).json();
   expect(revised.id).toBe(c.rule.id);
   expect(revised.version).toBe(c.rule.version+1);
+  await page.locator('#versionsTab').click();
   await expect(page.locator('#rules')).toContainText('Revised '+c.key);
 });
 
@@ -461,9 +475,9 @@ for(const kind of ['Sequence','Parallel','Alternative']){
     const attached=page.waitForResponse(r=>r.url().includes('/api/approval-requests/workflows/')&&r.request().method()==='POST');
     await page.locator('#saveWorkflow').click();expect((await attached).ok()).toBeTruthy();
     await c.nav('Approval Policies');
-    const row=page.locator('#rules > div').filter({hasText:'v'+rule.version+' — Draft'});
     const published=page.waitForResponse(r=>r.url().includes('/publish')&&r.request().method()==='POST');
-    await row.getByRole('button',{name:'Publish',exact:true}).click();expect((await published).ok()).toBeTruthy();
+    await publishDraft(page,rule.version,'Policy '+c.key);
+    expect((await published).ok()).toBeTruthy();
     await c.start();
     const steps=page.locator('#requestStep');
     await steps.selectOption({index:kind==='Parallel'?2:1});
@@ -536,7 +550,7 @@ async function combinedWorkflow(page,request,reuseSigner=false){
   await page.locator('#saveWorkflow').click();expect((await attached).ok()).toBeTruthy();
   await c.nav('Approval Policies');
   const published=page.waitForResponse(r=>r.url().includes('/publish')&&r.request().method()==='POST');
-  await page.locator('#rules > div').filter({hasText:'v'+rule.version+' — Draft'}).getByRole('button',{name:'Publish',exact:true}).click();
+  await publishDraft(page,rule.version,'Policy '+c.key);
   expect((await published).ok()).toBeTruthy();
   const id=await c.start();
   const view=async()=>{const r=await request.get('/api/approval-requests/'+id);expect(r.ok()).toBeTruthy();return r.json();};
@@ -694,7 +708,7 @@ test('AUD-03 real API process restart preserves ordered workflow and command ide
     await page.locator('#saveWorkflow').click();expect((await attached).ok()).toBeTruthy();
     await c.nav('Approval Policies');
     const published=page.waitForResponse(r=>r.url().includes('/publish')&&r.request().method()==='POST');
-    await page.locator('#rules > div').filter({hasText:'v'+rule.version+' — Draft'}).getByRole('button',{name:'Publish',exact:true}).click();
+    await publishDraft(page,rule.version,'Policy '+c.key);
     expect((await published).ok()).toBeTruthy();
     const id=await c.start(),endpoint='/api/approval-requests/'+id;
     const initial=await (await context.request.get(endpoint)).json();
@@ -757,7 +771,7 @@ async function selectionPolicy(page,c,name,priority,category,actor,publish=true)
   if(publish){
     await c.nav('Approval Policies');
     const pending=page.waitForResponse(r=>r.url().includes('/'+rule.id+'/'+rule.version+'/publish')&&r.request().method()==='POST');
-    await page.locator('#rules > div').filter({hasText:name+' v'+rule.version+' — Draft'}).getByRole('button',{name:'Publish',exact:true}).click();
+    await publishDraft(page,rule.version,name);
     expect((await pending).ok()).toBeTruthy();
     await expect(page.locator('#message')).toHaveText('OK');
   }
@@ -833,7 +847,8 @@ test('VER-02 publishing a revised policy preserves existing request workflow',as
   const endpoint='/api/approval-requests/'+oldId;
   const before=await (await request.get(endpoint)).json();
   await c.nav('Approval Policies');
-  await page.locator('#rules > div').filter({hasText:'Versioned '+c.key+' v1 — Published'}).getByRole('button',{name:'Load as new version'}).click();
+  await page.locator('#rules .policy-card[data-status="Published"][data-version="1"]').filter({hasText:'Versioned '+c.key})
+    .getByRole('button',{name:'Load as new version'}).click();
   await page.locator('#tree select').nth(1).selectOption(c.bob);
   const revised=await (await c.submit('#saveRule','/api/rules')).json();
   expect(revised.id).toBe(original.id);
@@ -844,7 +859,7 @@ test('VER-02 publishing a revised policy preserves existing request workflow',as
   await c.submit('#saveWorkflow','/api/approval-requests/workflows/');
   await c.nav('Approval Policies');
   const pending=page.waitForResponse(r=>r.url().includes('/'+revised.id+'/'+revised.version+'/publish')&&r.request().method()==='POST');
-  await page.locator('#rules > div').filter({hasText:'Versioned '+c.key+' v2 — Draft'}).getByRole('button',{name:'Publish',exact:true}).click();
+  await publishDraft(page,revised.version,'Versioned '+c.key);
   expect((await pending).ok()).toBeTruthy();
   await expect(page.locator('#message')).toHaveText('OK');
   expect(await (await request.get(endpoint)).json()).toEqual(before);
@@ -919,7 +934,7 @@ test('unified designer saves autonomous workflow with local rules only',async({p
   await page.reload();
   await navigate(page,'Approval Policies');
   await page.locator('#type').selectOption({label:code+' v1'});
-  await page.locator('#rules > div').filter({hasText:'Autonomous UI policy'}).getByRole('button',{name:'Load as new version'}).click();
+  await page.locator('#rules .policy-card').filter({hasText:'Autonomous UI policy'}).getByRole('button',{name:'Load as new version'}).click();
   await expect(page.locator('#simplePolicyPanel')).toBeHidden();
   await expect(page.locator('#workflowTree .workflow-heading')).toHaveText(['Sequence · root','Approval · step-1','Approval · step-2']);
   await page.locator('#workflowTree').getByRole('button',{name:'Approval · step-2',exact:true}).click();
@@ -1166,12 +1181,13 @@ test('business user creates schema and nested workflow publishes and approves en
   await page.locator('#saveWorkflow').click();
   await expect(page.locator('#workflowFeedback')).toContainText('Saved draft');
   await page.locator('#expandDesigner').click();
-  const rule=page.locator('#rules > div').filter({hasText:code+' approval'});
-  await rule.getByRole('button',{name:'Publish',exact:true}).click();
+  await page.locator('#versionsTab').click();
+  const rule=page.locator('#rules .policy-card').filter({hasText:code+' approval'});
+  await publishDraft(page,1,code+' approval');
   await expect(rule).toContainText('Published');
   await page.reload();await navigate(page,'Approval Policies');
   await page.locator('#type').selectOption({label:code+' v1'});
-  await page.locator('#rules > div').filter({hasText:code+' approval'}).getByRole('button',{name:'Load as new version'}).click();
+  await page.locator('#rules .policy-card').filter({hasText:code+' approval'}).getByRole('button',{name:'Load as new version'}).click();
   await expect(canvas.locator('.workflow-heading')).toHaveCount(8);
   await navigate(page,'Simulator');
   await page.locator('#context [data-key="category"]').selectOption('A');

@@ -65,7 +65,7 @@
   color:white;
   border-color:var(--action);
 }
-#workflowStages button:focus-visible, #workflowStages .workflow-block:focus-visible {
+#workflowStages button:focus-visible, #workflowStages .pd-node:focus-visible {
   outline:3px solid #3475de;
   outline-offset:2px;
 }
@@ -89,14 +89,14 @@
 }
 .workflow-review-grid {display:grid;grid-template-columns:minmax(0,1.3fr) minmax(325px,1fr);align-items:start;gap:16px}
 #reviewTree {min-width:0;padding:12px}
-#reviewTree .workflow-block {padding:10px;cursor:default}
-#reviewTree .workflow-block > small {display:block;color:#567195;margin-top:3px}
-#reviewTree .workflow-block[data-kind=Decision] {border-color:#6991cc;background:#edf4ff}
-#reviewTree .workflow-block[data-phase=Active] {border-color:#1d8657}
-#reviewTree .workflow-block[data-phase=Active] > .preview-phase {color:#11673f;background:#d7f6e8}
-#reviewTree .workflow-block[data-phase=Error] > .preview-phase {color:#902b32;background:#ffe6e7}
-#reviewTree .preview-phase {margin-left:8px}
-#reviewTree .route-condition {overflow-wrap:anywhere;font-size:14px}
+#reviewTree .pd-node {display:grid;grid-template-columns:auto minmax(0,1fr);gap:5px 12px}
+#reviewTree .pd-node strong {font-size:16px}
+#reviewTree .pd-node span {font-size:14px}
+#reviewTree .pd-node small {display:block;color:#465e84;font-size:13px;margin-top:3px}
+#reviewTree .pd-node[data-phase=Active] {border-color:#1d8657}
+#reviewTree .pd-node[data-phase=Active] > .preview-phase {color:#11673f;background:#d7f6e8}
+#reviewTree .pd-node[data-phase=Error] > .preview-phase {color:#902b32;background:#ffe6e7}
+#reviewTree .preview-phase {grid-column:1/-1;justify-self:center}
 .review-tools {min-width:0;position:sticky;top:82px}
 #workflowStages #workflowInspection, #savePanel {
   margin:0;

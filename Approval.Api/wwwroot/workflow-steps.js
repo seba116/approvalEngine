@@ -107,10 +107,15 @@ class WorkflowSteps {
       if ($('workflowFeedback').textContent) throw Error($('workflowFeedback').textContent);
       this.document = criteriaStudio.execution(designer ? null : workflowRoot, true);
       const {entry,root} = exactJson(this.document);
-      const scope = entry ? this.condition(entry.expression) :
-        policy().criteria.map(c => c.key + ' ' + criterionDisplay(c.op, c.values)).join(' AND ');
+      const scope = entry ? policyCondition(entry.expression,schema) :
+        policy().criteria.map(c => policyCondition({kind:'comparison',fieldKey:c.key,op:c.op,values:c.values},schema)).join(' AND ');
       $('reviewEntry').textContent = 'Entry · ' + (scope || 'All requests');
-      this.draw(root, $('reviewTree'));
+      const panel = el('div',null,$('reviewTree'));
+      panel.className = 'policy-diagram';
+      renderReadOnlyWorkflow(root,panel,groups,schema,(step,card) => {
+        this.cards.set(step.id,card);
+        if (step.label) this.labels.set(step.id,step.label);
+      });
     } catch (e) {
       this.issue = e.message;
       el('p', 'Return to Design to resolve the problem.', $('reviewTree'));
@@ -125,46 +130,9 @@ class WorkflowSteps {
       'Not checked yet. Choose Validate to test the route before saving.';
   }
 
-  condition(term) {
-    if (!term) return 'All requests';
-    if (term.kind === 'comparison')
-      return term.fieldKey + ' ' + term.op + ' ' + term.values.map(v=>JSON.stringify(v)).join(', ');
-    if (term.kind === 'reference') return 'Reference · ' + term.definitionId + ' v' + term.version;
-    if (term.child) return 'NOT (' + this.condition(term.child) + ')';
-    return '(' + term.children.map(c => this.condition(c)).join(' ' + term.kind.toUpperCase() + ' ') + ')';
-  }
-
-  draw(node, parent) {
-    const card = el('div',null,parent);
-    card.className = 'workflow-block';
-    card.dataset.kind = node.type;
-    this.cards.set(node.id, card);
-    el('strong',workflowHeading(node),card);
-    if (node.label) {
-      this.labels.set(node.id, node.label);
-      el('small',node.id,card);
-    }
-    if (node.requirement) signatureDiagram(node.requirement,card,groups);
-    if (node.children) {
-      const items = el('div',null,card);
-      items.className = 'workflow-children';
-      for (const child of node.children) this.draw(child,items);
-    }
-    const route = node.decision;
-    if (route) {
-      el('p',this.words(route.mode),card).className = 'route-mode';
-      for (const [i,branch] of route.branches.entries()) {
-        const summary = this.condition(branch.condition.expression);
-        el('div','Branch ' + (i+1) + ' · ' + summary,card).className = 'route-condition';
-        this.draw(branch.workflow,card);
-      }
-    }
-    const fallback = route?.onNoMatch || node.onAllChildrenSkipped;
-    if (fallback) {
-      const box = el('div',(route ? 'On No Match' : 'On All Children Skipped') + ' · ' + fallback.kind,card);
-      box.className = 'route-fallback';
-      if (fallback.workflow) this.draw(fallback.workflow,box);
-    }
+  stepName(id) {
+    const label = this.labels.get(id);
+    return label ? label + ' · ' + id : id;
   }
 
   highlight(nodes) {
@@ -178,7 +146,7 @@ class WorkflowSteps {
       card.dataset.phase = node.phase;
       const badge = el('span', this.words(node.phase));
       badge.className = 'preview-phase';
-      card.querySelector('strong').after(badge);
+      card.append(badge);
     }
   }
 
@@ -247,7 +215,7 @@ class WorkflowSteps {
           const line = el('div',null,results);
           line.className = 'route-state';
           const label = this.labels.get(n.id);
-          const step = button(line,label ? label + ' · ' + n.id : n.id,() => {
+          const step = button(line,this.stepName(n.id),() => {
             const card = this.cards.get(n.id);
             if (!card) return;
             card.scrollIntoView({block:'center'});
@@ -265,7 +233,7 @@ class WorkflowSteps {
         const row = el('details',null,results);
         row.open = true;
         row.dataset.severity = f.severity;
-        el('summary',[this.words(f.kind),this.words(f.certainty),this.words(f.severity),f.subject,f.related]
+        el('summary',[this.words(f.kind),this.words(f.certainty),this.words(f.severity),this.stepName(f.subject),this.stepName(f.related)]
           .filter(Boolean).join(' · '),row);
         if (f.reason && f.reason !== 'None') el('p',f.reason,row);
         if (f.witness) {

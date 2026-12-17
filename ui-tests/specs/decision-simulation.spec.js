@@ -86,7 +86,10 @@ test('Published simulation keeps exact decimals, records refused attempts and re
 test('Comparison exposes changed intermediate steps without saving requests or replacing the draft',async({page,request})=>{
   const {draft,errors,writes,submit} = await setup(page,request);
   await page.locator('#studioNav').getByRole('button',{name:'Approval Policies',exact:true}).click();
-  await page.locator('#rules > div').filter({hasText:'Payment v2'}).getByRole('button',{name:'Open in simulator'}).click();
+  const card = page.locator('#rules .policy-card[data-version="2"]').filter({hasText:'Payment'});
+  const toggle = card.locator('.policy-toggle');
+  if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
+  await card.getByRole('button',{name:'Open in simulator'}).click();
   await expect(page.locator('#simulationDraft')).toHaveValue(draft.id+'/'+draft.version);
   await submit('#startRequest');
   await page.locator('#requestActor').fill('Bob');

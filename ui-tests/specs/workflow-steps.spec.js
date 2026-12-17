@@ -102,6 +102,7 @@ test('Invalid edits block saving and can be fixed in place before reviewing agai
   await expect(page.locator('#saveWorkflow')).toBeEnabled();
   await page.locator('#saveWorkflow').click();
   await expect(page.locator('#planSaved')).toContainText('Saved draft v1');
+  await page.locator('#versionsTab').click();
   await page.locator('#rules').getByRole('button',{name:'Load as new version'}).click();
   await expect(page.locator('#workflowMinimum')).toHaveValue('2');
   await expect(props.getByLabel('Required signatures')).toHaveValue('2');

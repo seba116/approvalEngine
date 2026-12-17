@@ -31,7 +31,7 @@ dotnet run --project Approval.Api/Approval.Api.csproj --no-launch-profile -- --A
 
 Open [Approval Studio](http://127.0.0.1:5080). Existing `/index.html` bookmarks redirect to Studio. See the [Classic migration guide and test mapping](docs/m1-classic-retirement.md) for the corresponding pages and workflow attachment steps.
 
-To try a [Decision in Demo](docs/m1-decision-designer.md#try-a-decision-in-demo), go to **Approval Policies** → **Workflow · ordered or parallel**, select the approval to route and click **Decision** under **Add step**. Inline conditions, route preview and draft simulation work with the local demo groups. Reusable criteria and Boolean Entry require a secure tenant.
+To try a [Decision in Demo](docs/m1-decision-designer.md#try-a-decision-in-demo), go to **Approval Policies** → **New rule** → **Workflow · ordered or parallel**, select the approval to route and click **Decision** under **Add step**. Inline conditions, route preview and draft simulation work with the local demo groups. Reusable criteria and Boolean Entry require a secure tenant.
 
 On first startup, the app creates `approval-demo.db` in the working directory. When the database contains no schemas, it seeds the demo schemas, groups, and published rules. Later runs reuse the stored configuration.
 
@@ -119,13 +119,19 @@ A schema is identified by its `code` and positive integer `version`. Each field 
 
 ### Rule configuration and publication
 
+**Approval Policies** opens on **Rule versions**. Each card identifies a rule version, status, priority, and schema version. Search by rule name or version and filter by status. **View details** shows the entry criteria and a read-only diagram. Use the expand icon for a larger diagram or **More options** → **View definition** for JSON.
+
+**New rule** and **Load as new version** open the **Policy designer** tab. Switching tabs keeps unsaved edits in memory. The version card continues to show the stored rule. Saving a draft and publishing it are separate operations.
+
+Try a combination rule in Demo.
+
 1. In **Approval Policies**, select **INTERNAL_REVIEW v1**, click **New rule**, and enter a name such as **Sensitive review**.
 2. Add the criterion `category EQ SENSITIVE`. Set the signature expression to `N_OF`, group `Reviewers`, count `2`. Open **Definition preview** to review the generated policy JSON.
 3. Enter a simulated maker name and click **Save draft**. A new rule begins at version 1. **Load as new version** loads an existing rule into the builder. Saving creates the next version under the same ID.
-4. In **Rule versions**, enter a nonblank checker name different from the maker and click **Publish**. The app revalidates the draft, marks an earlier published version of the same rule as `Superseded`, and records the publication in the audit table. Those updates commit together.
+4. Return to **Rule versions**. In Demo, open **Checker settings** beside the status filter and enter a nonblank checker name different from the maker. Expand the draft and click **Publish**. The app revalidates the draft, marks an earlier published version of the same rule as `Superseded`, and records the publication in the audit table. Those updates commit together.
 5. In **Simulator**, set the category to **SENSITIVE** and select Alex and Sam. The result should be approved. Try one signer or switch the category to **STANDARD** to see a denial when this is the only rule for the use case.
 
-Enable **Show inactive policies** to include superseded and retired versions in the rule list. A SQLite constraint allows one published version per rule ID. Different rule IDs can be published for the same use case.
+Choose **All statuses** to include superseded and retired versions in the rule list. A SQLite constraint allows one published version per rule ID. Different rule IDs can be published for the same use case.
 
 ## How decisions work
 

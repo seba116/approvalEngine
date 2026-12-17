@@ -150,6 +150,7 @@ test('criteria editor changes operators and removes criteria', async({
 }) => {
   await navigate(p, 'Approval Policies');
   await type(p, 'PAYMENT_VALIDATION');
+  await id(p, 'designerTab').click();
   const row = p.locator('#criteria > div').first();
   await expect(row.locator('select').nth(1).locator('option')).toHaveCount(1);
   await expect(row.locator('select').nth(1)).toHaveValue('BETWEEN');
@@ -183,6 +184,7 @@ test('recursive expression supports AND OR USER N_OF ALL_OF', async({
   page: p
 }) => {
   await navigate(p, 'Approval Policies');
+  await id(p, 'designerTab').click();
   const root = p.locator('#tree > .node');
   await root.locator(':scope > select').first().selectOption('AND');
   await root.locator(':scope > button').filter({
@@ -219,6 +221,7 @@ test('invalid rule shows validation feedback', async({
   page: p
 }) => {
   await navigate(p, 'Approval Policies');
+  await id(p, 'designerTab').click();
   await id(p, 'name').fill('');
   await id(p, 'saveRule').click();
   await expect(id(p, 'message')).toContainText('Name required');
@@ -257,22 +260,24 @@ test('platform schema and corporate group persist and drive new rule lifecycle',
   await root.locator(':scope > select').nth(1).selectOption('UIReviewers');
   await root.locator(':scope > input').fill('2');
   await id(p, 'saveRule').click();
-  let row = p.locator('#rules > div').filter({
-    hasText: 'UI approval v1 — Draft'
-  });
-  await expect(row).toBeVisible();
+  await id(p, 'versionsTab').click();
+  const version = (number, status) => p.locator(
+    `#rules .policy-card[data-version="${number}"][data-status="${status}"]`
+  ).filter({hasText:'UI approval'});
+  const publish = async number => {
+    const row = version(number, 'Draft');
+    await expect(row).toBeVisible();
+    const details = row.locator('.policy-toggle');
+    if (await details.getAttribute('aria-expanded') === 'false') await details.click();
+    await row.getByRole('button', {name:'Publish', exact:true}).click();
+  };
+  await id(p, 'checkerSettings').locator('summary').click();
   await id(p, 'checker').fill('maker');
-  await row.getByRole('button', {
-    name: 'Publish'
-  }).click();
+  await publish(1);
   await expect(id(p, 'message')).toContainText('Separate checker required');
   await id(p, 'checker').fill('checker');
-  await row.getByRole('button', {
-    name: 'Publish'
-  }).click();
-  await expect(p.locator('#rules > div').filter({
-    hasText: 'UI approval v1 — Published'
-  })).toBeVisible();
+  await publish(1);
+  await expect(version(1, 'Published')).toBeVisible();
   await p.reload();
   await expect(id(p, 'message')).toHaveText('OK');
   await navigate(p, 'Simulator');
@@ -284,24 +289,13 @@ test('platform schema and corporate group persist and drive new rule lifecycle',
   await p.locator('[data-key=category]').selectOption('B');
   await evaluate(p, false);
   await navigate(p, 'Approval Policies');
-  await p.locator('#rules > div').filter({
-    hasText: 'UI approval v1 — Published'
-  }).getByRole('button', {
-    name: 'Load as new version'
-  }).click();
+  await version(1, 'Published').getByRole('button', {name:'Load as new version'}).click();
   await id(p, 'saveRule').click();
-  row = p.locator('#rules > div').filter({
-    hasText: 'UI approval v2 — Draft'
-  });
-  await expect(row).toBeVisible();
-  await row.getByRole('button', {
-    name: 'Publish'
-  }).click();
-  await id(p, 'showInactivePolicies').check();
-  await expect(p.locator('#rules > div').filter({
-    hasText: 'UI approval v1 — Superseded'
-  })).toBeVisible();
-  await expect(p.locator('#rules > div').filter({
-    hasText: 'UI approval v2 — Published'
-  })).toBeVisible();
+  await id(p, 'versionsTab').click();
+  await publish(2);
+  await expect(version(2, 'Published')).toBeVisible();
+  await expect(version(1, 'Superseded')).toBeHidden();
+  await id(p, 'policyStatus').selectOption('all');
+  await expect(version(1, 'Superseded')).toBeVisible();
+  await expect(version(2, 'Published')).toBeVisible();
 });

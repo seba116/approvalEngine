@@ -24,7 +24,7 @@ test('persistent ordered workflow rejects early signatures and survives reload',
   await expect(page.locator('#message')).toHaveText('OK');
   await navigate('Approval Policies');
   await page.locator('#type').selectOption({label:code+' v1'});
-  const row=page.locator('#rules > div').filter({hasText:'Browser ordered workflow'});
+  const row=page.locator('#rules .policy-card').filter({hasText:'Browser ordered workflow'});
   await row.getByRole('button',{name:'Configure order',exact:true}).click();
   await expect(page.locator('#workflowDraft')).toHaveValue(revision);
   const props=page.locator('#studioProperties');
@@ -88,6 +88,6 @@ test('persistent ordered workflow rejects early signatures and survives reload',
   await navigate('Approval Policies');
   await row.getByRole('button',{name:'Load as new version'}).click();
   await expect(page.locator('#attachmentNotice')).toBeVisible();
-  await page.locator('#newRule').click();
+  await page.locator('#designerNewRule').click();
   await expect(page.locator('#attachmentNotice')).toBeHidden();
 });

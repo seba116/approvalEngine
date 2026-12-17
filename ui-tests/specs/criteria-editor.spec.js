@@ -72,6 +72,7 @@ async function setup(page, options = {}) {
 
 test('Boolean Entry keyboard grouping, exact decimal, reorder, save and reopen the same pinned tree', async ({page}) => {
   const {entry,calls,errors} = await setup(page);
+  await page.locator('#designerTab').click();
   await button(page,'Use Boolean Entry').press('Enter');
   await entry.getByLabel('Value 1').fill('9007199254740993.25');
   await type(entry,'1').selectOption('and');
@@ -88,6 +89,7 @@ test('Boolean Entry keyboard grouping, exact decimal, reorder, save and reopen t
   expect(JSON.parse(text).expression.children[0]).toEqual(pin);
   await page.locator('#name').fill('Review');
   await button(page,'Save draft').click();
+  await page.locator('#versionsTab').click();
   await expect(button(page,'Load as new version')).toBeVisible();
   const request = calls.find(c=>c.method==='POST' && c.path==='rules');
   expect(request.body.policy.criteria).toEqual([]);
@@ -104,6 +106,7 @@ test('Boolean Entry keyboard grouping, exact decimal, reorder, save and reopen t
 test('Structured changes use strict server validation and guard unsaved work', async ({page}) => {
   const {entry,calls,errors} = await setup(page,{resolve:(r,b)=>b.document.expression.children?.length === 0 ?
     r.fulfill({status:400,body:'Empty group'}) : r.fulfill({json:{}})});
+  await page.locator('#designerTab').click();
   await button(page,'Use Boolean Entry').click();
   await button(entry,'Structured').click();
   const json = entry.getByLabel('Criteria JSON');
@@ -118,6 +121,7 @@ test('Structured changes use strict server validation and guard unsaved work', a
   await expect(type(entry,'1')).toHaveValue('or');
   await go(page,'Schemas');
   await go(page,'Approval Policies');
+  await page.locator('#designerTab').click();
   page.once('dialog',d=>d.dismiss());
   await page.locator('#type').selectOption('1');
   await expect(page.locator('#type')).toHaveValue('0');
@@ -138,6 +142,7 @@ test('Stale analysis cannot replace a newer Unknown trace or verified example', 
     return r.fulfill({json:{...report,trace:[{path:'$/expression',result:'Unknown'}],
       findings:[{kind:'CoverageGap',certainty:'Proven',severity:'Warning',subject:'Entry',witness:{amount:4}}]}});
   }});
+  await page.locator('#designerTab').click();
   await button(page,'Use Boolean Entry').click();
   await entry.getByLabel('Value 1').fill('1');
   await button(entry,'Validate criteria').click();
@@ -204,6 +209,7 @@ test('Checker can inspect and publish a saved version without edit controls', as
 
 test('In-Flow uses the same model and preserves workflow and fallback on revision', async ({page}) => {
   const {calls,errors} = await setup(page);
+  await page.locator('#designerTab').click();
   await page.locator('#name').fill('Flow');
   await page.locator('#designPolicyWorkflow').click();
   await button(page,'Add In-Flow condition').click();
@@ -215,13 +221,15 @@ test('In-Flow uses the same model and preserves workflow and fallback on revisio
   expect(calls.find(c=>c.path==='criteria/analyze').body.usage).toBe('inFlow');
   await page.locator('#workflowSave').click();
   await page.locator('#saveWorkflow').click();
+  await page.locator('#versionsTab').click();
   await button(page,'Load as new version').click();
   const branch = page.locator('#branchEditors');
   await expect(branch.getByLabel('Published definition')).toHaveValue(id+'/1');
   await type(branch,'1').selectOption('not');
   await page.locator('#workflowSave').click();
   await page.locator('#savePlan').click();
-  await expect(button(page,'Load as new version')).toHaveCount(2);
+  await page.locator('#versionsTab').click();
+  await expect(page.locator('#rules .policy-card')).toHaveCount(2);
   const [a,b] = calls.filter(c=>c.path==='rules' && c.method==='POST').map(c=>JSON.parse(c.body.executionDocument));
   expect(a.root.decision.onNoMatch.kind).toBe('Error');
   a.root.decision.branches[0].condition = condition({kind:'not',child:pin});
@@ -231,6 +239,7 @@ test('In-Flow uses the same model and preserves workflow and fallback on revisio
 
 test('Secure schema setup requires explicit operator choices', async ({page}) => {
   const {calls,errors} = await setup(page,{unconfigured:true,permissions:['ReadSchema','ManageSchema','EditPolicy','ReadPolicy']});
+  await page.locator('#designerTab').click();
   await expect(button(page,'Use Boolean Entry')).toBeHidden();
   await go(page,'Reusable Criteria');
   await page.getByRole('group',{name:/Amount/}).getByLabel('NE',{exact:true}).check();
@@ -256,21 +265,25 @@ test('Legacy AND stays flat until converted and a nested revision preserves its 
   const nested = {...legacy,version:2,json:JSON.stringify({name:'Nested',priority:7,criteria:[]}),
     executionDocument:JSON.stringify(existing)};
   const {entry,calls,errors} = await setup(page,{rules:[legacy,nested]});
-  await button(page,'Load as new version').first().click();
+  await button(page.locator('.policy-card[data-version="1"]'),'Load as new version').click();
   await expect(page.locator('#name')).toHaveValue('Existing');
   await expect(entry).toBeEmpty();
   page.once('dialog',d=>d.accept());
   await button(page,'Use Boolean Entry').click();
   await expect(type(entry,'1')).toHaveValue('and');
   await expect(entry.getByLabel('Value 1')).toHaveValue('20');
+  await page.locator('#versionsTab').click();
   page.once('dialog',d=>d.accept());
-  await button(page,'Load as new version').last().click();
+  const second = page.locator('.policy-card[data-version="2"]');
+  await button(second,'View details').click();
+  await button(second,'Load as new version').click();
   const inner = page.getByRole('group',{name:/inner · ExclusiveMatch/});
   await expect(inner.getByLabel('Published definition')).toHaveValue(id+'/1');
   await type(inner,'1').selectOption('not');
   await page.locator('#workflowSave').click();
   await page.locator('#savePlan').click();
-  await expect(button(page,'Load as new version')).toHaveCount(3);
+  await page.locator('#versionsTab').click();
+  await expect(page.locator('#rules .policy-card')).toHaveCount(3);
   const post = calls.find(c=>c.method==='POST' && c.path==='rules');
   existing.root.decision.onNoMatch.workflow.decision.branches[0].condition = condition({kind:'not',child:pin});
   expect(JSON.parse(post.body.executionDocument)).toEqual(existing);
@@ -306,6 +319,7 @@ test('Decision keyboard reorder keeps branch conditions, IDs and requirements to
   await page.locator('#workflowSave').click();
   await save.click();
   await expect(page.locator('#planSaved')).toContainText('Saved draft v1');
+  await page.locator('#versionsTab').click();
   await button(page,'Load as new version').click();
   await expect(props.getByLabel('Strategy')).toHaveValue('ExclusiveMatch');
   await expect(branches.getByLabel('Value 1').last()).toHaveValue('9007199254740993.25');
@@ -340,6 +354,7 @@ test('Nested editing distinguishes collective backup from Decision Skip and pres
   await expect(props.getByLabel('On All Children Skipped')).toHaveValue('Workflow');
   await page.locator('#workflowSave').click();
   await save.click();
+  await page.locator('#versionsTab').click();
   await button(page,'Load as new version').click();
   await expect(button(canvas,'Decision · step-4')).toBeVisible();
   await expect(branches.getByLabel('Published definition')).toHaveValue(id+'/1');
@@ -396,14 +411,15 @@ test('Route preview shows server findings and ambiguity, discards late results a
   await expect(page.locator('#routeResults')).toBeEmpty();
   await go(page,'Reusable Criteria');
   await go(page,'Approval Policies');
+  await page.locator('#designerTab').click();
   page.once('dialog', d=>d.dismiss());
-  await page.locator('#newRule').click();
+  await page.locator('#designerNewRule').click();
   await expect(button(canvas,'Approval · step-2')).toBeVisible();
   page.once('dialog', d=>d.accept());
   await button(branches,'Discard JSON changes').click();
   await expect(save).toBeEnabled();
   page.once('dialog',d=>d.accept());
-  await page.locator('#newRule').click();
+  await page.locator('#designerNewRule').click();
   await expect(page.locator('#advancedWorkflow')).toBeHidden();
   expect(calls.filter(c=>c.path==='rules' && c.method==='POST')).toEqual([]);
   expect(errors).toEqual([]);

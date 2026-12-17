@@ -6,7 +6,13 @@ workflow again at publication.
 
 ## Work through a draft
 
-Select **Workflow · ordered or parallel** under **Approval Policies**.
+Under **Approval Policies**, open **Rule versions** to inspect a stored rule
+without changing the editor. Each expanded card shows its entry criteria and
+either the workflow or its combination of signatures. The expand icon opens
+the diagram in a dialog. Press Escape to return to the same card.
+
+Choose **New rule** or **Load as new version** to switch to **Policy designer**.
+Select **Workflow · ordered or parallel**.
 The same three steps apply to workflows with or without a Decision.
 
 1. **Design** is the editing step. Select a heading to change the step label,
@@ -148,6 +154,8 @@ includes `blocksPublication`, `incompleteReason`, `findings`, `effectiveMinimum`
 and `nodes`, plus the preview outcome and feasibility when available.
 The [OpenAPI document](../contracts/approval.openapi.yaml) defines the wire format.
 
+- [Rule versions](../ui-tests/specs/policy-versions.spec.js) covers filtering,
+  read-only diagrams, switching tabs and preserving unsaved changes.
 - [Step controls](../ui-tests/specs/workflow-actions.spec.js) and
   [draft stages](../ui-tests/specs/workflow-steps.spec.js) cover the inspector,
   keyboard and menu actions, read-only review, validation and label persistence.
