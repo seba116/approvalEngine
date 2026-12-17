@@ -45,14 +45,13 @@ Use an unused filename when you want a fresh set of fixtures. To return to the d
 
 ### Run with Podman
 
-With the Podman machine running, build and start the stack from the repository root.
+With the Podman machine running, rebuild and redeploy from the repository root using PowerShell.
 
-```sh
-podman build -t localhost/generic-approval-engine:local .
-podman run -d --name approval-engine -p 127.0.0.1:5080:8080 -v approval-engine-demo-data:/data -e Approval__Mode=Demo -e 'ConnectionStrings__DemoApproval=Data Source=/data/approval-demo.db' localhost/generic-approval-engine:local
+```powershell
+.\scripts\redeploy-podman.ps1
 ```
 
-Open the UI at <http://127.0.0.1:5080> and the contract at <http://127.0.0.1:5080/openapi.yaml>. The container serves the UI and API together. SQLite writes to the named `approval-engine-demo-data` volume, which keeps the database across container restarts and replacements.
+The script builds `localhost/generic-approval-engine:local`, replaces the `approval-engine` container, and keeps SQLite data in the `approval-engine-demo-data` volume. The defaults can be overridden with `-Image`, `-ContainerName`, `-Port`, and `-DataVolume`. Open the UI at <http://127.0.0.1:5080> and the contract at <http://127.0.0.1:5080/openapi.yaml>. The container serves the UI and API together.
 
 On Windows, if the mapped port is reachable only inside the Podman VM, forward it through the VM's SSH connection. Use the user, host, port, and identity path shown by `podman system connection list`.
 
