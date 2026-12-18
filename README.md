@@ -21,6 +21,8 @@ The configuration model reflects the two levels discussed. **Platform configurat
 
 ## Run locally
 
+See [PostgreSQL and saved requests](docs/m1-postgresql.md) to test a payment across a restart, run a separate secure sandbox or configure PostgreSQL integration tests.
+
 Install the **.NET 10 SDK**. The repository requests SDK `10.0.100` and allows newer feature bands within .NET 10. The web application serves its own HTML, CSS, and JavaScript. Node.js is needed only for the browser test suite.
 
 Start the explicitly isolated demo application from the repository root. Secure mode is the default and fails closed without production database and OIDC configuration; see [secure host configuration](docs/v1-secure-host-configuration.md).
@@ -33,7 +35,7 @@ Open [Approval Studio](http://127.0.0.1:5080). Existing `/index.html` bookmarks 
 
 To try a [Decision in Demo](docs/m1-decision-designer.md#try-a-decision-in-demo), go to **Approval Policies** → **New rule** → **Workflow · ordered or parallel**, select the approval to route and click **Decision** under **Add step**. Inline conditions, route preview and draft simulation work with the local demo groups. Reusable criteria and Boolean Entry require a secure tenant.
 
-On first startup, the app creates `approval-demo.db` in the working directory. When the database contains no schemas, it seeds the demo schemas, groups, and published rules. Later runs reuse the stored configuration.
+With this direct launch, the app creates `approval-demo.db` in the working directory. When the database contains no schemas, it seeds the demo schemas, groups, and published rules. Later runs reuse the stored configuration.
 
 To start with a separate SQLite file, set the `DemoApproval` connection string in PowerShell before running the app.
 
@@ -45,13 +47,17 @@ Use an unused filename when you want a fresh set of fixtures. To return to the d
 
 ### Run with Podman
 
-With the Podman machine running, rebuild and redeploy from the repository root using PowerShell.
+With the Podman machine running, deploy the PostgreSQL demo from the repository root using PowerShell.
 
 ```powershell
-.\scripts\redeploy-podman.ps1
+.\scripts\redeploy-podman.ps1 -DatabaseProvider PostgreSQL
 ```
 
-The script builds `localhost/generic-approval-engine:local`, replaces the `approval-engine` container, and keeps SQLite data in the `approval-engine-demo-data` volume. The defaults can be overridden with `-Image`, `-ContainerName`, `-Port`, and `-DataVolume`. Open the UI at <http://127.0.0.1:5080> and the contract at <http://127.0.0.1:5080/openapi.yaml>. The container serves the UI and API together.
+The script builds `localhost/generic-approval-engine:local`, replaces the `approval-engine` container and keeps PostgreSQL data in `approval-engine-postgres-data`. With no provider argument, new installations use PostgreSQL. Existing SQLite installations keep their original volume unless explicitly switched. The PostgreSQL demo starts with a separate dataset. Use `-DatabaseProvider SQLite` to return to SQLite. The optional `-DataVolume` parameter selects a SQLite volume. Both providers accept `-Image`, `-ContainerName` and `-Port`.
+
+Choose **Simulator → Saved requests → Start approval request** to persist a request against published policies. Copy the generated **Request ID** for reload and historical replay. **Start simulation** stays temporary.
+
+Open the UI at <http://127.0.0.1:5080> and the contract at <http://127.0.0.1:5080/openapi.yaml>. The container serves the UI and API together.
 
 On Windows, if the mapped port is reachable only inside the Podman VM, forward it through the VM's SSH connection. Use the user, host, port, and identity path shown by `podman system connection list`.
 
@@ -131,7 +137,7 @@ Try a combination rule in Demo.
 4. Return to **Rule versions**. In Demo, open **Checker settings** beside the status filter and enter a nonblank checker name different from the maker. Expand the draft and click **Publish**. The app revalidates the draft, marks an earlier published version of the same rule as `Superseded`, and records the publication in the audit table. Those updates commit together.
 5. In **Simulator**, set the category to **SENSITIVE**, click **Start simulation**, select Alex and Sam, and click **Evaluate**. The result should be approved. Try one signer or switch the category to **STANDARD** to see a denial when this is the only rule for the use case.
 
-Choose **All statuses** to include superseded and retired versions in the rule list. A SQLite constraint allows one published version per rule ID. Different rule IDs can be published for the same use case.
+Choose **All statuses** to include superseded and retired versions in the rule list. A database constraint allows one published version per rule ID. Different rule IDs can be published for the same use case.
 
 ## How decisions work
 
@@ -241,21 +247,21 @@ flowchart LR
     Client["HTTP client"] --> API
     API --> Engine["Approval.Engine class library"]
     API --> Store["EF Core store"]
-    Store --> DB[("SQLite")]
+    Store --> DB[("PostgreSQL or SQLite")]
 ```
 
 | Path | Responsibility |
 | --- | --- |
 | [Approval.slnx](Approval.slnx) | Solution containing the API, engine, and test projects. |
-| [Approval.Api/](Approval.Api/) | ASP.NET Core MVC host, generated controller contract, controller actions, JSON adapters, demo data, and SQLite persistence. |
+| [Approval.Api/](Approval.Api/) | ASP.NET Core MVC host, generated controller contract, controller actions, JSON adapters, demo data and storage configuration. |
 | [Approval.Engine/](Approval.Engine/) | Standalone .NET 10 library with schema and policy models, context preparation, validation, rule selection, and signature resolution. |
 | [Store.cs](Approval.Infrastructure/Store.cs) | EF Core model, row types, keys, and indexes. |
 | [studio.html](Approval.Api/wwwroot/studio.html) | Approval Studio for schemas, groups, policies, simulation, requests and regression tests. |
-| [tests/](tests/) | xUnit engine, HTTP API, and SQLite persistence tests. |
+| [tests/](tests/) | xUnit engine, HTTP API, PostgreSQL and SQLite persistence tests. |
 | [ui-tests/](ui-tests/) | Playwright Chromium tests of the browser UI and live API. |
 | [.github/workflows/generic-approval-ci.yml](.github/workflows/generic-approval-ci.yml) | GitHub Actions build and test workflow. |
 
-SQLite uses relational tables for schema fields, allowed operators and options, rule criteria and typed operands, group memberships, audit entries, and business test cases and executions. Signature nodes store parent and sibling positions to reconstruct the expression tree. Numeric operands retain their exact decimal text so SQLite floating-point conversion cannot change a threshold.
+PostgreSQL and SQLite use relational tables for schema fields, allowed operators and options, rule criteria and typed operands, group memberships, audit entries, and business test cases and executions. Signature nodes store parent and sibling positions to reconstruct the expression tree. Numeric operands retain their exact decimal text so SQLite floating-point conversion cannot change a threshold.
 
 Schemas use `(Code, Version)`, rules use `(Id, Version)`, and groups use `(Customer, Id)` as their keys. The isolated demo uses the fixed customer identifier `demo`. Test executions reference the saved case and retain the rule versions, outcomes, signer allocations, and group membership used for each evaluation. The API builds its existing `json` response fields from these records.
 
@@ -273,7 +279,7 @@ The [engine project](Approval.Engine/Approval.Engine.csproj) builds independentl
 | [ContextProcessor.cs](Approval.Engine/ContextProcessor.cs) | Prepares a typed context and checks required fields and their types. |
 | [Engine.cs](Approval.Engine/Engine.cs) | Finds matching rules, applies priority, and searches for valid signer allocations. |
 
-A .NET caller can pass a dictionary of typed values to `ContextProcessor.Prepare`, then pass the prepared context, rule versions, signers, and groups to `Engine.Evaluate`. The host supplies configuration from its own storage. The web app supplies it from SQLite and handles maker/checker publication.
+A .NET caller can pass a dictionary of typed values to `ContextProcessor.Prepare`, then pass the prepared context, rule versions, signers, and groups to `Engine.Evaluate`. The host supplies configuration from its own storage. The web app supplies it from its configured database and handles maker/checker publication.
 
 ## Payment API integration discussed
 
@@ -307,7 +313,7 @@ npx playwright install chromium
 npm test
 ```
 
-Playwright starts the Release build on `127.0.0.1:5187` with a temporary SQLite database, so leave that port free. GitHub Actions runs the .NET and browser suites in separate jobs. It uploads the .NET TRX results and the Playwright HTML report and failure artifacts when available.
+Playwright starts the Release build on an available loopback port with a temporary database. Set [APPROVAL_TEST_POSTGRES](docs/m1-postgresql.md#automated-checks) to test against PostgreSQL locally. GitHub Actions runs the .NET and browser suites in separate jobs with disposable PostgreSQL 17 services. It uploads the .NET TRX results and the Playwright HTML report and failure artifacts when available.
 
 ## Prototype scope
 
@@ -320,7 +326,7 @@ Playwright starts the Release build on `127.0.0.1:5187` with a temporary SQLite 
 
 - Approval.Engine is the pure domain (existing project name retained).
 - Approval.Application owns use cases, persistence ports and application records.
-- Approval.Infrastructure implements persistence using EF Core and SQLite.
+- Approval.Infrastructure implements persistence using EF Core with PostgreSQL or SQLite.
 - Approval.Contracts owns the NSwag-generated server controller, interface and transport DTOs.
 - Approval.Facade adapts transport models to application models and maps responses back.
 - Approval.Api hosts thin controllers and composes dependencies.

@@ -47,6 +47,8 @@ sequence of commands.
 
 ### Saved requests and identifiers
 
+To exercise the full storage path, [start PostgreSQL and reload a payment across a restart](m1-postgresql.md#test-a-payment-across-a-restart).
+
 **Resource version** identifies the revision supplied by the calling system.
 For example, payment `PAY1235` might be at revision `1` before an edit and
 revision `2` after it. The engine includes this value in the frozen inputs.
