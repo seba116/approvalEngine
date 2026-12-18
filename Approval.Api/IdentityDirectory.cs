@@ -1,29 +1,27 @@
 using Approval.Application.Security;
-using Approval.Infrastructure;
-using Microsoft.Data.Sqlite;
 using System.Security.Claims;
+using static Approval.Infrastructure.SecurityCatalogue;
 
 namespace Approval.Api;
 
 internal sealed record SessionTenant(string Id, string Name, string[] Permissions);
 
-internal sealed class IdentityDirectory(string connectionString)
+internal sealed class IdentityDirectory(string connectionString, bool postgres = false)
 {
-    private SqliteConnection Open() => new(new SqliteConnectionStringBuilder(connectionString)
-        { ForeignKeys = true }.ToString());
-
     public async Task<TrustedPrincipal?> Resolve(ClaimsPrincipal user, CancellationToken ct)
     {
         if (user.Identity?.IsAuthenticated != true) return null;
         var issuers = user.FindAll("approval:issuer").Select(c => c.Value).Distinct().ToArray();
         var subjects = user.FindAll("approval:subject").Select(c => c.Value).Distinct().ToArray();
         if (issuers.Length != 1 || subjects.Length != 1) return null;
-        await using var db = Open();
+        await using var db = CreateConnection(connectionString, postgres);
         await db.OpenAsync(ct);
         await using var cmd = db.CreateCommand();
-        cmd.CommandText = "SELECT Id,Kind FROM SecurityPrincipals WHERE Issuer=$issuer AND Subject=$subject";
-        cmd.Parameters.AddWithValue("$issuer", issuers[0]);
-        cmd.Parameters.AddWithValue("$subject", subjects[0]);
+        cmd.CommandText = """
+            SELECT "Id", "Kind" FROM "SecurityPrincipals" WHERE "Issuer" = @issuer AND "Subject" = @subject
+            """;
+        AddParameter(cmd, "@issuer", issuers[0]);
+        AddParameter(cmd, "@subject", subjects[0]);
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         if (!await reader.ReadAsync(ct) || !Guid.TryParseExact(reader.GetString(0), "D", out var id) ||
             id == Guid.Empty || !Enum.IsDefined((PrincipalKind)reader.GetInt32(1))) return null;
@@ -32,17 +30,17 @@ internal sealed class IdentityDirectory(string connectionString)
 
     public async Task<SessionTenant[]> Tenants(TrustedPrincipal principal, CancellationToken ct)
     {
-        await using var db = Open();
+        await using var db = CreateConnection(connectionString, postgres);
         await db.OpenAsync(ct);
         await using var cmd = db.CreateCommand();
         cmd.CommandText = """
-            SELECT t.Id,t.Name,g.Permission FROM SecurityMemberships m
-            JOIN SecurityTenants t ON t.Id=m.TenantId
-            LEFT JOIN SecurityGrants g ON g.TenantId=m.TenantId AND g.PrincipalId=m.PrincipalId
-            WHERE m.PrincipalId=$principal AND m.Active=1
-            ORDER BY t.Name,t.Id
+            SELECT t."Id", t."Name", g."Permission" FROM "SecurityMemberships" m
+            JOIN "SecurityTenants" t ON t."Id" = m."TenantId"
+            LEFT JOIN "SecurityGrants" g ON g."TenantId" = m."TenantId" AND g."PrincipalId" = m."PrincipalId"
+            WHERE m."PrincipalId" = @principal AND m."Active" = 1
+            ORDER BY t."Name", t."Id", g."Permission"
             """;
-        cmd.Parameters.AddWithValue("$principal", principal.Id.ToString("D"));
+        AddParameter(cmd, "@principal", principal.Id.ToString("D"));
         await using var reader = await cmd.ExecuteReaderAsync(ct);
         var tenants = new Dictionary<string, (string Name, List<string> Grants)>();
         while (await reader.ReadAsync(ct))
@@ -52,13 +50,7 @@ internal sealed class IdentityDirectory(string connectionString)
                 throw new InvalidOperationException("Invalid stored tenant ID.");
             if (!tenants.TryGetValue(id, out var item))
                 tenants.Add(id, item = (reader.GetString(1), []));
-            if (!reader.IsDBNull(2))
-            {
-                var value = reader.GetInt64(2);
-                if (value is < int.MinValue or > int.MaxValue || !Enum.IsDefined((ApprovalPermission)(int)value))
-                    throw new InvalidOperationException("Invalid stored permission.");
-                item.Grants.Add(((ApprovalPermission)(int)value).ToString());
-            }
+            if (!reader.IsDBNull(2)) item.Grants.Add(ReadPermission(reader, 2).ToString());
         }
         return tenants.Select(t => new SessionTenant(t.Key, t.Value.Name, t.Value.Grants.ToArray())).ToArray();
     }

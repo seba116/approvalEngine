@@ -1,17 +1,16 @@
-using Microsoft.Data.Sqlite;
+using static Approval.Infrastructure.SecurityCatalogue;
 
 namespace Approval.Api;
 
 // Independent refusal evidence: no business mutation or foreign resource data
 // is written. Invalid tenant selections may be recorded only if a GUID.
-internal sealed class RefusalAudit(string connectionString)
+internal sealed class RefusalAudit(string connectionString, bool postgres = false)
 {
-    private SqliteConnection Connection() => new(new SqliteConnectionStringBuilder(connectionString)
-        { ForeignKeys = true }.ToString());
-
     public async Task Initialize()
     {
-        await using var db = Connection();
+        // PostgreSQL creates SecurityRefusals in its catalogue migration.
+        if (postgres) return;
+        await using var db = CreateConnection(connectionString, postgres);
         await db.OpenAsync();
         await using var cmd = db.CreateCommand();
         cmd.CommandText = """
@@ -25,19 +24,19 @@ internal sealed class RefusalAudit(string connectionString)
 
     public async Task Record(Guid? principal, Guid? tenant, string operation, int status, string correlation)
     {
-        await using var db = Connection();
+        await using var db = CreateConnection(connectionString, postgres);
         await db.OpenAsync();
         await using var cmd = db.CreateCommand();
         cmd.CommandText = """
-            INSERT INTO SecurityRefusals(At,PrincipalId,RequestedTenantId,Operation,Status,CorrelationId)
-            VALUES($at,$principal,$tenant,$operation,$status,$correlation)
+            INSERT INTO "SecurityRefusals" ("At","PrincipalId","RequestedTenantId","Operation","Status","CorrelationId")
+            VALUES (@at,@principal,@tenant,@operation,@status,@correlation)
             """;
-        cmd.Parameters.AddWithValue("$at", DateTimeOffset.UtcNow.ToString("O"));
-        cmd.Parameters.AddWithValue("$principal", (object?)principal?.ToString("D") ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$tenant", (object?)tenant?.ToString("D") ?? DBNull.Value);
-        cmd.Parameters.AddWithValue("$operation", operation);
-        cmd.Parameters.AddWithValue("$status", status);
-        cmd.Parameters.AddWithValue("$correlation", correlation);
+        AddParameter(cmd, "@at", DateTimeOffset.UtcNow.ToString("O"));
+        AddParameter(cmd, "@principal", principal?.ToString("D"));
+        AddParameter(cmd, "@tenant", tenant?.ToString("D"));
+        AddParameter(cmd, "@operation", operation);
+        AddParameter(cmd, "@status", status);
+        AddParameter(cmd, "@correlation", correlation);
         await cmd.ExecuteNonQueryAsync();
     }
 }
