@@ -1,3 +1,4 @@
+const {pickSigner} = require('./simulator-helpers');
 const { test, expect } = require('@playwright/test');
 const { randomUUID } = require('node:crypto');
 
@@ -49,13 +50,14 @@ test('persistent ordered workflow rejects early signatures and survives reload',
   await page.locator('#type').selectOption({label:code+' v1'});
   await page.locator('#context [data-key="amount"]').fill('100');
   await page.locator('#context [data-key="currency"]').selectOption('EUR');
+  await page.locator('#savedRequests').click();
   await page.locator('#startRequest').click();
   await expect(page.locator('#requestStatus')).toHaveText('Pending · version 1');
   const id=await page.locator('#requestId').inputValue();
   const endpoint='/api/approval-requests/'+id;
   const prefix=revision.replaceAll('-','')+'/';
   const first=prefix+'step-1', second=prefix+'step-2';
-  await page.locator('#requestActor').fill('Bob');
+  await pickSigner(page,'Bob');
   const early=page.locator('#requestStep option').filter({hasText:'Bob'});
   await expect(early).toHaveAttribute('value',second);
   await expect(early).toHaveAttribute('disabled','');
@@ -69,17 +71,18 @@ test('persistent ordered workflow rejects early signatures and survives reload',
   expect(view.snapshot.rules.map(r=>r.id+'/'+r.version)).toEqual([revision]);
   expect(view).toMatchObject({status:'Pending',version:1,activeStepIds:[first]});
   expect(view.events.map(e=>e.action)).toEqual(['start']);
-  await page.locator('#requestActor').fill('Alice');
+  await pickSigner(page,'Alice');
   await page.locator('#requestStep').selectOption(first);
   await page.locator('#applyRequest').click();
   await expect(page.locator('#requestStatus')).toHaveText('InProgress · version 2');
   await page.reload();
   await navigate('Simulator');
+  await page.locator('#savedRequests').click();
   await page.locator('#requestId').fill(id);
   await page.locator('#loadRequest').click();
   await expect(page.locator('#requestStatus')).toHaveText('InProgress · version 2');
   await expect(page.locator('#requestStep')).toHaveValue(second);
-  await page.locator('#requestActor').fill('Bob');
+  await pickSigner(page,'Bob');
   await page.locator('#requestStep').selectOption(second);
   await page.locator('#applyRequest').click();
   await expect(page.locator('#requestStatus')).toHaveText('Approved · version 3');

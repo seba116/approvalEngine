@@ -1,3 +1,4 @@
+const {pickSigners} = require('./simulator-helpers');
 const {
   test,
   expect
@@ -19,10 +20,6 @@ async function evaluate(p, approved) {
   await id(p, 'simulate').click();
   await expect(id(p, 'decision')).toHaveText(approved ? 'Approved (true)' : 'Denied (false)');
   await expect(id(p, 'result')).toContainText('"approved": ' + approved);
-}
-
-async function sign(p, ...names) {
-  for (const name of names) await p.locator('#signers input[value="' + name + '"]').check();
 }
 
 async function preview(p) {
@@ -54,7 +51,8 @@ test('approval flow controls the rule list and simulator fields', async({
   await navigate(p, 'Simulator');
   await expect(p.locator('[data-key=amount]')).toBeVisible();
   await p.locator('[data-key=amount]').fill('100000');
-  await sign(p, 'John');
+  await id(p, 'startSimulation').click();
+  await pickSigners(p, 'John');
   await evaluate(p, true);
 
   await navigate(p, 'Approval Policies');
@@ -72,12 +70,14 @@ test('payment boundary and high priority cannot fall back', async({
   await navigate(p, 'Simulator');
   await type(p, 'PAYMENT_VALIDATION');
   await p.locator('[data-key=amount]').fill('100000');
-  await sign(p, 'John');
+  await id(p, 'startSimulation').click();
+  await pickSigners(p, 'John');
   await evaluate(p, true);
   await p.locator('[data-key=amount]').fill('150000');
+  await id(p, 'startSimulation').click();
   await evaluate(p, false);
   await expect(id(p, 'result')).toContainText('High value EUR');
-  await sign(p, 'Sarah');
+  await pickSigners(p, 'Sarah');
   await evaluate(p, true);
 });
 test('alternative payment path requires distinct signers', async({
@@ -86,11 +86,34 @@ test('alternative payment path requires distinct signers', async({
   await navigate(p, 'Simulator');
   await type(p, 'PAYMENT_VALIDATION');
   await p.locator('[data-key=amount]').fill('150000');
-  await sign(p, 'John', 'Alice');
+  await id(p, 'startSimulation').click();
+  await pickSigners(p, 'John', 'Alice');
   await evaluate(p, false);
-  await sign(p, 'Bob');
+  await pickSigners(p, 'Bob');
   await evaluate(p, true);
 });
+
+test('signer search filters names and supports keyboard selection and removal', async ({page}) => {
+  await navigate(page, 'Simulator');
+  await type(page, 'PAYMENT_VALIDATION');
+  await page.locator('[data-key=amount]').fill('150000');
+  const search = page.getByRole('combobox', {name:'Signers', exact:true});
+  await expect(search).toBeHidden();
+  await expect(id(page, 'requestResource')).toBeHidden();
+  await id(page, 'startSimulation').click();
+  await search.fill('jOh');
+  const list = page.getByRole('listbox', {name:'Signers', exact:true});
+  await expect(list.getByRole('option', {name:'John', exact:true})).toBeVisible();
+  await expect(list.getByRole('option', {name:'Sarah', exact:true})).toHaveCount(0);
+  await search.press('Enter');
+  await search.press('Escape');
+  await pickSigners(page, 'Sarah');
+  await evaluate(page, true);
+  await page.getByRole('button', {name:'Remove John', exact:true}).click();
+  await expect(page.getByRole('button', {name:'Remove Sarah', exact:true})).toBeVisible();
+  await evaluate(page, false);
+});
+
 test('document schema renders typed controls and distinct legal approval', async({
   page: p
 }) => {
@@ -99,9 +122,10 @@ test('document schema renders typed controls and distinct legal approval', async
   await p.locator('[data-key=documentType]').selectOption('CONTRACT');
   await p.locator('[data-key=contractValue]').fill('750000');
   await p.locator('[data-key=legalReview]').selectOption('true');
-  await sign(p, 'John', 'David');
+  await id(p, 'startSimulation').click();
+  await pickSigners(p, 'John', 'David');
   await evaluate(p, false);
-  await sign(p, 'Emma');
+  await pickSigners(p, 'Emma');
   await evaluate(p, true);
 });
 
@@ -111,7 +135,7 @@ test('business test replay preserves numeric, text, and boolean inputs', async({
   await p.locator('[data-key=documentType]').selectOption('CONTRACT');
   await p.locator('[data-key=contractValue]').fill('750000.01');
   await p.locator('[data-key=legalReview]').selectOption('true');
-  await sign(p, 'John', 'David', 'Emma');
+  await pickSigners(p, 'John', 'David', 'Emma');
 
   const caseName = 'High value contract with legal sign-off';
   await id(p, 'testSuite').fill('Typed context');
@@ -130,7 +154,7 @@ test('business test replay preserves numeric, text, and boolean inputs', async({
   await expect(p.locator('[data-key=legalReview]')).toHaveValue('true');
 
   for (const actor of ['John', 'David', 'Emma'])
-    await expect(p.locator('#signers input[value="' + actor + '"]')).toBeChecked();
+    await expect(p.getByRole('button', {name:'Remove ' + actor, exact:true})).toBeVisible();
   await savedCase.getByRole('button', { name: 'Run case' }).click();
   await expect(id(p, 'testSuite')).toBeVisible();
   await expect(id(p, 'testSuite')).toHaveValue('Typed context');
@@ -288,11 +312,13 @@ test('platform schema and corporate group persist and drive new rule lifecycle',
   await expect(id(p, 'message')).toHaveText('OK');
   await navigate(p, 'Simulator');
   await type(p, code);
-  await sign(p, 'UIAlice');
+  await id(p, 'startSimulation').click();
+  await pickSigners(p, 'UIAlice');
   await evaluate(p, false);
-  await sign(p, 'UIBob');
+  await pickSigners(p, 'UIBob');
   await evaluate(p, true);
   await p.locator('[data-key=category]').selectOption('B');
+  await id(p, 'startSimulation').click();
   await evaluate(p, false);
   await navigate(p, 'Approval Policies');
   await version(1, 'Published').getByRole('button', {name:'Load as new version'}).click();

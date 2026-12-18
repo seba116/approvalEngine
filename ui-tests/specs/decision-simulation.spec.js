@@ -1,3 +1,4 @@
+const {pickSigner} = require('./simulator-helpers');
 const {test,expect} = require('@playwright/test');
 const {randomUUID} = require('node:crypto');
 
@@ -45,17 +46,23 @@ async function setup(page,request) {
 
 test('Published simulation keeps exact decimals, records refused attempts and requires reviewed test outcomes',async({page,request})=>{
   const {code,amount,errors,writes,submit} = await setup(page,request);
+  await expect(page.locator('#requestResource')).toBeVisible();
+  await expect(page.locator('#requestResourceVersion')).toBeVisible();
+  await expect(page.locator('#applyRequest')).toBeHidden();
+  await expect(page.locator('#simulate')).toBeHidden();
   const started=await submit('#startSimulation');
   expect(started.request().postData()).toContain('50000.000000000000000000000001');
   await expect(amount).toHaveValue('50000.000000000000000000000001');
   await expect(page.locator('#requestBasis')).toContainText('Isolated simulation');
   await expect(page.locator('#requestId')).toHaveValue('');
-  await page.locator('#requestActor').fill('Bob');
+  await expect(page.locator('#simulate')).toBeHidden();
+  await expect(page.getByRole('combobox',{name:'Signers',exact:true})).toBeHidden();
+  await pickSigner(page,'Bob');
   await submit('#applyRequest');
   await expect(page.locator('#requestTimeline .command-frame').last()).toContainText('Refused');
   await expect(page.locator('#requestStatus')).toContainText('Pending · version 1');
   for (const actor of ['Alice','Bob']) {
-    await page.locator('#requestActor').fill(actor);
+    await pickSigner(page,actor);
     await submit('#applyRequest');
   }
   await expect(page.locator('#requestEvidence')).toContainText('Allocated signatures 2');
@@ -91,8 +98,8 @@ test('Comparison exposes changed intermediate steps without saving requests or r
   if (await toggle.getAttribute('aria-expanded') === 'false') await toggle.click();
   await card.getByRole('button',{name:'Open in simulator'}).click();
   await expect(page.locator('#simulationDraft')).toHaveValue(draft.id+'/'+draft.version);
-  await submit('#startRequest');
-  await page.locator('#requestActor').fill('Bob');
+  await submit('#startSimulation');
+  await pickSigner(page,'Bob');
   await submit('#applyRequest');
   await page.locator('#compareSimulation').click();
   const differences=page.locator('#requestComparison');
@@ -110,9 +117,10 @@ test('Comparison exposes changed intermediate steps without saving requests or r
 
 test('Historical verification stays read-only and separate from reloading a saved request',async({page,request})=>{
   const {errors,writes} = await setup(page,request);
+  await page.locator('#savedRequests').click();
   await page.locator('#startRequest').click();
   await expect(page.locator('#requestBasis')).toContainText('Saved request');
-  await page.locator('#requestActor').fill('Alice');
+  await pickSigner(page,'Alice');
   await page.locator('#applyRequest').click();
   await expect(page.locator('#requestStatus')).toContainText('InProgress');
   const id = await page.locator('#requestId').inputValue();
@@ -124,6 +132,7 @@ test('Historical verification stays read-only and separate from reloading a save
   },{times:1});
   await page.reload();
   await page.locator('#studioNav').getByRole('button',{name:'Simulator',exact:true}).click();
+  await page.locator('#savedRequests').click();
   await page.locator('#requestId').fill(id);
   await expect(page.locator('#loadRequest')).toBeDisabled();
   await expect(page.locator('#replayHistory')).toBeDisabled();
