@@ -14,12 +14,9 @@ public sealed class TenantBusinessStore(DbContextOptions<TenantBusinessStore> op
     public DbSet<GroupRow> Groups => Set<GroupRow>();
     public DbSet<AuditRow> Audit => Set<AuditRow>();
 
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-        optionsBuilder.UseSqlite(sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
-
     protected override void OnModelCreating(ModelBuilder b)
     {
-        Store.ConfigureModel(b, tenantKeys: true);
+        Store.ConfigureModel(b, tenantKeys: true, Database.IsNpgsql());
 
         var permissions = b.Entity<CriteriaPermissionsRow>();
         permissions.ToTable("CriteriaPermissions");
@@ -31,8 +28,10 @@ public sealed class TenantBusinessStore(DbContextOptions<TenantBusinessStore> op
         var versions = b.Entity<NamedCriteriaRow>();
         versions.ToTable("NamedCriteriaVersions", table =>
         {
-            table.HasCheckConstraint("CK_Criteria_Version", "Version > 0");
-            table.HasCheckConstraint("CK_Criteria_Checker", "CheckerPrincipalId IS NULL OR MakerPrincipalId <> CheckerPrincipalId");
+            table.HasCheckConstraint("CK_Criteria_Version", Database.IsNpgsql() ? "\"Version\" > 0" : "Version > 0");
+            table.HasCheckConstraint("CK_Criteria_Checker", Database.IsNpgsql()
+                ? "\"CheckerPrincipalId\" IS NULL OR \"MakerPrincipalId\" <> \"CheckerPrincipalId\""
+                : "CheckerPrincipalId IS NULL OR MakerPrincipalId <> CheckerPrincipalId");
         });
         versions.Property<string>("TenantId").IsRequired().ValueGeneratedNever();
         versions.HasKey("TenantId", "DefinitionId", "Version");

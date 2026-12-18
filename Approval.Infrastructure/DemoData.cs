@@ -8,7 +8,17 @@ public static class DemoData
 {
     public static async Task Initialize(Store db, JsonSerializerOptions json)
     {
+        if (db.Database.IsNpgsql())
+        {
+            await PostgresDatabase.InitializeAsync(db, () => Seed(db));
+            return;
+        }
         await ApprovalDatabase.Initialize(db, json);
+        await Seed(db);
+    }
+
+    private static async Task Seed(Store db)
+    {
         if (!await db.Schemas.AnyAsync())
         {
             Schema[] schemas =

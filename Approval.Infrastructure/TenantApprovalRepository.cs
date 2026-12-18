@@ -39,7 +39,7 @@ public sealed class TenantApprovalRepository : IApprovalRepository
         if (ready) return;
         await db.Database.OpenConnectionAsync();
         await using var check = db.Database.GetDbConnection().CreateCommand();
-        check.CommandText = "PRAGMA foreign_keys";
+        check.CommandText = db.Database.IsNpgsql() ? PostgresDatabase.CheckForeignKeys : "PRAGMA foreign_keys";
         if (Convert.ToInt64(await check.ExecuteScalarAsync()) != 1)
             throw new InvalidOperationException("Tenant store requires foreign key enforcement.");
         if (!await db.Set<TenantStorageRow>().AsNoTracking().AnyAsync(t => t.Id == tenant) ||

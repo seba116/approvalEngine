@@ -43,12 +43,12 @@ public sealed class TenantConfigurationRepository(
         await db.Database.OpenConnectionAsync(ct);
         await using (var check = db.Database.GetDbConnection().CreateCommand())
         {
-            check.CommandText = "PRAGMA foreign_keys";
+            check.CommandText = db.Database.IsNpgsql() ? PostgresDatabase.CheckForeignKeys : "PRAGMA foreign_keys";
             if (Convert.ToInt64(await check.ExecuteScalarAsync(ct)) != 1)
                 throw new InvalidOperationException("Tenant store requires foreign key enforcement.");
         }
 
-        // A single SQLite transaction protects coherent split queries and version
+        // A single transaction protects coherent split queries and version
         // allocation. All accepted mutations and audit rows commit together.
         await using var tx = await db.Database.BeginTransactionAsync(ct);
         var tenant = TenantKey(scope);

@@ -3,6 +3,7 @@
   <ItemGroup>
     <ProjectReference Include="../Approval.Application/Approval.Application.csproj" />
     <PackageReference Include="Microsoft.EntityFrameworkCore.Sqlite" Version="10.0.0" />
+    <PackageReference Include="Npgsql.EntityFrameworkCore.PostgreSQL" Version="10.0.0" />
     <!-- Override the vulnerable transitive 2.1.11 native SQLite bundle. -->
     <PackageReference Include="SQLitePCLRaw.bundle_e_sqlite3" Version="2.1.14" />
   </ItemGroup>

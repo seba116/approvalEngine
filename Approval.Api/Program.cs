@@ -12,6 +12,7 @@ using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Antiforgery;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.Data.Sqlite;
+using Npgsql;
 using Microsoft.EntityFrameworkCore;
 
 if (args is ["--migrate-tenant-db", var source, var destination])
@@ -36,8 +37,16 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Services.AddSingleton(new ApprovalEngineSettings(
     builder.Configuration.GetValue<bool>("Approval:AllowApprovalWithoutSignatures")));
 builder.Services.AddSingleton(sp => RuntimeSettings.From(sp.GetRequiredService<IConfiguration>()));
-builder.Services.AddDbContext<Store>((sp, options) => options.UseSqlite(sp.GetRequiredService<RuntimeSettings>().ConnectionString));
-builder.Services.AddDbContext<TenantBusinessStore>((sp, options) => options.UseSqlite(sp.GetRequiredService<RuntimeSettings>().ConnectionString));
+static void ConfigureDatabase(IServiceProvider services, DbContextOptionsBuilder options)
+{
+    var settings = services.GetRequiredService<RuntimeSettings>();
+    if (settings.PostgreSql)
+        options.UseNpgsql(settings.ConnectionString, pg => pg.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
+    else
+        options.UseSqlite(settings.ConnectionString, sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
+}
+builder.Services.AddDbContext<Store>(ConfigureDatabase);
+builder.Services.AddDbContext<TenantBusinessStore>(ConfigureDatabase);
 builder.Services.AddScoped<ExecutionScopeAccessor>();
 builder.Services.AddScoped(sp => sp.GetRequiredService<RuntimeSettings>().Demo
     ? ApprovalExecutionScope.Demo
@@ -45,9 +54,22 @@ builder.Services.AddScoped(sp => sp.GetRequiredService<RuntimeSettings>().Demo
 builder.Services.AddScoped<IApprovalRepository>(sp => sp.GetRequiredService<RuntimeSettings>().Demo
     ? new EfApprovalRepository(sp.GetRequiredService<Store>())
     : new TenantApprovalRepository(sp.GetRequiredService<TenantBusinessStore>(), sp.GetRequiredService<ApprovalExecutionScope>()));
-builder.Services.AddSingleton(sp => new IdentityDirectory(sp.GetRequiredService<RuntimeSettings>().ConnectionString));
-builder.Services.AddSingleton<ITenantMembershipSource>(sp => new SqliteTenantMembershipSource(sp.GetRequiredService<RuntimeSettings>().ConnectionString));
-builder.Services.AddSingleton(sp => new RefusalAudit(sp.GetRequiredService<RuntimeSettings>().ConnectionString));
+builder.Services.AddSingleton(sp =>
+{
+    var settings = sp.GetRequiredService<RuntimeSettings>();
+    return new IdentityDirectory(settings.ConnectionString, settings.PostgreSql);
+});
+builder.Services.AddSingleton<ITenantMembershipSource>(sp =>
+{
+    var settings = sp.GetRequiredService<RuntimeSettings>();
+    return settings.PostgreSql ? new PostgresTenantMembershipSource(settings.ConnectionString)
+        : new SqliteTenantMembershipSource(settings.ConnectionString);
+});
+builder.Services.AddSingleton(sp =>
+{
+    var settings = sp.GetRequiredService<RuntimeSettings>();
+    return new RefusalAudit(settings.ConnectionString, settings.PostgreSql);
+});
 builder.Services.AddScoped<ApprovalService>();
 builder.Services.AddCriteriaAuthoring(builder.Configuration);
 builder.Services.AddScoped<NamedCriteriaService>();
@@ -147,6 +169,8 @@ var runtime = app.Services.GetRequiredService<RuntimeSettings>();
 using (var scope = app.Services.CreateScope())
 {
     if (runtime.Demo) await DemoData.Initialize(scope.ServiceProvider.GetRequiredService<Store>(), ApprovalJson.CreateOptions());
+    else if (runtime.PostgreSql)
+        await PostgresDatabase.InitializeAsync(scope.ServiceProvider.GetRequiredService<TenantBusinessStore>());
     else
     {
         var db = scope.ServiceProvider.GetRequiredService<TenantBusinessStore>();
@@ -282,17 +306,25 @@ app.Run();
 
 public partial class Program { }
 
-internal sealed record RuntimeSettings(bool Demo, string ConnectionString, bool LegacyDemoAdapter)
+internal sealed record RuntimeSettings(bool Demo, string ConnectionString, bool LegacyDemoAdapter, bool PostgreSql)
 {
     public static RuntimeSettings From(IConfiguration config)
     {
         var mode = config["Approval:Mode"] ?? "Secure";
+        var postgres = config["Approval:DatabaseProvider"] switch
+        {
+            "PostgreSQL" => true,
+            "SQLite" or null => false,
+            _ => throw new InvalidOperationException("Approval:DatabaseProvider must be SQLite or PostgreSQL.")
+        };
         string connection;
         if (mode == "Demo")
         {
             if (!string.IsNullOrEmpty(config.GetConnectionString("Approval")))
                 throw new InvalidOperationException("Demo mode requires a separate DemoApproval connection; production Approval is forbidden.");
-            connection = config.GetConnectionString("DemoApproval") ?? "Data Source=approval-demo.db";
+            connection = config.GetConnectionString("DemoApproval") ?? (postgres
+                ? throw new InvalidOperationException("PostgreSQL demo requires a separate DemoApproval connection.")
+                : "Data Source=approval-demo.db");
         }
         else if (mode == "Secure")
         {
@@ -308,7 +340,15 @@ internal sealed record RuntimeSettings(bool Demo, string ConnectionString, bool 
                 throw new InvalidOperationException("Secure OIDC issuer, HTTPS authority, and distinct API audience/Studio client are required.");
         }
         else throw new InvalidOperationException("Unknown Approval mode.");
-        return new(mode == "Demo", new SqliteConnectionStringBuilder(connection) { ForeignKeys = true }.ToString(),
-            mode == "Secure" && config.GetValue<bool>("Approval:LegacyDemoAdapter"));
+        if (postgres)
+        {
+            var pg = new NpgsqlConnectionStringBuilder(connection) { SearchPath = "public" };
+            if (string.IsNullOrWhiteSpace(pg.Host) || string.IsNullOrWhiteSpace(pg.Database))
+                throw new InvalidOperationException("PostgreSQL requires an explicit host and dedicated database.");
+            connection = pg.ToString();
+        }
+        else connection = new SqliteConnectionStringBuilder(connection) { ForeignKeys = true }.ToString();
+        return new(mode == "Demo", connection,
+            mode == "Secure" && config.GetValue<bool>("Approval:LegacyDemoAdapter"), postgres);
     }
 }

@@ -49,6 +49,20 @@ internal static class RequestReader
                 throw new InvalidOperationException("Request operations require a clean unit of work.");
             db.ChangeTracker.Clear();
         }
+        // Lock the aggregate before EF reads its graph in multiple statements.
+        // Another command can append a refusal even without advancing Version.
+        if (db.Database.IsNpgsql())
+        {
+            if (db.Database.CurrentTransaction is null)
+                throw new InvalidOperationException("Request locking requires a transaction.");
+            if (keys is [string tenant, Guid requestId])
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"""SELECT 1 FROM "ApprovalRequests" WHERE "TenantId" = {tenant} AND "Id" = {requestId} FOR UPDATE""");
+            else if (keys is [Guid id])
+                await db.Database.ExecuteSqlInterpolatedAsync(
+                    $"""SELECT 1 FROM "ApprovalRequests" WHERE "Id" = {id} FOR UPDATE""");
+            else throw new InvalidOperationException("Invalid approval request key.");
+        }
         return await requests.FindAsync(keys);
     }
 }

@@ -12,15 +12,14 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
     public DbSet<GroupRow> Groups => Set<GroupRow>();
     public DbSet<AuditRow> Audit => Set<AuditRow>();
 
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-        optionsBuilder.UseSqlite(sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
-
-    protected override void OnModelCreating(ModelBuilder b) => ConfigureModel(b, tenantKeys: false);
+    protected override void OnModelCreating(ModelBuilder b) => ConfigureModel(b, tenantKeys: false, Database.IsNpgsql());
 
     // Keep the existing and target mappings in one place. Only the explicitly
     // selected tenant migration context uses the new keys; the current API is unchanged.
-    internal static void ConfigureModel(ModelBuilder b, bool tenantKeys)
+    internal static void ConfigureModel(ModelBuilder b, bool tenantKeys, bool postgres)
     {
+        string Column(string name) => postgres ? $"\"{name}\"" : name;
+        string parentCheck = $"{Column("ParentPosition")} IS NULL OR {Column("ParentPosition")} < {Column("Position")}";
         string[] K(params string[] properties) => tenantKeys ? ["TenantId", .. properties] : properties;
 
         void Tenant<TEntity>(EntityTypeBuilder<TEntity> entity) where TEntity : class
@@ -37,7 +36,7 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
             tenants.HasKey(x => x.Id);
             var principals = b.Entity<PrincipalStorageRow>();
             principals.ToTable("SecurityPrincipals", table =>
-                table.HasCheckConstraint("CK_SecurityPrincipal_Kind", "Kind IN (1,2)"));
+                table.HasCheckConstraint("CK_SecurityPrincipal_Kind", $"{Column("Kind")} IN (1,2)"));
             principals.HasKey(x => x.Id);
             principals.HasIndex(x => new { x.Issuer, x.Subject }).IsUnique();
         }
@@ -77,7 +76,7 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
         Tenant(outcomes);
         outcomes.HasKey(K("RequestId", "CommandId"));
         outcomes.HasOne<ApprovalRequestRow>().WithMany().HasForeignKey(K("RequestId")).OnDelete(DeleteBehavior.Restrict);
-        outcomes.HasIndex(K("RequestId", "ResultVersion")).IsUnique().HasFilter("Accepted = 1");
+        outcomes.HasIndex(K("RequestId", "ResultVersion")).IsUnique().HasFilter(postgres ? "\"Accepted\"" : "Accepted = 1");
         if (tenantKeys) requests.Property<bool>("TrustedIdentity").HasDefaultValue(false);
         requests.HasIndex(K("Customer", "ResourceId", "ResourceVersion"));
 
@@ -103,6 +102,9 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
         requests.OwnsMany(x => x.Events, rows =>
         {
             Rows(rows, "RequestEvents", "Position", K("RequestId"));
+            // PostgreSQL timestamps truncate the final 100 ns digit. The journal
+            // compares the exact original UTC instant during historical replay.
+            if (postgres) rows.Property(x => x.At).HasConversion(x => x.UtcTicks, ticks => new DateTimeOffset(ticks, TimeSpan.Zero));
             rows.HasIndex(K("RequestId", nameof(RequestEventRow.CommandId))).IsUnique();
         });
 
@@ -126,7 +128,7 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
             rules.HasOne<PrincipalStorageRow>().WithMany().HasForeignKey("CheckerPrincipalId").OnDelete(DeleteBehavior.Restrict);
         }
         rules.HasIndex(K("Customer", "Code", "Status"));
-        rules.HasIndex(K("Id")).IsUnique().HasFilter("Status = 'Published'");
+        rules.HasIndex(K("Id")).IsUnique().HasFilter($"{Column("Status")} = 'Published'");
         rules.HasOne<SchemaRow>().WithMany().HasForeignKey(K("Code", "SchemaVersion")).OnDelete(DeleteBehavior.Restrict);
         rules.OwnsMany(x => x.Criteria, criteria =>
         {
@@ -137,11 +139,11 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
         rules.Navigation(x => x.SignatureNodes).AutoInclude();
         var nodes = b.Entity<SignatureNodeRow>();
         nodes.ToTable("SignatureNodes", table => table.HasCheckConstraint("CK_SignatureNode_ParentPosition",
-            "ParentPosition IS NULL OR ParentPosition < Position"));
+            parentCheck));
         nodes.HasKey(K("RuleId", "RuleVersion", "Position"));
         nodes.Property(x => x.Position).ValueGeneratedNever();
         nodes.HasOne<SignatureNodeRow>().WithMany().HasForeignKey(K("RuleId", "RuleVersion", "ParentPosition")).OnDelete(DeleteBehavior.NoAction);
-        nodes.HasIndex(K("RuleId", "RuleVersion")).IsUnique().HasFilter("ParentPosition IS NULL");
+        nodes.HasIndex(K("RuleId", "RuleVersion")).IsUnique().HasFilter($"{Column("ParentPosition")} IS NULL");
         nodes.HasIndex(K("RuleId", "RuleVersion", "ParentPosition", "SiblingPosition")).IsUnique();
         var audit = b.Entity<AuditRow>();
         Tenant(audit);
@@ -167,7 +169,7 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
         cases.Navigation(x => x.ContextValues).AutoInclude();
         var context = b.Entity<TestContextValueRow>();
         context.ToTable("TestContextValues", table => table.HasCheckConstraint("CK_TestContextValue_ParentPosition",
-            "ParentPosition IS NULL OR ParentPosition < Position"));
+            parentCheck));
         context.HasKey(K("CaseId", "Position"));
         context.Property(x => x.Position).ValueGeneratedNever();
         context.HasOne<TestContextValueRow>().WithMany().HasForeignKey(K("CaseId", "ParentPosition")).OnDelete(DeleteBehavior.NoAction);
