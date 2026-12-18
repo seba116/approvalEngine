@@ -652,46 +652,11 @@ test('SIG-07 stale Studio command refreshes state without automatic retry',async
 
 test('AUD-03 real API process restart preserves ordered workflow and command idempotency',async({browser})=>{
   test.setTimeout(180000);
-  const fs=require('node:fs/promises'),os=require('node:os'),path=require('node:path');
-  const {spawn}=require('node:child_process'),{once}=require('node:events');
-  const net=require('node:net');
-  const directory=await fs.mkdtemp(path.join(os.tmpdir(),'approval-restart-'));
-  const database=path.join(directory,'approval.db');
-  let child,context,baseURL,logs='';
-  const stop=async()=>{
-    if(!child)return;
-    const process=child;
-    if(process.exitCode===null&&process.signalCode===null){
-      const exited=once(process,'exit');
-      process.kill('SIGKILL');
-      await exited;
-    }
-    child=null;
-  };
+  const {createDemoServer}=require('../demo-server');
+  const server=await createDemoServer();
+  let context;
   const boot=async()=>{
-    const server=net.createServer();
-    await new Promise((resolve,reject)=>{server.once('error',reject);server.listen(0,'127.0.0.1',resolve);});
-    const port=server.address().port;
-    await new Promise((resolve,reject)=>server.close(error=>error?reject(error):resolve()));
-    baseURL='http://127.0.0.1:'+port;
-    logs='';
-    child=spawn('dotnet',['bin/Release/net10.0/Approval.Api.dll','--urls',baseURL],{
-      cwd:path.resolve(__dirname,'../../Approval.Api'),
-      env:{...process.env,ASPNETCORE_URLS:baseURL,ASPNETCORE_ENVIRONMENT:'Development',Approval__Mode:'Demo',ConnectionStrings__Approval:'',ConnectionStrings__DemoApproval:'Data Source='+database},
-      stdio:['ignore','pipe','pipe']
-    });
-    child.stdout.on('data',data=>{logs+=data;});
-    child.stderr.on('data',data=>{logs+=data;});
-    let spawnError,readiness='not checked';
-    child.on('error',error=>{spawnError=error;});
-    try{await expect.poll(async()=>{
-      if(spawnError||child.exitCode!==null)throw Error(String(spawnError||child.exitCode)+' '+logs);
-      try{
-        const response=await fetch(baseURL+'/api/schemas',{signal:AbortSignal.timeout(3000)});
-        readiness='HTTP '+response.status+' '+(await response.text()).slice(0,300);
-        return response.ok;
-      }catch(error){readiness=String(error)+' '+String(error.cause||'');return false;}
-    },{timeout:45000,message:'API process must start: '+baseURL}).toBeTruthy();}catch(error){throw Error(String(error)+'\nLast readiness: '+readiness+'\nServer log tail:\n'+logs.slice(-12000));}
+    const baseURL=await server.start();
     context=await browser.newContext({baseURL});
     return context.newPage();
   };
@@ -731,8 +696,8 @@ test('AUD-03 real API process restart preserves ordered workflow and command ide
     expect(before.activeStepIds).toHaveLength(1);
     expect(before.activeStepIds[0]).not.toBe(command.stepId);
     await context.close();context=null;
-    await stop();
-    expect((await fs.stat(database)).size).toBeGreaterThan(0);
+    await server.stop();
+    expect(await server.checkStored(id,command,before.version)).toBe(true);
     page=await boot();
     const recovered=await context.request.get(endpoint);
     expect(recovered.ok()).toBeTruthy();
@@ -760,8 +725,8 @@ test('AUD-03 real API process restart preserves ordered workflow and command ide
     expect(final.events.filter(e=>e.action==='sign').map(e=>e.actor)).toEqual([c.alice,c.bob]);
     await page.screenshot({path:test.info().outputPath('AUD-03-completed.png'),fullPage:true});
   }finally{
-    try{if(context)await context.close();}finally{await stop();await fs.rm(directory,{recursive:true,force:true});}
-    await test.info().attach('restart-server-log',{body:logs,contentType:'text/plain'});
+    try{if(context)await context.close();}finally{await server.dispose();}
+    await test.info().attach('restart-server-log',{body:server.logs,contentType:'text/plain'});
   }
 });
 
