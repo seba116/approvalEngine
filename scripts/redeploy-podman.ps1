@@ -6,7 +6,10 @@ param(
     [int]$Port = 5080,
     [string]$DataVolume = "approval-engine-demo-data",
     [ValidateSet("SQLite", "PostgreSQL")]
-    [string]$DatabaseProvider
+    [string]$DatabaseProvider,
+    [switch]$WithPgAdmin,
+    [ValidateRange(1, 65535)]
+    [int]$PgAdminPort = 5050
 )
 
 $ErrorActionPreference = "Stop"
@@ -34,7 +37,7 @@ function Test-PodmanObject {
     throw "Unable to check Podman $Kind '$Name' (exit code $LASTEXITCODE)."
 }
 
-function New-DatabaseSecret {
+function New-DemoPassword {
     param([string]$Name)
 
     # Pass only the variable name to Podman. No password in arguments, files or logs.
@@ -52,8 +55,8 @@ function New-DatabaseSecret {
     }
 }
 
-function Start-DemoPostgres {
-    param([string]$Name, [string]$Network, [string]$Secret)
+function Initialize-DemoStorage {
+    param([string]$Name, [string]$Secret)
 
     $volume = "$Name-data"
     $existing = Test-PodmanObject "container" $Name
@@ -65,19 +68,25 @@ function Start-DemoPostgres {
         if ($existing -or (Test-PodmanObject "volume" $volume)) {
             throw "Restore the original Podman secret '$Secret' for '$volume' before redeploying."
         }
-        New-DatabaseSecret $Secret
+        New-DemoPassword $Secret
     }
+}
+
+function Start-DemoPostgres {
+    param([string]$Name, [string]$Network, [string]$Secret)
+
+    Initialize-DemoStorage $Name $Secret
     if (-not (Test-PodmanObject "network" $Network)) {
         Invoke-Podman @("network", "create", $Network)
     }
-    if ($existing) {
+    if (Test-PodmanObject "container" $Name) {
         Invoke-Podman @("start", $Name)
     }
     else {
         Invoke-Podman @(
             "run", "--detach", "--name", $Name, "--restart=unless-stopped",
             "--label", "approval_engine_demo=$ContainerName", "--network", $Network,
-            "-v", "${volume}:/var/lib/postgresql/data",
+            "-v", "$Name-data:/var/lib/postgresql/data",
             "-e", "POSTGRES_DB=approval_demo", "-e", "POSTGRES_USER=approval_demo",
             "--secret", "$Secret,type=env,target=POSTGRES_PASSWORD",
             "docker.io/library/postgres:17-alpine"
@@ -91,6 +100,62 @@ function Start-DemoPostgres {
         Start-Sleep -Seconds 1
     }
     throw "PostgreSQL is not ready. Check 'podman logs $Name'. The application was not replaced."
+}
+
+function Start-DemoPgAdmin {
+    param([string]$Name, [string]$Network, [string]$Database)
+
+    $password = "$Name-password"
+    $servers = "$Name-servers"
+    Initialize-DemoStorage $Name $password
+
+    # Podman mounts the registration inside its VM, even with a Windows client.
+    # pgAdmin imports it on the first launch. The database password stays separate.
+    if (-not (Test-PodmanObject "secret" $servers)) {
+        $registration = @{ Servers = @{ "1" = @{
+            Name = "Approval Engine"
+            Group = "Servers"
+            Host = $Database
+            Port = 5432
+            MaintenanceDB = "approval_demo"
+            Username = "approval_demo"
+            ConnectionParameters = @{ sslmode = "prefer" }
+        } } }
+        $registration | ConvertTo-Json -Depth 5 -Compress | podman secret create $servers -
+        if ($LASTEXITCODE -ne 0) { throw "Could not register the PostgreSQL server for pgAdmin." }
+    }
+
+    Invoke-Podman @(
+        "run", "--detach", "--replace", "--name", $Name, "--restart=unless-stopped",
+        "--label", "approval_engine_demo=$ContainerName", "--network", $Network,
+        "-p", ("127.0.0.1:{0}:5050" -f $PgAdminPort),
+        "-v", "$Name-data:/var/lib/pgadmin",
+        "-e", "PGADMIN_LISTEN_PORT=5050", "-e", "PGADMIN_DISABLE_POSTFIX=1",
+        "-e", "PGADMIN_DEFAULT_EMAIL=admin@example.com",
+        "--secret", "$password,type=env,target=PGADMIN_DEFAULT_PASSWORD",
+        "--secret", "$servers,type=mount,target=servers.json,uid=5050,mode=0444",
+        "-e", "PGADMIN_SERVER_JSON_FILE=/run/secrets/servers.json",
+        "docker.io/dpage/pgadmin4:9.20.0"
+    )
+
+    $url = "http://127.0.0.1:$PgAdminPort"
+    $deadline = (Get-Date).AddSeconds(90)
+    do {
+        try {
+            $ping = Invoke-WebRequest -UseBasicParsing -Uri "$url/misc/ping" -TimeoutSec 3
+            if ($ping.StatusCode -eq 200 -and $ping.Content.Trim() -eq "PING") {
+                Write-Host "pgAdmin $url  (admin@example.com)"
+                Write-Host "Initial pgAdmin password command: podman exec $Name printenv PGADMIN_DEFAULT_PASSWORD"
+                Write-Host "Open Servers > Approval Engine. Database password command: podman exec $Database printenv POSTGRES_PASSWORD"
+                return
+            }
+        }
+        catch {
+            # The port can be available before pgAdmin finishes initializing its volume.
+        }
+        Start-Sleep -Seconds 1
+    } while ((Get-Date) -lt $deadline)
+    throw "pgAdmin did not respond at $url. Check 'podman logs $Name'."
 }
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
@@ -116,6 +181,12 @@ try {
             }
         }
     }
+    if ($WithPgAdmin) {
+        if ($DatabaseProvider -ne "PostgreSQL") {
+            throw "pgAdmin requires -DatabaseProvider PostgreSQL. Your SQLite volume will stay separate."
+        }
+        if ($PgAdminPort -eq $Port) { throw "Choose different ports for -PgAdminPort and -Port." }
+    }
     Invoke-Podman @("build", "-t", $Image, "-f", "Containerfile", ".")
     $run = @(
         "run",
@@ -131,6 +202,9 @@ try {
         $network = "$database-net"
         $secret = "$database-password"
         Start-DemoPostgres $database $network $secret
+        if ($WithPgAdmin) {
+            Start-DemoPgAdmin "$ContainerName-pgadmin" $network $database
+        }
         # Npgsql reads PGPASSWORD when Password is omitted from the connection string.
         $run += @(
             "--network", $network, "--restart=unless-stopped",
