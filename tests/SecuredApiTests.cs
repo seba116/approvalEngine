@@ -1,6 +1,7 @@
 using Approval;
 using Approval.Application;
 using Approval.Application.Security;
+using Approval.Infrastructure;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
@@ -31,10 +32,10 @@ public sealed partial class SecuredApiTests
     private static readonly SymmetricSecurityKey Key = new(Encoding.UTF8.GetBytes("test-only-signing-key-with-at-least-32-bytes!"));
     private static readonly System.Text.Json.JsonSerializerOptions Json = ApprovalJson.CreateOptions();
 
-    private sealed class Host : WebApplicationFactory<Program>
+    private sealed class Host(string? postgres = null) : WebApplicationFactory<Program>
     {
         private readonly string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".db");
-        public string Cs => new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, ForeignKeys = true }.ToString();
+        public string Cs => postgres ?? new SqliteConnectionStringBuilder { DataSource = path, Pooling = false, ForeignKeys = true }.ToString();
         public Guid A { get; } = Guid.NewGuid();
         public Guid B { get; } = Guid.NewGuid();
         public Guid Maker { get; } = Guid.NewGuid();
@@ -47,6 +48,7 @@ public sealed partial class SecuredApiTests
             builder.ConfigureAppConfiguration((_, c) => c.AddInMemoryCollection(new Dictionary<string, string?>
             {
                 ["Approval:Mode"] = "Secure", ["ConnectionStrings:Approval"] = Cs,
+                ["Approval:DatabaseProvider"] = postgres is null ? "SQLite" : "PostgreSQL",
                 ["Approval:Authority"] = Issuer, ["Approval:Issuer"] = Issuer,
                 ["Approval:Audience"] = Audience, ["Approval:StudioClientId"] = "approval-studio"
             }));
@@ -77,10 +79,10 @@ public sealed partial class SecuredApiTests
         {
             using var start = CreateClient();
             foreach (var tenant in new[] { A, B })
-                await Write("INSERT INTO SecurityTenants(Id,Name) VALUES ($id,$id)", ("$id", tenant.ToString("D")));
+                await Write("""INSERT INTO "SecurityTenants"("Id","Name") VALUES (@id,@id)""", ("@id", tenant.ToString("D")));
             foreach (var (id, subject) in new[] { (Maker, "maker"), (Checker, "checker"), (Outsider, "outsider") })
-                await Write("INSERT INTO SecurityPrincipals(Id,Issuer,Subject,Kind) VALUES ($id,$issuer,$subject,1)",
-                    ("$id", id.ToString("D")), ("$issuer", Issuer), ("$subject", subject));
+                await Write("""INSERT INTO "SecurityPrincipals"("Id","Issuer","Subject","Kind") VALUES (@id,@issuer,@subject,1)""",
+                    ("@id", id.ToString("D")), ("@issuer", Issuer), ("@subject", subject));
             await Grant(Maker, A, Enum.GetValues<ApprovalPermission>());
             await Grant(Maker, B, Enum.GetValues<ApprovalPermission>());
             await Grant(Checker, A, [ApprovalPermission.ReadPolicy, ApprovalPermission.PublishPolicy,
@@ -90,11 +92,11 @@ public sealed partial class SecuredApiTests
 
         private async Task Grant(Guid principal, Guid tenant, IEnumerable<ApprovalPermission> grants)
         {
-            await Write("INSERT INTO SecurityMemberships(TenantId,PrincipalId,Active) VALUES($tenant,$id,1)",
-                ("$tenant", tenant.ToString("D")), ("$id", principal.ToString("D")));
+            await Write("""INSERT INTO "SecurityMemberships"("TenantId","PrincipalId","Active") VALUES(@tenant,@id,1)""",
+                ("@tenant", tenant.ToString("D")), ("@id", principal.ToString("D")));
             foreach (var grant in grants)
-                await Write("INSERT INTO SecurityGrants(TenantId,PrincipalId,Permission) VALUES($tenant,$id,$permission)",
-                    ("$tenant", tenant.ToString("D")), ("$id", principal.ToString("D")), ("$permission", (int)grant));
+                await Write("""INSERT INTO "SecurityGrants"("TenantId","PrincipalId","Permission") VALUES(@tenant,@id,@permission)""",
+                    ("@tenant", tenant.ToString("D")), ("@id", principal.ToString("D")), ("@permission", (int)grant));
         }
 
         public HttpClient Client(string? subject = null, Guid? tenant = null, string issuer = Issuer, string audience = Audience,
@@ -114,7 +116,7 @@ public sealed partial class SecuredApiTests
 
         public async Task<long> Count(string sql)
         {
-            await using var db = new SqliteConnection(Cs);
+            await using var db = SecurityCatalogue.CreateConnection(Cs, postgres is not null);
             await db.OpenAsync();
             await using var cmd = db.CreateCommand();
             cmd.CommandText = sql;
@@ -123,18 +125,18 @@ public sealed partial class SecuredApiTests
 
         public async Task Write(string sql, params (string Name, object Value)[] parameters)
         {
-            await using var db = new SqliteConnection(Cs);
+            await using var db = SecurityCatalogue.CreateConnection(Cs, postgres is not null);
             await db.OpenAsync();
             await using var cmd = db.CreateCommand();
             cmd.CommandText = sql;
-            foreach (var (name, value) in parameters) cmd.Parameters.AddWithValue(name, value);
+            foreach (var (name, value) in parameters) SecurityCatalogue.AddParameter(cmd, name, value);
             await cmd.ExecuteNonQueryAsync();
         }
 
         protected override void Dispose(bool disposing)
         {
             base.Dispose(disposing);
-            if (disposing) File.Delete(path);
+            if (disposing && postgres is null) File.Delete(path);
         }
     }
 
