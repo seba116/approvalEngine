@@ -32,9 +32,10 @@ function scenarioSteps(rule) {
 function clearScenario() {
   scenarioEpoch++;
   replay = requestView = null;
+  simulator.reset();
   for (const id of ['requestStatus','requestHistory','requestEvidence','requestTimeline','requestComparison',
     'requestSteps','requestStep','requestBasis']) $(id).replaceChildren();
-  for (const id of ['requestBasis','requestEvidence','requestTimeline','simulatedIdentity','compareSimulation','reviewSimulation'])
+  for (const id of ['requestBasis','requestEvidence','requestTimeline','compareSimulation','reviewSimulation'])
     $(id).hidden = true;
   requestControls();
 }
@@ -46,27 +47,32 @@ function openPolicySimulation(rule,schema) {
   }
   const control = $('simulationDraft');
   control.value = rule.status === 'Draft' ? rule.id + '/' + rule.version : '';
-  control.onchange();
+  clearScenario();
+  simulator.configure(rule);
   studioPage(2);
   control.focus();
+}
+
+function scenarioInput() {
+  const {code,schemaVersion,context} = testInput();
+  const input = {code,schemaVersion,context,resourceId:$('requestResource').value,
+    resourceVersion:$('requestResourceVersion').value,actor:$('requestActor').value};
+  return {input,...simulationDraft(),commands:[],captureRefusals:true};
 }
 
 function startScenario(isolated) {
   return requestOperation(async () => {
     clearScenario();
     const epoch = scenarioEpoch;
-    const {code,schemaVersion,context} = testInput();
-    const input = {code,schemaVersion,context,resourceId:$('requestResource').value,
-      resourceVersion:$('requestResourceVersion').value,actor:$('requestActor').value};
+    const session = scenarioInput();
     if (isolated) {
-      const session = {input,...simulationDraft(),commands:[],captureRefusals:true};
       const view = await api('approval-simulations','POST',session);
       if (epoch !== scenarioEpoch) return;
       session.expectedBasis = view.replay.basis;
       showRequest(view,session);
     } else {
-      const view = await api('approval-requests','POST',input);
-      showRequest(view);
+      const view = await api('approval-requests','POST',session.input);
+      if (epoch === scenarioEpoch) showRequest(view);
     }
   });
 }
@@ -120,14 +126,6 @@ function renderRequestEvidence(view) {
   el('pre',JSON.stringify({basis:view.replay?.basis,context:view.snapshot.context,origins:view.snapshot.contextProvenance,
     policies:view.snapshot.rules.map(r => ({id:r.id,version:r.version,minimumDistinctSignatures:r.minimumDistinctSignatures})),
     groups:view.snapshot.groups},null,2),details);
-  $('simulatedIdentity').hidden = !replay || authenticatedSession.mode === 'Demo';
-  if (!$('simulatedIdentity').hidden) {
-    const picker = $('simulatedActor'), previous = picker.value;
-    picker.replaceChildren();
-    const actors = new Set([authenticatedSession.principalId,...Object.values(view.snapshot.groups).flat()]);
-    for (const id of actors) el('option',id,picker).value = id;
-    if (actors.has(previous)) picker.value = previous;
-  }
   $('compareSimulation').hidden = !replay?.draftId;
   $('reviewSimulation').hidden = !allows('ManageTests') || !replay?.commands.length ||
     replay.commands.some(c => c.action === 'sign' && !c.stepId);
