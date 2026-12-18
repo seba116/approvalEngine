@@ -18,14 +18,16 @@ sequence of commands.
 | Verify historical replay | Saved request and its original inputs | Re-executes accepted events and checks the recorded evidence. Read only. |
 
 1. From **Approval Policies**, use **Open in simulator** on a published rule or a
-   saved draft. Or select the schema and configuration in **Simulator**.
+   saved draft. Or choose **Approval flow** above **Input data** in
+   **Simulator**, then select a configuration.
    Policy priority and Entry still apply. Opening a policy never forces it to win.
 2. Fill in the schema fields. Enter decimal amounts as written. Studio uses
    lossless JSON in supported browsers to preserve adjacent decimal values.
    If the matching policies require steps,
    **Approval request simulator** also asks for the resource ID and version.
    For a payment, enter the payment ID and the revision being approved.
-   Leave **Request ID** blank. Click **Start simulation**.
+   Click **Start simulation**. The request, audit history and command timeline
+   are temporary. Reloading the page clears them.
 3. For a combination rule, use **Signers** to search and select multiple names,
    then click **Evaluate**. For a workflow, select one **Signer**. Check the
    suggested **Step** or choose an open step when several are available.
@@ -45,9 +47,16 @@ sequence of commands.
 
 ### Saved requests and identifiers
 
+**Resource version** identifies the revision supplied by the calling system.
+For example, payment `PAY1235` might be at revision `1` before an edit and
+revision `2` after it. The engine includes this value in the frozen inputs.
+It does not query the payment system for changes. The request version advances
+with each accepted command while the resource version stays fixed.
+
 Choose **Saved requests** to create a persistent request with published
 policies. **Start approval request** creates a new request each time. The
-server assigns the **Request ID**. Use it with **Reload request** to continue
+database stores the request, its accepted events and the command journal.
+This mode exposes the server-assigned **Request ID**. Use it with **Reload request** to continue
 working or **Verify historical replay** to inspect the original decision.
 A repeated command with the same command ID and payload on the same request
 does not apply twice. Studio generates a new command ID for each submission.

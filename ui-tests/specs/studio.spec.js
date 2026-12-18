@@ -1347,7 +1347,7 @@ test('draft simulation uses shared execution without publication or operational 
   expect(started.ok(),await started.text()).toBeTruthy();
   const initial=await started.json();
   await expect(page.locator('#requestStatus')).toContainText('Pending');
-  await expect(page.locator('#requestId')).toHaveValue('');
+  await expect(page.locator('#requestId')).toBeHidden();
   const sign=async(actor,id,status)=>{
     await pickSigner(page,actor);
     const step=page.locator('#requestStep');

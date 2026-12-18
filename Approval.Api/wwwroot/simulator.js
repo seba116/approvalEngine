@@ -35,6 +35,7 @@ class Simulator {
   pageChanged(index) {
     this.page = index;
     document.body.classList.toggle('simulator-page', index === 2);
+    if (index === 2) $('simulationInputs').before($('flowSelector'));
     this.render();
     if (index === 2 && !requestView && !this.simple) this.suggestMode();
   }
@@ -133,12 +134,15 @@ class Simulator {
     $('simulationScope').hidden = test;
     $('requestMetadata').hidden = test || !request;
     $('requestInitiator').hidden = !saved;
+    $('requestLookup').hidden = !saved;
     $('simulationStart').hidden = test;
     $('retryPreview').hidden = test || !this.checkFailed;
     $('startRequest').hidden = !saved;
     $('startSimulation').hidden = saved;
     $('startHelp').textContent = saved ? 'Starting a request saves it and records its commands.' :
-      this.checking ? 'Checking which policies apply…' : 'Simulations do not create or change saved requests.';
+      this.checking ? 'Checking which policies apply…' :
+      request ? 'This simulation is temporary. The request and its audit history are not saved.' :
+      'Simulations do not create or change saved requests.';
     $('simpleRun').hidden = !test && !this.simple;
     $('editSimple').hidden = $('simulate').hidden = test;
     $('requestRun').hidden = this.page !== 2 || !requestView;

@@ -212,17 +212,19 @@
               <small id="resourceHint" class="sim-help">For a payment approval, enter the payment ID.</small>
             </label>
             <label>Resource version
-              <input class="form-control" id="requestResourceVersion" required value="1">
-              <small class="sim-help">The revision of the resource being approved.</small>
+              <input class="form-control" id="requestResourceVersion" required value="1" aria-describedby="resourceVersionHint">
+              <small id="resourceVersionHint" class="sim-help">Enter the revision being approved, for example 1 for the original payment or 2 after an edit.</small>
             </label>
             <label id="requestInitiator">Started by <input class="form-control" id="requestActor" value="John" required></label>
           </div>
-          <div class="sim-row request-lookup">
-            <label>Request ID <input class="form-control" id="requestId" placeholder="Enter a saved request ID" aria-describedby="requestHint"></label>
-            <button class="btn btn-outline-secondary" id="loadRequest">Reload request</button>
-            <button class="btn btn-outline-secondary" id="replayHistory">Verify historical replay</button>
+          <div id="requestLookup" hidden>
+            <div class="sim-row request-lookup">
+              <label>Request ID <input class="form-control" id="requestId" placeholder="Enter a saved request ID" aria-describedby="requestHint"></label>
+              <button class="btn btn-outline-secondary" id="loadRequest">Reload request</button>
+              <button class="btn btn-outline-secondary" id="replayHistory">Verify historical replay</button>
+            </div>
+            <small id="requestHint" class="sim-help">Leave blank for a new request. The server assigns this ID to saved requests for reload and replay. A separate command ID prevents duplicate commands.</small>
           </div>
-          <small id="requestHint" class="sim-help">Leave blank for a new request. The server assigns this ID to saved requests for reload and replay. A separate command ID prevents duplicate commands.</small>
         </div>
         <div id="simulationStart">
           <button class="btn btn-primary" id="startSimulation">Start simulation</button>
@@ -1471,7 +1473,7 @@
         renderRequestEvidence(view);
         $('requestResource').value=view.resourceId;
         $('requestResourceVersion').value=view.resourceVersion;
-        $('requestId').value=replay?'':view.id;
+        if(!replay) $('requestId').value=view.id;
         $('requestStatus').dataset.status=view.status;
         $('requestStatus').textContent=view.status+' · version '+view.version+
           (replay?' · '+(replay.draftId?'Draft':'Published')+' simulation (not saved)':'');
@@ -1520,7 +1522,7 @@
         const draft=!!$('simulationDraft').value, busy=requestBusy||pendingConfiguration>0;
         $('startSimulation').disabled=busy||simulator.checking||simulator.checkFailed||!current()||!allows('Simulate');
         $('startRequest').disabled=busy||draft||!current()||!allows('StartRequest');
-        $('loadRequest').disabled=busy||!allows('ReadRequest')||!$('requestId').value.trim();
+        $('loadRequest').disabled=!simulator.saved||busy||!allows('ReadRequest')||!$('requestId').value.trim();
         $('replayHistory').disabled=$('loadRequest').disabled||!allows('Simulate');
         $('compareSimulation').disabled=$('reviewSimulation').disabled=busy;
         $('applyRequest').textContent=replay?'Simulate command':'Submit command';

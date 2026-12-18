@@ -122,14 +122,43 @@ test('Switching from saved requests keeps the simulation independent of its init
   const {category, start, workflow, writes} = await openMixedFlow(page, request);
   await page.locator('#savedRequests').click();
   await page.locator('#requestActor').clear();
+  const savedId = randomUUID();
+  await page.locator('#requestId').fill(savedId);
+  await expect(page.locator('#requestHint')).toBeVisible();
   await category.selectOption('REVIEW');
   await page.locator('#simulationMode').click();
   await expect(page.locator('#requestActor')).toBeHidden();
   await expect(page.locator('#requestResource')).toBeVisible();
+  for (const id of ['requestId', 'loadRequest', 'replayHistory', 'requestHint'])
+    await expect(page.locator('#' + id)).toBeHidden();
+  await expect(page.locator('#startHelp')).toContainText('audit history');
+  const started = page.waitForRequest(r => r.url().endsWith('/api/approval-simulations'));
   await start.click();
   await expect(workflow).toBeVisible();
-  await expect(page.locator('#requestId')).toHaveValue('');
-  await expect(page.locator('#requestHint')).toContainText('command ID');
+  expect((await started).postData()).not.toContain(savedId);
+  await expect(page.locator('#requestId')).toBeHidden();
   await expect(page.locator('#requestHistory')).toContainText('John');
+  await page.locator('#savedRequests').click();
+  await expect(page.locator('#requestId')).toHaveValue(savedId);
+  await expect(page.locator('#loadRequest')).toBeEnabled();
   expect(writes).toEqual([]);
+});
+
+test('Approval flow sits between the simulator heading and input card and follows navigation', async ({page, request}) => {
+  const {category, metadata} = await openMixedFlow(page, request);
+  const flow = page.locator('#simulationSetup > .sim-heading + #flowSelector');
+  const selected = await page.locator('#type').inputValue();
+  await expect(flow.locator('#type')).toBeVisible();
+  await category.selectOption('REVIEW');
+  await expect(metadata).toBeVisible();
+  await expect(page.locator('#simulationTitle')).toHaveText('Approval request simulator');
+  await expect(page.locator('#flowSelector + #simulationInputs')).toBeVisible();
+  const navigate = name => page.locator('#studioNav').getByRole('button',{name,exact:true}).click();
+  await navigate('Test Cases');
+  await expect(page.locator('#studioHeader #type')).toHaveValue(selected);
+  await navigate('Approval Policies');
+  await expect(page.locator('#versionsFlow #type')).toHaveValue(selected);
+  await navigate('Simulator');
+  await expect(flow.locator('#type')).toHaveValue(selected);
+  await expect(page.locator('#type')).toHaveCount(1);
 });

@@ -54,7 +54,7 @@ test('Published simulation keeps exact decimals, records refused attempts and re
   expect(started.request().postData()).toContain('50000.000000000000000000000001');
   await expect(amount).toHaveValue('50000.000000000000000000000001');
   await expect(page.locator('#requestBasis')).toContainText('Isolated simulation');
-  await expect(page.locator('#requestId')).toHaveValue('');
+  await expect(page.locator('#requestId')).toBeHidden();
   await expect(page.locator('#simulate')).toBeHidden();
   await expect(page.getByRole('combobox',{name:'Signers',exact:true})).toBeHidden();
   await pickSigner(page,'Bob');

@@ -44,6 +44,7 @@
   border:none;
 }
 .simulator-page #flowSelector strong,#simConfig {font-weight:550;color:var(--studio-muted)}
+#simulationSetup > #flowSelector {margin-bottom:16px}
 .simulator-page #flowSelector,#simConfig {min-width:0;max-width:100%}
 .simulator-page #type,#simulationDraft {width:auto;min-width:0;max-width:100%}
 .simulation-area * {box-sizing:border-box;min-width:0}
