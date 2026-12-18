@@ -12,6 +12,16 @@ jobs:
   build-and-test:
     runs-on: ubuntu-latest
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: approval_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -23,7 +33,9 @@ jobs:
         run: dotnet tool restore
       - name: Build
         run: dotnet build Approval.slnx --configuration Release --no-restore
-      - name: Test
+      - name: Test SQLite and secure PostgreSQL
+        env:
+          APPROVAL_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=approval_ci
         run: dotnet test tests/Approval.Tests.csproj --configuration Release --no-build --no-restore --logger "trx;LogFileName=approval-tests.trx" --results-directory TestResults
       - name: Upload test results
         if: always()
@@ -36,6 +48,16 @@ jobs:
     needs: build-and-test
     runs-on: ubuntu-24.04
     timeout-minutes: 15
+    services:
+      postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_PASSWORD: approval_ci
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s --health-timeout 5s --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4
@@ -52,7 +74,9 @@ jobs:
       - name: Install Chromium
         working-directory: ui-tests
         run: npx playwright install --with-deps chromium
-      - name: Run browser tests
+      - name: Run browser tests against PostgreSQL
+        env:
+          APPROVAL_TEST_POSTGRES: Host=127.0.0.1;Port=5432;Database=postgres;Username=postgres;Password=approval_ci
         working-directory: ui-tests
         run: npm test
       - name: Upload browser report and traces
