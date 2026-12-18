@@ -1,3 +1,7 @@
+using Approval;
+using Approval.Application;
+using Approval.Infrastructure;
+using Microsoft.EntityFrameworkCore;
 using Npgsql;
 using System.Net;
 using System.Net.Http.Json;
@@ -40,6 +44,33 @@ public sealed partial class SecuredApiTests
             await drop.ExecuteNonQueryAsync();
         }
     }
+
+    [PostgreSqlFact]
+    public Task PostgreSqlRejectsDemoStorageOnSecureStartup() => WithPostgreSql(async cs =>
+    {
+        await using var demo = new Store(new DbContextOptionsBuilder<Store>().UseNpgsql(cs).Options);
+        await DemoData.Initialize(demo, ApprovalJson.CreateOptions());
+        var rules = await demo.Rules.CountAsync();
+        Assert.True(rules > 0);
+        await using var secure = new TenantBusinessStore(new DbContextOptionsBuilder<TenantBusinessStore>().UseNpgsql(cs).Options);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => PostgresDatabase.InitializeAsync(secure));
+        Assert.Contains("storage version or mode", error.Message);
+        await DemoData.Initialize(demo, ApprovalJson.CreateOptions());
+        Assert.Equal(rules, await demo.Rules.CountAsync());
+    });
+
+    [PostgreSqlFact]
+    public Task PostgreSqlRejectsDemoSeedingAndMissingEvidenceProtectionOnSecureStorage() => WithPostgreSql(async cs =>
+    {
+        await using var secure = new TenantBusinessStore(new DbContextOptionsBuilder<TenantBusinessStore>().UseNpgsql(cs).Options);
+        await PostgresDatabase.InitializeAsync(secure);
+        await using var demo = new Store(new DbContextOptionsBuilder<Store>().UseNpgsql(cs).Options);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => DemoData.Initialize(demo, ApprovalJson.CreateOptions()));
+        Assert.False(await secure.Schemas.AnyAsync());
+        await secure.Database.ExecuteSqlRawAsync("""ALTER TABLE "RequestOutcomes" DISABLE TRIGGER "FreezeOutcome" """);
+        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => PostgresDatabase.InitializeAsync(secure));
+        Assert.Contains("evidence protection", error.Message);
+    });
 
     [PostgreSqlFact]
     public Task PostgreSqlRequestSurvivesRestartWithAuditIdempotencyAndHistoricalReplay() => WithPostgreSql(async cs =>
@@ -119,6 +150,18 @@ public sealed partial class SecuredApiTests
             AND "Event" IN ('Accepted: StartRequest', 'Accepted: SignRequest')
             """));
         Assert.Equal(4L, await restarted.Count("SELECT COUNT(*) FROM \"SecurityRefusals\""));
+        foreach (var sql in new[]
+        {
+            """UPDATE "ApprovalRequests" SET "ManifestJson" = 'changed'""",
+            """UPDATE "Rules" SET "ExecutionJson" = 'changed'""",
+            """UPDATE "RequestOutcomes" SET "Accepted" = "Accepted" """,
+            """DELETE FROM "RequestOutcomes" """
+        })
+        {
+            var violation = await Assert.ThrowsAsync<PostgresException>(() => restarted.Write(sql));
+            Assert.Equal(PostgresErrorCodes.CheckViolation, violation.SqlState);
+        }
+        Assert.True(JsonElement.DeepEquals(finished, await CriteriaResult(owner.GetAsync(path))));
     });
 
     [PostgreSqlFact]
