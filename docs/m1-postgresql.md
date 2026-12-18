@@ -16,6 +16,32 @@ Open [Approval Studio](http://127.0.0.1:5080). The script builds the API and sta
 
 A new PostgreSQL database starts with the demo fixtures. **Existing SQLite data stays in its own volume.** No policies, groups, drafts or saved requests are copied automatically. Use `-DatabaseProvider SQLite` to return to the original volume. Back up the data before changing environments.
 
+### Browse tables with pgAdmin
+
+Add `-WithPgAdmin` to run pgAdmin 4 alongside the demo. Use `-PgAdminPort 5051` if port 5050 is busy.
+
+```powershell
+.\scripts\redeploy-podman.ps1 -DatabaseProvider PostgreSQL -WithPgAdmin
+```
+
+1. Open [pgAdmin](http://127.0.0.1:5050) and sign in as `admin@example.com`. Get the initial web password in a private PowerShell window.
+
+   ```powershell
+   podman exec approval-engine-pgadmin printenv PGADMIN_DEFAULT_PASSWORD
+   ```
+
+2. Expand **Servers → Approval Engine**. When prompted for the PostgreSQL password for `approval_demo`, use the existing database credential.
+
+   ```powershell
+   podman exec approval-engine-postgres printenv POSTGRES_PASSWORD
+   ```
+
+3. Expand **Databases → approval_demo → Schemas → public → Tables**. Expand **ApprovalRequests → Columns** to inspect its structure, or right-click **ApprovalRequests → View/Edit Data → All Rows** to see saved requests. Look up the same request ID in **RequestEvents** and **RequestOutcomes** to check signatures and command results. The demo database account has write access. Use read-only queries when inspecting records.
+
+The commands above use the default container names and show passwords in your terminal. Keep them private. If you change your pgAdmin password through its UI, use the new password on later launches. The generated secret only initializes the account.
+
+pgAdmin listens on loopback. Its settings live in `approval-engine-pgadmin-data`. The first launch registers the server on the private network, and redeployments keep your settings. Omitting `-WithPgAdmin` leaves an existing pgAdmin container alone. Run `podman stop approval-engine-pgadmin` to close access and `podman start approval-engine-pgadmin` to reopen it. The script refuses to replace an unrelated container with the same name.
+
 ### Test a payment across a restart
 
 1. Open **Simulator**, select **PAYMENT_VALIDATION v1** and **Published**, then choose **Saved requests**.

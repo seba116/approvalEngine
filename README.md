@@ -53,6 +53,8 @@ With the Podman machine running, deploy the PostgreSQL demo from the repository 
 .\scripts\redeploy-podman.ps1 -DatabaseProvider PostgreSQL
 ```
 
+Add `-WithPgAdmin` to [browse the PostgreSQL tables in pgAdmin](docs/m1-postgresql.md#browse-tables-with-pgadmin) at <http://127.0.0.1:5050>. The script registers **Approval Engine** and prints the commands to retrieve both passwords locally.
+
 The script builds `localhost/generic-approval-engine:local`, replaces the `approval-engine` container and keeps PostgreSQL data in `approval-engine-postgres-data`. With no provider argument, new installations use PostgreSQL. Existing SQLite installations keep their original volume unless explicitly switched. The PostgreSQL demo starts with a separate dataset. Use `-DatabaseProvider SQLite` to return to SQLite. The optional `-DataVolume` parameter selects a SQLite volume. Both providers accept `-Image`, `-ContainerName` and `-Port`.
 
 Choose **Simulator → Saved requests → Start approval request** to persist a request against published policies. Copy the generated **Request ID** for reload and historical replay. **Start simulation** stays temporary.
