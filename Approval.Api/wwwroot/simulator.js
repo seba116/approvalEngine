@@ -13,6 +13,7 @@ class Simulator {
       combinationHeading:'people', commandHeading:'people', simulate:'approve',
       progressHeading:'workflow', auditHeading:'list', editSimple:'edit', editRequest:'edit'
     })) $(id).prepend(studioIcon(icon, id.endsWith('Heading') ? 21 : 18));
+    $('retryPreview').onclick = () => this.suggestMode();
     $('savedRequests').onclick = () => this.setSaved(true);
     $('simulationMode').onclick = () => this.setSaved(false);
     $('editRequest').onclick = $('editSimple').onclick = () => {
@@ -53,7 +54,7 @@ class Simulator {
       (r.id === draftId ? r.version === draftVersion : r.status === 'Published'));
     const workflow = rule => !!(rule.workflow?.length || (rule.executionDocument && exactJson(rule.executionDocument).root));
     const selected = preferred || candidates.find(r => r.id === draftId);
-    this.mixed = (candidates.some(workflow) && !candidates.every(workflow)) || !allows('ReadPolicy');
+    this.mixed = (candidates.some(workflow) && !candidates.every(workflow)) || !allows('ReadPolicy') || !allows('ReadGroup');
     this.hint = selected ? workflow(selected) : this.mixed ? null : candidates.some(workflow);
     this.workflow = this.hint;
     this.signers.setOptions(Object.values(groups).flat());
@@ -61,7 +62,7 @@ class Simulator {
     this.simple = false;
     simulationRequest++;
     clearDecision();
-    $('simulationScope').textContent = (draftId ? 'Draft substitution — no publication' : 'Published rules') +
+    $('simulationScope').textContent = (draftId ? 'Testing draft v' + draftVersion + ' with published rules' : 'Published rules') +
       ' for ' + schema.code + ' v' + schema.version;
     this.render();
   }
@@ -71,24 +72,29 @@ class Simulator {
   suggestMode() {
     this.cancelPreview();
     this.workflow = this.hint;
+    $('simulationError').textContent = '';
     if (this.page === 2 && this.mixed && !this.saved && allows('Simulate') &&
         !$('context').querySelector(':invalid')) {
       this.checking = true;
-      const epoch = scenarioEpoch;
-      this.preview = setTimeout(async () => {
+      const preview = this.preview = setTimeout(async () => {
         try {
           const session = scenarioInput();
           session.input.resourceId = 'preview';
           session.input.resourceVersion = '1';
           const view = await api('approval-simulations','POST',session);
-          if (epoch === scenarioEpoch) this.workflow = !!view.workflows?.length;
+          if (preview !== this.preview) return;
+          this.workflow = !!view.workflows?.length;
+          if (!allows('ReadGroup')) this.signers.setOptions(Object.values(view.snapshot.groups).flat());
         } catch (error) {
-          if (epoch !== scenarioEpoch) return;
+          if (preview !== this.preview) return;
           // No match is still an explainable denial in the combination evaluator.
-          if (error.status === 400 && error.message.includes('No matching policy')) this.workflow = false;
-          else $('simulationError').textContent = error.message;
+          if (error.status === 400 && error.message.includes('No matching policy')) this.workflow = !!this.hint;
+          else {
+            this.checkFailed = true;
+            $('simulationError').textContent = error.message;
+          }
         } finally {
-          if (epoch === scenarioEpoch) {
+          if (preview === this.preview) {
             this.checking = false;
             requestControls();
           }
@@ -100,7 +106,8 @@ class Simulator {
 
   cancelPreview() {
     clearTimeout(this.preview);
-    this.checking = false;
+    this.preview = null;
+    this.checking = this.checkFailed = false;
   }
 
   reset() {
@@ -127,6 +134,7 @@ class Simulator {
     $('requestMetadata').hidden = test || !request;
     $('requestInitiator').hidden = !saved;
     $('simulationStart').hidden = test;
+    $('retryPreview').hidden = test || !this.checkFailed;
     $('startRequest').hidden = !saved;
     $('startSimulation').hidden = saved;
     $('startHelp').textContent = saved ? 'Starting a request saves it and records its commands.' :
@@ -137,10 +145,10 @@ class Simulator {
   }
 
   start() {
-    const invalid = $('context').querySelector(':invalid') ||
-      (this.workflow && $('requestMetadata').querySelector('input:invalid'));
+    const invalid = [...$('simulationInputs').querySelectorAll('input:invalid, select:invalid')]
+      .find(control => !control.closest('[hidden]'));
     if (invalid) return invalid.reportValidity();
-    if (this.workflow) return startScenario(true);
+    if (this.saved || this.workflow) return startScenario(!this.saved);
     clearScenario();
     this.simple = true;
     this.render();
@@ -196,11 +204,11 @@ class SignatureTarget {
       empty.textContent = view.activeStepIds.length ? 'Select an open step' : 'No open steps';
       empty.disabled = true;
     }
-    const identity = authenticatedSession.principalId || $('requestActor').value;
+    const identity = authenticatedSession.principalId || replay?.input.actor || $('requestActor').value;
     if (identity) names.add(identity);
     this.signer.setOptions([...names]);
     this.locked = authenticatedSession.mode === 'Secure' && !replay;
-    if (this.locked || !this.actor) this.signer.setSelection([identity]);
+    if (this.locked || (!replay && !this.actor && identity)) this.signer.setSelection([identity]);
     this.suggest();
   }
 
@@ -213,9 +221,11 @@ class SignatureTarget {
     const choices = [...this.targets].filter(([id, members]) =>
       (!id || active.includes(id)) && members.includes(this.actor) &&
       !requestView.events.some(e => e.action === 'sign' && e.actor === this.actor && (e.stepId || '') === id));
+    if (!choices.some(([id]) => id === picker.value)) this.explicit = false;
     if (!this.explicit) {
       if (choices.length === 1) picker.value = choices[0][0];
       else if (active.length === 1 && !this.targets.has('')) picker.value = active[0];
+      else if (active.length && this.targets.has('')) picker.selectedIndex = -1;
       else picker.value = '';
     }
     this.describe();
@@ -229,12 +239,14 @@ class SignatureTarget {
     let hint = '';
     if (requestView.replay?.mode === 'Historical') hint = 'This replay is read-only.';
     else if (!['Pending','InProgress'].includes(requestView.status)) hint = 'This request is closed.';
+    else if (!this.actor) hint = 'Choose a signer to see which step they can sign.';
     else if (!targeted) hint = 'This command applies to the whole request.';
-    else if (!this.targets.has(id)) hint = 'Choose an open step for this signer.';
+    else if (step.selectedIndex < 0 || !this.targets.has(id)) hint = 'Choose an open step for this signer.';
+    else if (action === 'reject') hint = 'Reject closes the entire request, including all open steps.';
     else if (!this.targets.get(id).includes(this.actor)) hint = this.actor + ' is not eligible for ' + label + '.';
     else if (action === 'sign' && requestView.events.some(e => e.action === 'sign' && e.actor === this.actor && (e.stepId || '') === id))
       hint = this.actor + ' has already signed ' + label + '.';
-    else hint = this.actor + (action === 'sign' ? ' will sign ' : ' will reject at ') + label + '.';
+    else hint = this.actor + ' will sign ' + label + '.';
     $('stepImpact').textContent = hint;
     for (const row of $('requestSteps').querySelectorAll('[data-step]'))
       row.classList.toggle('selected', targeted && row.dataset.step === id);

@@ -230,6 +230,7 @@
           <p class="sim-help" id="startHelp"></p>
         </div>
         <div id="simulationError" role="alert"></div>
+        <button id="retryPreview" class="btn btn-link" hidden>Check policies again</button>
       </div>
       <div id="simpleRun" class="card sim-card" hidden>
         <div class="sim-heading">
@@ -350,7 +351,7 @@
     <section id="requestRun" class="simulation-area" hidden>
       <div class="card sim-card">
         <div class="sim-heading">
-          <h3 id="commandHeading">Request commands</h3>
+          <h3 id="commandHeading" tabindex="-1">Request commands</h3>
           <output id="requestStatus" aria-live="polite"></output>
           <button class="btn btn-link" id="editRequest">Edit inputs</button>
         </div>
@@ -864,7 +865,7 @@
             const card=el('details',null,host);card.className='node';
             el('summary',p.name+' · v'+p.version+' · priority '+p.priority+' — '+(reasons[p.reason]||p.reason),card);
             for(const c of p.criteria||[]){
-              const field=current().fields.find(f=>f.key===c.key);
+              const field=current()?.fields.find(f=>f.key===c.key);
               el('p',(c.matched?'✓ ':'✗ ')+(field?.label||c.key)+' · actual: '+JSON.stringify(c.actual)+' · expected: '+criterionDisplay(c.operator,c.expected),card);
             }
             if(p.entryTrace?.length)for(const step of p.entryTrace)el('p',step.path+' → '+step.result,card);
@@ -884,6 +885,7 @@
       function clearDecision(message = '') {
         $('policySelection').replaceChildren();
         $('decision').textContent = message;
+        delete $('decision').dataset.status;
         $('result').textContent = '';
         $('resultDetails').open = false;
         $('resultDetails').hidden = true;
@@ -895,6 +897,7 @@
         try {
           const result = await api('simulate', 'POST', {...testInput(),...simulationDraft()});
           if (request !== simulationRequest) return;
+          $('decision').dataset.status = result.approved ? 'Approved' : 'Denied';
           $('decision').textContent = result.approved ? 'Approved (true)' : 'Denied (false)';
           showPolicySelection($('policySelection'),result.selected||[],result.configuration||[],result.groups||groups,result.selection);
           $('result').textContent = JSON.stringify(result, null, 2);
@@ -1469,11 +1472,11 @@
         $('requestResource').value=view.resourceId;
         $('requestResourceVersion').value=view.resourceVersion;
         $('requestId').value=replay?'':view.id;
+        $('requestStatus').dataset.status=view.status;
         $('requestStatus').textContent=view.status+' · version '+view.version+
           (replay?' · '+(replay.draftId?'Draft':'Published')+' simulation (not saved)':'');
         const steps=$('requestSteps'), picker=$('requestStep'), history=$('requestHistory');
         steps.replaceChildren(); picker.replaceChildren(); history.replaceChildren();
-        showPolicySelection(steps,snapshot.rules.map(r=>({...r,name:r.policy.name,priority:r.policy.priority})),null,snapshot.groups,snapshot.selection);
         const legacy=el('option','Unordered policy / no step',picker); legacy.value='';
         function draw(n,parent) {
           const row=el('div',null,parent); row.className='workflow-block';row.dataset.kind=n.type;
@@ -1496,13 +1499,14 @@
           if(n.children?.length){const children=el('div',null,row);children.className='workflow-children';n.children.forEach((c,i)=>{if(i&&n.type==='Sequence')el('div','↓',children).className='workflow-arrow';draw(c,children);});}
         }
         (view.workflows||[]).forEach(w=>draw(w,steps));
+        showPolicySelection(el('div',null,steps),snapshot.rules.map(r=>({...r,name:r.policy.name,priority:r.policy.priority})),null,snapshot.groups,snapshot.selection);
         for(const e of view.events){
           const line=el('div',null,history);
           el('strong',e.actor+' · '+e.action+(e.stepId?' · '+localStep(e.stepId):''),line);
           el('time',new Date(e.at).toLocaleString(),line).dateTime=e.at;
         }
         simulator.target.bind(view);
-        if(opening) simulator.focusRun('requestRun','requestSigner-input');
+        if(opening) simulator.focusRun('requestRun','commandHeading');
       }
       let requestBusy=false, replay=null;
       function simulationConfiguration(snapshot){
@@ -1514,7 +1518,7 @@
       function requestControls(){
         simulator.render();
         const draft=!!$('simulationDraft').value, busy=requestBusy||pendingConfiguration>0;
-        $('startSimulation').disabled=busy||simulator.checking||!current()||!allows('Simulate');
+        $('startSimulation').disabled=busy||simulator.checking||simulator.checkFailed||!current()||!allows('Simulate');
         $('startRequest').disabled=busy||draft||!current()||!allows('StartRequest');
         $('loadRequest').disabled=busy||!allows('ReadRequest')||!$('requestId').value.trim();
         $('replayHistory').disabled=$('loadRequest').disabled||!allows('Simulate');
@@ -1528,7 +1532,7 @@
         $('requestAction').disabled=inactive;
         $('requestStep').disabled=inactive||!targeted||!requestView.workflows?.length;
         $('applyRequest').disabled=inactive||!simulator.target.actor||
-          (targeted && $('requestStep').selectedOptions[0]?.disabled)||!(replay?allows('Simulate'):allows(permission));
+          (targeted && ($('requestStep').selectedIndex<0||$('requestStep').selectedOptions[0].disabled))||!(replay?allows('Simulate'):allows(permission));
       }
       async function requestOperation(fn){
         if(requestBusy||pendingConfiguration)return;
@@ -1544,7 +1548,7 @@
           });
         }finally{requestBusy=false;requestControls();}
       }
-      $('startRequest').onclick=()=>startScenario(false);
+      $('startRequest').onclick=()=>simulator.start();
       $('startSimulation').onclick=()=>simulator.start();
       $('loadRequest').onclick=()=>openHistory(false);
       $('replayHistory').onclick=()=>openHistory(true);

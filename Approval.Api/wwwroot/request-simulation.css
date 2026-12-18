@@ -166,3 +166,15 @@
   #requestSteps .workflow-children {padding-left:4px;margin-left:0}
   #requestRun #editRequest {margin-left:0}
 }
+.simulation-area :is(#requestStatus,#decision):not(:empty)[data-status=Approved] {
+  color:#146043;
+  background:#dff7e9;
+}
+.simulation-area :is(#requestStatus,#decision):not(:empty):is([data-status=Denied],[data-status=Rejected]) {
+  color:#962e30;
+  background:#ffe9eb;
+}
+#commandHeading:focus {outline:none}
+@media(min-width:981px) {
+  .request-workspace aside {position:sticky;top:16px;max-height:calc(100vh - 32px);overflow:auto}
+}

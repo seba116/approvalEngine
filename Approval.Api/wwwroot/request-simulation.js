@@ -56,7 +56,8 @@ function openPolicySimulation(rule,schema) {
 function scenarioInput() {
   const {code,schemaVersion,context} = testInput();
   const input = {code,schemaVersion,context,resourceId:$('requestResource').value,
-    resourceVersion:$('requestResourceVersion').value,actor:$('requestActor').value};
+    resourceVersion:$('requestResourceVersion').value,
+    actor:simulator.saved ? $('requestActor').value : authenticatedSession.principalId || $('requestActor').defaultValue};
   return {input,...simulationDraft(),commands:[],captureRefusals:true};
 }
 

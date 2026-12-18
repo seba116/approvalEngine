@@ -98,3 +98,38 @@ test('Equal priority alternatives expose request steps and the unordered signatu
   await expect(page.locator('#requestHistory')).toContainText('Sarah');
   expect(writes).toEqual([]);
 });
+
+test('A failed policy lookup never opens the wrong simulator and can be retried', async ({page, request}) => {
+  const {category, start, simple, workflow, writes} = await openMixedFlow(page,request);
+  await page.route('**/api/approval-simulations', route =>
+    route.fulfill({status:503, body:'Policy lookup unavailable'}), {times:1});
+  await category.selectOption('REVIEW');
+  await expect(page.locator('#simulationError')).toContainText('Policy lookup unavailable');
+  await expect(start).toBeDisabled();
+  await expect(simple).toBeHidden();
+  await page.locator('#retryPreview').click();
+  await expect(page.locator('#requestResource')).toBeVisible();
+  await start.click();
+  await expect(workflow).toBeVisible();
+  await expect(page.locator('#applyRequest')).toBeDisabled();
+  await pickSigner(page,'Alice');
+  await expect(page.locator('#stepImpact')).toContainText('Alice will sign finance');
+  await expect(page.locator('#applyRequest')).toBeEnabled();
+  expect(writes).toEqual([]);
+});
+
+test('Switching from saved requests keeps the simulation independent of its initiator', async ({page, request}) => {
+  const {category, start, workflow, writes} = await openMixedFlow(page, request);
+  await page.locator('#savedRequests').click();
+  await page.locator('#requestActor').clear();
+  await category.selectOption('REVIEW');
+  await page.locator('#simulationMode').click();
+  await expect(page.locator('#requestActor')).toBeHidden();
+  await expect(page.locator('#requestResource')).toBeVisible();
+  await start.click();
+  await expect(workflow).toBeVisible();
+  await expect(page.locator('#requestId')).toHaveValue('');
+  await expect(page.locator('#requestHint')).toContainText('command ID');
+  await expect(page.locator('#requestHistory')).toContainText('John');
+  expect(writes).toEqual([]);
+});
