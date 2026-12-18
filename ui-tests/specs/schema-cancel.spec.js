@@ -16,6 +16,50 @@ async function openSchemas(page) {
   return {editor, version, cards, cancel, source, writes};
 }
 
+test('Cancel changes restores one field after a rename, type change and sibling deletion', async ({page}) => {
+  const {version, cards, source, writes} = await openSchemas(page);
+  await version.getByRole('button', {name:'Edit', exact:true}).click();
+  const original = JSON.parse(await source.inputValue());
+  await cards.first().getByRole('button', {name:'Remove field'}).click();
+  const field = cards.first();
+  const cancel = field.getByRole('button', {name:'Cancel changes', exact:true});
+  await expect(cancel).toBeDisabled();
+  await field.getByLabel('Field key').fill('altered');
+  await field.getByRole('combobox', {name:'Type'}).selectOption('string');
+  await field.getByLabel('Required in context').uncheck();
+  await cards.last().getByLabel('Label', {exact:true}).fill('Keep this edit');
+  await cards.last().getByLabel('Allowed values').click();
+  await cards.last().getByLabel('New allowed value').fill('Pending');
+  await cancel.click();
+  await expect(cancel).toBeDisabled();
+  await expect(field.getByLabel('Field key')).toHaveValue(original.fields[1].key);
+  await expect(field.getByRole('combobox', {name:'Type'})).toHaveValue('number');
+  await expect(cards.last().getByLabel('New allowed value')).toHaveValue('Pending');
+  expect(JSON.parse(await source.inputValue()).fields).toEqual([
+    original.fields[1], {...original.fields[2], label:'Keep this edit'}
+  ]);
+  expect(writes).toEqual([]);
+});
+
+test('Field cancellation clears pending options and discards just the newly added card', async ({page}) => {
+  const {editor, version, cards, cancel, source, writes} = await openSchemas(page);
+  await version.getByRole('button', {name:'Edit as new version'}).click();
+  const original = await source.inputValue();
+  const field = cards.first();
+  await field.getByLabel('Allowed values').click();
+  await field.getByLabel('New allowed value').fill('Unsubmitted');
+  await field.getByRole('button', {name:'Cancel changes'}).click();
+  await expect(field.getByLabel('New allowed value')).toHaveValue('');
+  await expect(cancel).toBeDisabled();
+  await editor.getByRole('button', {name:'Add field'}).click();
+  await cards.last().getByLabel('Field key').fill('transient');
+  await cards.last().getByRole('button', {name:'Cancel changes'}).click();
+  await expect(cards).toHaveCount(3);
+  await expect(source).toHaveValue(original);
+  await expect(cancel).toBeDisabled();
+  expect(writes).toEqual([]);
+});
+
 test('Cancel all restores deleted fields, the proposed version and invalid JSON without a write', async ({page}) => {
   const {editor, version, cards, cancel, source, writes} = await openSchemas(page);
   await version.getByRole('button', {name:'Edit as new version'}).click();

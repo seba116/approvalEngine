@@ -118,7 +118,7 @@ function renderSchemaOperators(parent, field, sync) {
   update();
 }
 
-function renderSchemaOptions(parent, field, sync) {
+function renderSchemaOptions(parent, field, sync, pendingChanged) {
   const control = el('div', null, parent);
   control.className = 'schema-property';
   el('span', 'Allowed values', control);
@@ -127,7 +127,7 @@ function renderSchemaOptions(parent, field, sync) {
   list.className = 'schema-option-list';
   const entry = el('form', null, body);
   entry.className = 'schema-option-entry';
-  const value = input(entry, '', () => {});
+  const value = input(entry, '', pendingChanged);
   value.className = 'form-control';
   value.placeholder = 'Type a value';
   value.setAttribute('aria-label','New allowed value');
@@ -167,7 +167,7 @@ function renderSchemaOptions(parent, field, sync) {
       update();
     }
     value.value = '';
-    updateSchemaCancel();
+    pendingChanged();
     if (menu.open) value.focus();
   };
   menu.addEventListener('toggle', () => {
@@ -200,33 +200,56 @@ function renderSchemaFields(draft) {
 
   const cards = el('div', null, host);
   cards.className = 'schema-field-cards';
-  for (const [index, field] of draft.fields.entries()) {
+  // Keep the original with its card even when a key changes or a sibling is removed.
+  function drawField(card, field, original) {
+    card.replaceChildren();
     field.operators ??= [];
     field.options ??= [];
-    const card = el('div', null, cards);
     card.className = 'card schema-field-card';
     const heading = el('div', null, card);
     heading.className = 'schema-field-heading';
     const title = el('h4', field.label || field.key || 'New field', heading);
-    const remove = schemaAction(heading, 'Remove field', 'trash', 'outline-danger', () => {
-      draft.fields.splice(index, 1);
+    const actions = el('div', null, heading);
+    actions.className = 'schema-actions';
+    function removeField() {
+      const next = card.nextElementSibling || card.previousElementSibling;
+      draft.fields.splice(draft.fields.indexOf(field), 1);
+      card.remove();
       sync();
-      renderSchemaFields(draft);
-      const next = host.querySelectorAll('.schema-field-card')[index] || host.querySelector('.schema-field-card:last-child');
       (next?.querySelector('input') || $('addSchemaField')).focus();
+    }
+    const cancel = schemaAction(actions, 'Cancel changes', 'undo', 'outline-secondary', () => {
+      if (!original) return removeField();
+      const restored = structuredClone(original);
+      draft.fields[draft.fields.indexOf(field)] = restored;
+      drawField(card, restored, original);
+      sync();
+      card.querySelector('input').focus({preventScroll:true});
     });
+    cancel.title = original ? 'Restore this field' : 'Discard this new field';
+    const remove = schemaAction(actions, 'Remove field', 'trash', 'outline-danger', removeField);
     remove.title = 'Remove field';
     remove.classList.add('schema-icon-button');
 
+    function updateCancel() {
+      const pending = card.querySelector('.schema-option-entry input')?.value;
+      cancel.disabled = !pending && JSON.stringify(field) === JSON.stringify(original);
+    }
+    function syncField() {
+      sync();
+      updateCancel();
+    }
     const properties = el('div', null, card);
     properties.className = 'schema-field-properties';
     makeInput(properties, 'Field key', field.key, value => {
       field.key = value;
       title.textContent = field.label || value || 'New field';
+      updateCancel();
     });
     makeInput(properties, 'Label', field.label, value => {
       field.label = value;
       title.textContent = value || field.key || 'New field';
+      updateCancel();
     });
     const kind = el('label', 'Type', properties);
     kind.className = 'schema-property';
@@ -235,14 +258,17 @@ function renderSchemaFields(draft) {
       field.operators = [...defaultSchemaOperators[value]];
       field.options = [];
       sync();
-      renderSchemaFields(draft);
-      host.querySelectorAll('.schema-field-card')[index].querySelector('select').focus();
+      drawField(card, field, original);
+      card.querySelector('select').focus();
     }).className = 'form-select';
 
     const rules = el('div', null, card);
     rules.className = 'schema-field-rules';
-    renderSchemaOperators(rules, field, sync);
-    renderSchemaOptions(rules, field, sync);
+    renderSchemaOperators(rules, field, syncField);
+    renderSchemaOptions(rules, field, syncField, () => {
+      updateCancel();
+      updateSchemaCancel();
+    });
     const flags = el('div', null, card);
     flags.className = 'schema-flags';
     for (const [key,label] of [['requiredInContext','Required in context'], ['requiredInRule','Required in criteria']]) {
@@ -252,16 +278,24 @@ function renderSchemaFields(draft) {
       control.className = 'form-check-input';
       control.checked = !!field[key];
       checkbox.append(label);
-      control.onchange = () => { field[key] = control.checked; sync(); };
+      control.onchange = () => { field[key] = control.checked; syncField(); };
     }
+    updateCancel();
+  }
+
+  const originals = new Map(originalSchema.fields.map(field => [field.key, field]));
+  for (const field of draft.fields) {
+    drawField(el('div', null, cards), field, originals.get(field.key));
   }
 
   schemaAction(host, 'Add field', 'plus', 'outline-primary', () => {
-    draft.fields.push({key:'', label:'', kind:'string', operators:[...defaultSchemaOperators.string],
-      options:[], requiredInContext:false, requiredInRule:false});
+    const field = {key:'', label:'', kind:'string', operators:[...defaultSchemaOperators.string],
+      options:[], requiredInContext:false, requiredInRule:false};
+    draft.fields.push(field);
+    const card = el('div', null, cards);
+    drawField(card, field);
     sync();
-    renderSchemaFields(draft);
-    host.querySelector('.schema-field-card:last-child input').focus();
+    card.querySelector('input').focus();
   }).id = 'addSchemaField';
   updateSchemaCancel();
 }
@@ -273,9 +307,6 @@ function setupSchemaEditor() {
     openSchemaEditor(originalSchema, schemaEditing);
     $('schemaFields').querySelector('input:enabled, #addSchemaField').focus({preventScroll:true});
   };
-  $('schemaFields').addEventListener('input', event => {
-    if (event.target.closest('.schema-option-entry')) updateSchemaCancel();
-  });
   const newSchema = $('newSchema');
   newSchema.prepend(studioIcon('plus',18));
   newSchema.onclick = () => {
