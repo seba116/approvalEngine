@@ -245,7 +245,9 @@ body.policies-page {background:#f5f7fc;color:var(--studio-text)}
 #policyDesigner .workflow-bar,.designer-heading {gap:8px}
 #policyDesigner #criteria > div {display:flex;align-items:center;gap:6px;flex-wrap:wrap}
 #policyDesigner #criteria :is(input,select) {max-width:100%;margin:2px 0;box-sizing:border-box}
-#policyDesigner #criteria input {width:9em}
+#policyDesigner #criteria input:not(.numeric-range input) {width:9em}
+#policyDesigner #criteria > div:has(.numeric-range) {align-items:end}
+#policyDesigner #criteria > div:has(.numeric-range) > span {padding-bottom:10px}
 #policyDesigner #criteria span {font-size:14px;color:var(--studio-muted)}
 @media(max-width:750px) {
   #policyDesigner .policy-identity {grid-template-columns:minmax(90px,1fr) minmax(0,2fr)}

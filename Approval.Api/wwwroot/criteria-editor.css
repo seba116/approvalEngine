@@ -95,7 +95,7 @@
   max-width: 100%;
   vertical-align: middle;
 }
-.numeric-range label { min-width: 0; }
-.numeric-range input { display: block; width: min(9em, 100%); margin: 3px 0 0; }
+.numeric-range label { width: 9rem; max-width: 100%; min-width: 0; }
+.numeric-range input { display: block; width: 100%; box-sizing: border-box; min-height: 38px; margin: 3px 0 0; }
 .numeric-range .range-unlimited { margin: 0; min-height: 38px; font-size: 1.15rem; line-height: 1; }
 .numeric-range .range-unlimited[aria-pressed="true"] { background: #e6efff; border-color: #1453cd; color: #1042a3; }

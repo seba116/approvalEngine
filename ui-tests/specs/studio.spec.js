@@ -1135,6 +1135,12 @@ test('expanded autonomous designer restores navigation and preserves local signa
   await expect(page.locator('.studio-nav')).toBeVisible();
   await expect(props.getByLabel('Signer',{exact:true})).toHaveValue('Bob');
   await expand.click();
+  await page.locator('#versionsTab').click();
+  await expect(page.locator('.studio-nav')).toBeVisible();
+  await expect(expand).toBeHidden();
+  await page.locator('#designerTab').click();
+  await expect(expand).toBeVisible();
+  await expand.click();
   await page.locator('#simplePolicyMode').click();
   await expect(page.locator('.studio-nav')).toBeVisible();
   await expect(expand).toBeHidden();

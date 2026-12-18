@@ -255,7 +255,6 @@ class CriteriaStudio {
     $('saveWorkflow').hidden = !!this.designer;
     $('savePlan').hidden = !this.designer;
     $('simplePolicyMode').disabled = !!this.plan?.root || !!this.guard;
-    $('expandDesigner').hidden = !directWorkflowPolicy;
   }
 
   get routingAvailable() {
