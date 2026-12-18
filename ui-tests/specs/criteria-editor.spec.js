@@ -171,8 +171,15 @@ test('Reusable version uses typed grants, inclusive ranges and multi-value optio
   const editor = page.locator('#criteriaDraft');
   await expect(editor.getByLabel('Operator').locator('option')).toHaveText(grants.amount);
   await editor.getByLabel('Operator').selectOption('NOT_BETWEEN');
-  await button(editor,'Add upper bound').click();
-  await editor.getByLabel('Upper bound').fill('100');
+  const infinity = button(editor,'Unlimited upper bound');
+  await expect(infinity).toHaveAttribute('aria-pressed','true');
+  await expect(editor.getByLabel('Upper bound',{exact:true})).toBeDisabled();
+  await infinity.click();
+  await editor.getByLabel('Upper bound',{exact:true}).fill('100');
+  await infinity.click();
+  await expect(editor.getByLabel('Upper bound',{exact:true})).toHaveValue('∞');
+  await infinity.click();
+  await expect(editor.getByLabel('Upper bound',{exact:true})).toHaveValue('100');
   await type(editor,'1').selectOption('or');
   await button(editor,'Add condition').click();
   await editor.getByLabel('Field').last().selectOption('currency');

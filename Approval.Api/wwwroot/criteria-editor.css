@@ -86,3 +86,16 @@
   .criteria-node .criteria-node { padding-right: 2px; padding-left: 4px; }
   .criteria-operands > label { width: 100%; }
 }
+
+.numeric-range {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: 8px;
+  max-width: 100%;
+  vertical-align: middle;
+}
+.numeric-range label { min-width: 0; }
+.numeric-range input { display: block; width: min(9em, 100%); margin: 3px 0 0; }
+.numeric-range .range-unlimited { margin: 0; min-height: 38px; font-size: 1.15rem; line-height: 1; }
+.numeric-range .range-unlimited[aria-pressed="true"] { background: #e6efff; border-color: #1453cd; color: #1042a3; }

@@ -296,6 +296,11 @@ class CriteriaEditor {
       redraw();
     });
     const range = ['BETWEEN','NOT_BETWEEN'].includes(node.op);
+    const parseNumber = text => /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(text) ? JSON.rawJSON(text) : null;
+    if (range && field.kind === 'number') {
+      renderNumericRange(row, node, parseNumber, () => this.touch());
+      return;
+    }
     const list = ['IN','NOT_IN'].includes(node.op);
     node.values.forEach((value,i) => {
       const label = el('label', range ? (i ? 'Upper bound' : 'Lower bound') : 'Value ' + (i+1), row);
@@ -304,7 +309,7 @@ class CriteriaEditor {
       const set = text => {
         if (field.kind === 'number') {
           // A partial edit must invalidate the last good value, never silently save it.
-          node.values[i] = /^-?(?:0|[1-9]\d*)(?:\.\d+)?(?:[eE][+-]?\d+)?$/.test(text) ? JSON.rawJSON(text) : null;
+          node.values[i] = parseNumber(text);
         } else node.values[i] = field.kind === 'boolean' ? text === 'true' : text;
         this.touch();
       };
@@ -323,7 +328,5 @@ class CriteriaEditor {
     });
     if (list || (range && node.values.length === 1))
       button(row, range ? 'Add upper bound' : 'Add value', () => { node.values.push(null); redraw(); });
-    if (range && field.kind === 'number' && node.values.length > 1)
-      button(row, 'Remove upper bound', () => { node.values.pop(); redraw(); });
   }
 }

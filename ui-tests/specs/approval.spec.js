@@ -161,6 +161,12 @@ test('criteria editor changes operators and removes criteria', async({
     op: 'BETWEEN',
     values: [100, 200]
   });
+  const infinity = row.getByRole('button', {name:'Unlimited upper bound'});
+  await infinity.click();
+  await expect(row.getByLabel('Upper bound',{exact:true})).toHaveValue('∞');
+  expect((await preview(p)).criteria[0].values).toEqual([100]);
+  await infinity.click();
+  await expect(row.getByLabel('Upper bound',{exact:true})).toHaveValue('200');
   await expect(row.locator('select').first()).toBeDisabled();
   await expect(row.getByRole('button', {
     name: 'Remove'

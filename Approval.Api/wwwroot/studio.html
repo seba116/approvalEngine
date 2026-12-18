@@ -6,6 +6,7 @@
     <title>Generic Approval Engine</title>
     <link rel="stylesheet" href="vendor/bootstrap.min.css">
     <link rel="stylesheet" href="criteria-editor.css">
+    <script src="numeric-range.js"></script>
     <script src="criteria-editor.js"></script>
     <link rel="stylesheet" href="decision-designer.css">
     <script src="decision-designer.js"></script>
@@ -530,24 +531,19 @@
             c.values = [];
             renderCriteria()
           });
-          let count = c.op === 'BETWEEN' ? 2 : 1;
-          const numericRange=c.op==='BETWEEN'&&f.kind==='number';
-          const unbounded=numericRange&&c.values.length===1;
-          if(numericRange&&c.values.length===0)c.values=[0,0];
-          for (let i = 0; i < count; i++) {
+          const count = c.op === 'BETWEEN' ? 2 : 1;
+          const numericRange = c.op === 'BETWEEN' && f.kind === 'number';
+          if (numericRange) {
+            if (!c.values.length) c.values = [0,0];
+            renderNumericRange(row, c, text => text.trim() && Number.isFinite(Number(text)) ? Number(text) : null, preview);
+          }
+          for (let i = 0; !numericRange && i < count; i++) {
             if (c.op === 'IN') {
               input(row, c.values.join(','), v => {
                 c.values = v.split(',').map(x => typed(f, x.trim()));
                 preview()
               });
               break
-            }
-            if(numericRange&&i===1){
-              if(unbounded){const bound=input(row,'∞',()=>{});bound.disabled=true;}
-              else input(row,c.values[1],v=>{c.values[1]=Number(v);preview();},'number');
-              const toggle=button(row,'∞',()=>{if(unbounded)c.values.push(c.values[0]);else c.values=c.values.slice(0,1);renderCriteria();});
-              toggle.setAttribute('aria-label','Unlimited upper bound');toggle.setAttribute('aria-pressed',String(unbounded));
-              continue;
             }
             let opts = f.kind === 'boolean' ? ['true', 'false'] : f.options;
             if (opts.length) {
