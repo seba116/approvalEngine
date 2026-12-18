@@ -987,10 +987,13 @@ test('visual schema editor creates and versions fields without advanced JSON',as
   await editor.getByRole('button',{name:'Add field',exact:true}).click();
   await editor.getByLabel('Field key',{exact:true}).fill('category');
   await editor.getByLabel('Label',{exact:true}).fill('Category');
-  for(const [index,value] of ['A','B'].entries()){
-    await editor.getByRole('button',{name:'Add option',exact:true}).click();
-    await editor.getByLabel('Option '+(index+1),{exact:true}).fill(value);
+  await editor.getByLabel('Allowed values',{exact:true}).click();
+  const optionEntry = editor.getByRole('textbox',{name:'New allowed value'});
+  for (const value of ['A','B']) {
+    await optionEntry.fill(value);
+    await optionEntry.press('Enter');
   }
+  await optionEntry.press('Escape');
   await editor.getByLabel('Required in context',{exact:true}).check();
   const save=async()=>{
     const pending=page.waitForResponse(r=>r.url().endsWith('/api/schemas')&&r.request().method()==='POST');
@@ -1001,16 +1004,24 @@ test('visual schema editor creates and versions fields without advanced JSON',as
   };
   await save();
   const card=page.locator('#schemaList > div').filter({hasText:code+' · v1'});
-  await expect(card).toContainText('options: A, B');
+  await expect(card.locator('.schema-option-summary')).toHaveText('A, B');
   await card.getByRole('button',{name:'Edit as new version'}).click();
   await expect(editor.getByLabel('Version',{exact:true})).toHaveValue('2');
+  await editor.getByLabel('Operators',{exact:true}).click();
+  const inOperator = editor.getByRole('button',{name:'IN',exact:true});
+  await expect(inOperator).toHaveAttribute('aria-pressed','true');
+  await inOperator.click();
+  await expect(inOperator).toHaveAttribute('aria-pressed','false');
+  await inOperator.press('Escape');
+  await editor.getByLabel('Allowed values',{exact:true}).click();
+  await optionEntry.fill('C');
   await editor.getByRole('button',{name:'Add option',exact:true}).click();
-  await editor.getByLabel('Option 3',{exact:true}).fill('C');
   await save();
   const response=await request.get('/api/schemas');
   expect(response.ok()).toBeTruthy();
   const versions=(await response.json()).filter(s=>s.code===code).sort((a,b)=>a.version-b.version);
   expect(versions.map(s=>s.fields[0].options)).toEqual([['A','B'],['A','B','C']]);
+  expect(versions.map(s=>s.fields[0].operators)).toEqual([['EQ','IN'],['EQ']]);
 });
 
 test('shared signature editor supports nested combinations in both policy modes',async({page})=>{
@@ -1139,10 +1150,13 @@ test('business user creates schema and nested workflow publishes and approves en
   await editor.getByRole('button',{name:'Add field',exact:true}).click();
   await editor.getByLabel('Field key',{exact:true}).fill('category');
   await editor.getByLabel('Label',{exact:true}).fill('Category');
-  for(const [index,value] of ['A','B'].entries()){
-    await editor.getByRole('button',{name:'Add option',exact:true}).click();
-    await editor.getByLabel('Option '+(index+1),{exact:true}).fill(value);
+  await editor.getByLabel('Allowed values',{exact:true}).click();
+  const optionEntry = editor.getByRole('textbox',{name:'New allowed value'});
+  for (const value of ['A','B']) {
+    await optionEntry.fill(value);
+    await optionEntry.press('Enter');
   }
+  await optionEntry.press('Escape');
   await editor.getByLabel('Required in context',{exact:true}).check();
   await page.locator('#saveSchema').click();
   await expect(page.locator('#schemaList')).toContainText(code+' · v1');

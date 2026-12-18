@@ -140,6 +140,8 @@
     <script src="studio-icons.js"></script>
     <script src="policy-diagram.js"></script>
     <script src="policy-versions.js"></script>
+    <link rel="stylesheet" href="schema-editor.css">
+    <script src="schema-editor.js"></script>
   </head>
   <body>
   <nav class="studio-nav" aria-label="Studio navigation">
@@ -325,10 +327,20 @@
       <div id="requestTimeline" hidden></div>
       
     </section>
-    <section>
-      <h2>Schemas and fields</h2>
-      <div id="schemaList"></div><button id="newSchema">New schema</button><hr><h3>Schema editor</h3><div id="schemaFields"></div><details><summary>Advanced JSON</summary><textarea id="schema"></textarea></details>
-      <button id="saveSchema">Register schema version</button>
+    <section id="schemaWorkspace">
+      <div class="schema-heading">
+        <h2>Schemas and fields</h2>
+        <button id="newSchema" class="btn btn-outline-primary">New schema</button>
+      </div>
+      <div id="schemaList"></div>
+      <div class="card schema-authoring">
+        <h3>Schema editor</h3>
+        <div id="schemaFields"></div>
+        <div class="schema-footer">
+          <details class="schema-advanced"><summary>Advanced JSON</summary><textarea id="schema" class="form-control" aria-label="Schema JSON" spellcheck="false"></textarea></details>
+          <button id="saveSchema" class="btn btn-primary">Save schema</button>
+        </div>
+      </div>
     </section>
     <section>
       <h2>Corporate groups</h2>
@@ -706,81 +718,7 @@
           $('message').textContent = e.message
         }
       }
-      $('schema').value = JSON.stringify({
-        code: 'NEW_USE_CASE',
-        version: 1,
-        fields: [{
-          key: 'category',
-          label: 'Category',
-          kind: 'string',
-          operators: ['EQ', 'IN'],
-          options: ['A', 'B'],
-          requiredInContext: true,
-          requiredInRule: false
-        }]
-      }, null, 2);
-      let schemaEditing=false;
-      function renderSchemaList(){
-        const host=$('schemaList');host.replaceChildren();
-        for(const schema of schemas){
-          const card=el('div',null,host);card.className='node';
-          el('strong',schema.code+' · v'+schema.version,card);
-          button(card,'Edit',()=>{
-            schemaEditing=true;$('schema').value=JSON.stringify(schema,null,2);renderSchemaFields();$('schemaFields').scrollIntoView({block:'start'});
-          });
-          button(card,'Edit as new version',()=>{
-            schemaEditing=false;
-            const draft=JSON.parse(JSON.stringify(schema));
-            draft.version=Math.max(...schemas.filter(x=>x.code===schema.code).map(x=>x.version))+1;
-            $('schema').value=JSON.stringify(draft,null,2);renderSchemaFields();
-          });
-          for(const f of schema.fields)el('p',f.key+' · '+f.kind+' · '+f.operators.join(', ')+((f.options||[]).length?' · options: '+f.options.join(', '):'')+(f.requiredInContext?' · required context':'')+(f.requiredInRule?' · required criterion':''),card);
-        }
-      }
-      function renderSchemaFields(){
-        const draft=JSON.parse($('schema').value),host=$('schemaFields');host.replaceChildren();
-        const sync=()=>{$('schema').value=JSON.stringify(draft,null,2);};
-        const field=(parent,label,value,change,type='text')=>{const l=el('label',label,parent);const control=input(l,value,v=>{change(v);sync();},type);control.setAttribute('aria-label',label);return control;};
-        field(host,'Schema code',draft.code,v=>draft.code=v).disabled=schemaEditing;
-        field(host,'Version',draft.version,v=>draft.version=Number(v),'number').disabled=schemaEditing;
-        $('saveSchema').textContent=schemaEditing?'Save changes':'Save schema';
-        for(const f of draft.fields){
-          const card=el('div',null,host);card.className='node';
-          field(card,'Field key',f.key,v=>f.key=v);field(card,'Label',f.label,v=>f.label=v);
-          const allowed=k=>k==='number'?['EQ','GT','GTE','LT','LTE','BETWEEN','IN']:k==='boolean'?['EQ']:['EQ','IN'];
-          const kind=el('label','Type',card);select(kind,['string','number','boolean'],f.kind,v=>{f.kind=v;f.operators=allowed(v);f.options=[];sync();renderSchemaFields();});
-          const menu=el('details',null,card);menu.className='node';
-          const summary=el('summary','Operators: '+f.operators.join(', '),menu);
-          for(const op of new Set([...allowed(f.kind),...f.operators])){
-            const l=el('label',op,menu),c=el('input',null,l);c.type='checkbox';c.checked=f.operators.includes(op);c.setAttribute('aria-label','Operator '+op);
-            c.onchange=()=>{f.operators=c.checked?[...f.operators,op]:f.operators.filter(x=>x!==op);summary.textContent='Operators: '+f.operators.join(', ');sync();};
-          }
-          const options=el('div',null,card);el('strong','Allowed values',options);
-          for(const [i,value] of (f.options||[]).entries()){
-            const line=el('div',null,options);field(line,'Option '+(i+1),value,v=>f.options[i]=v);
-            button(line,'Remove option '+(i+1),()=>{f.options.splice(i,1);sync();renderSchemaFields();});
-          }
-          button(options,'Add option',()=>{(f.options??=[]).push('');sync();renderSchemaFields();});
-          for(const [key,label] of [['requiredInContext','Required in context'],['requiredInRule','Required in criteria']]){
-            const l=el('label',label,card),c=el('input',null,l);c.type='checkbox';c.checked=!!f[key];c.onchange=()=>{f[key]=c.checked;sync();};
-          }
-          button(card,'Remove field',()=>{draft.fields.splice(draft.fields.indexOf(f),1);sync();renderSchemaFields();});
-        }
-        button(host,'Add field',()=>{draft.fields.push({key:'',label:'',kind:'string',operators:['EQ','IN'],options:[],requiredInContext:false,requiredInRule:false});sync();renderSchemaFields();});
-      }
-      $('newSchema').onclick=()=>{ schemaEditing=false; $('schema').value=JSON.stringify({code:'',version:1,fields:[]},null,2);renderSchemaFields();$('schemaFields input').focus(); };
-      // Synchronize valid JSON while typing, not on blur: rebuilding the form
-      // during a Save click can move the button before the click is delivered.
-      $('schema').oninput=()=>{
-        try { JSON.parse($('schema').value); }
-        catch { return; }
-        renderSchemaFields();
-      };
-      renderSchemaFields();
-      $('saveSchema').onclick = () => run(async() => {
-        await api('schemas', schemaEditing?'PUT':'POST', JSON.parse($('schema').value));
-        await refresh()
-      });
+      setupSchemaEditor();
       $('saveGroup').onclick = () => run(async() => {
         const groupId = $('groupName').value.trim();
         if (!groupId) throw Error('Group ID is required.');
