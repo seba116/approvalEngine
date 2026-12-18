@@ -128,7 +128,7 @@
       @media(max-width:1100px){#directWorkflowHost .workflow-workspace,.designer-expanded #directWorkflowHost .workflow-workspace{grid-template-columns:130px minmax(0,1fr)}#directWorkflowHost .studio-panel:last-child{position:static;max-height:none;grid-column:1/-1}}
       @media(max-width:750px){#directWorkflowHost .workflow-workspace,.designer-expanded #directWorkflowHost .workflow-workspace{display:block}}
     .group-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:12px 0}.group-card{border:1px solid #d5dbe5;border-radius:8px;padding:12px;display:grid;gap:8px}.group-members{display:flex;flex-wrap:wrap;gap:5px}.group-members span{border:1px solid #d5dbe5;border-radius:12px;padding:3px 8px;font-size:.85rem}.group-card button{justify-self:start}
-#signers{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:4px 12px;max-height:180px;overflow:auto;padding:8px;border:1px solid #d5dbe5;border-radius:8px;margin:8px 0}#signers label{margin:0;overflow-wrap:anywhere}#workflowRunHistory pre{max-height:420px;overflow:auto}.group-card{min-width:0;overflow-wrap:anywhere}.designer-expanded #expandDesigner{position:sticky;top:8px;z-index:5}
+#signers{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:4px 12px;max-height:180px;overflow:auto;padding:8px;border:1px solid #d5dbe5;border-radius:8px;margin:8px 0}#signers label{margin:0;overflow-wrap:anywhere}#workflowRunHistory pre{max-height:420px;overflow:auto}.group-card{min-width:0;overflow-wrap:anywhere}
 .policy-status{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;vertical-align:middle;margin:0 6px;background:#e5e7eb;color:#374151}.policy-status[data-status="Draft"]{background:#fef3c7;color:#92400e}.policy-status[data-status="Published"]{background:#dcfce7;color:#166534}.policy-status[data-status="Retired"]{background:#fee2e2;color:#991b1b}
 </style>
     <link rel="stylesheet" href="workflow-actions.css">
@@ -144,10 +144,12 @@
   <body>
   <nav class="studio-nav" aria-label="Studio navigation">
     <h2>Approval Engine</h2>
-    <div id='studioNav'></div>
+    <div id="studioNav"></div>
+    <div id="designerMenu"><button id="expandDesigner" type="button" aria-pressed="false" hidden>Expand designer</button></div>
     <div class="studio-mode"><span id="studioMode" title="Local demonstration · simulated identities only">Demo mode</span></div>
   </nav>
   <main class="studio-main">
+    <div id="designerRestore"></div>
     <header id="studioHeader">
       <h1 id='studioTitle'>Approval Studio</h1>
       <section id="flowSelector">
@@ -160,6 +162,7 @@
       <button class="nav-link" role="tab" id="designerTab" aria-controls="policyDesigner">Policy designer</button>
     </div>
     <section id="policyVersions" role="tabpanel" aria-labelledby="versionsTab">
+      <div id="versionsFlow"></div>
       <div class="policy-toolbar">
         <label class="policy-search"><input type="search" class="form-control" id="policySearch" placeholder="Search rules" aria-label="Search rules"></label>
         <select id="policyStatus" class="form-select" aria-label="Filter by status">
@@ -199,6 +202,7 @@
     <section id="policyDesigner" role="tabpanel" aria-labelledby="designerTab">
       <div class="designer-heading">
         <h2>Approval Policy Designer</h2>
+        <div id="designerFlow"></div>
         <button class="btn btn-outline-primary" id="designerNewRule">New rule</button>
       </div>
       <div id="policyFields">
@@ -226,7 +230,6 @@
             <button id="workflowValidate"><span>2</span> Validate</button>
             <button id="workflowSave"><span>3</span> Save draft</button>
           </nav>
-          <button id="expandDesigner" aria-pressed="false">Expand designer</button>
         </div>
         <div id="workflowEdit">
           <div class="workflow-settings">
@@ -1226,10 +1229,20 @@
         renderSignatureCombination(n,host,{redraw:update,changed:update,addLabel:'Add requirement',removeLabel:'Remove requirement'},remove);
       }
       $('simplePolicyMode').onclick=()=>{directWorkflowPolicy=null;setPolicyMode(false);};
-      $('expandDesigner').onclick=()=>{const expanded=document.body.classList.toggle('designer-expanded');$('expandDesigner').setAttribute('aria-pressed',String(expanded));$('expandDesigner').textContent=expanded?'Restore navigation':'Expand designer';};
+      function setDesignerExpanded(expanded, focus = false) {
+        const control = $('expandDesigner');
+        document.body.classList.toggle('designer-expanded', expanded);
+        $(expanded ? 'designerRestore' : 'designerMenu').append(control);
+        control.setAttribute('aria-pressed', String(expanded));
+        control.replaceChildren(studioIcon(expanded ? 'restore' : 'expand',18),
+          expanded ? 'Restore navigation' : 'Expand designer');
+        if (focus && !control.hidden) control.focus({preventScroll:true});
+      }
+      $('expandDesigner').prepend(studioIcon('expand',18));
+      $('expandDesigner').onclick = () => setDesignerExpanded(!document.body.classList.contains('designer-expanded'), true);
       function setPolicyMode(workflow){
         criteriaStudio.layout();
-        if(!workflow){document.body.classList.remove('designer-expanded');$('expandDesigner').setAttribute('aria-pressed','false');$('expandDesigner').textContent='Expand designer';}
+        policyBrowser.updateExpand(workflow);
         $('simplePolicyPanel').hidden=workflow;
         $('simplePolicyMode').setAttribute('aria-pressed',String(!workflow));
         $('designPolicyWorkflow').setAttribute('aria-pressed',String(workflow));

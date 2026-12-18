@@ -50,7 +50,10 @@ class PolicyVersions {
   select(name) {
     this.tab = name;
     const design = name === 'designer';
-    if (!design && document.body.classList.contains('designer-expanded')) $('expandDesigner').click();
+    const flow = $('flowSelector');
+    if (!this.active) $('studioHeader').append(flow);
+    else $(design ? 'designerFlow' : 'versionsFlow').append(flow);
+    this.updateExpand();
     $('policyVersions').hidden = !this.active || design;
     $('policyDesigner').hidden = !this.active || !design;
     for (const key of this.tabs) {
@@ -60,6 +63,12 @@ class PolicyVersions {
       tab.classList.toggle('active',name === key);
     }
     this.updateLegacy();
+  }
+
+  updateExpand(workflow = !!directWorkflowPolicy) {
+    const visible = this.active && this.tab === 'designer' && workflow;
+    if (!visible && document.body.classList.contains('designer-expanded')) setDesignerExpanded(false);
+    $('expandDesigner').hidden = !visible;
   }
 
   updateLegacy() {

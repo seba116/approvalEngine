@@ -60,13 +60,13 @@ body.policies-page {background:#f5f7fc;color:var(--studio-text)}
 .policies-page #flowSelector strong {font-weight:500}
 .policies-page #type {width:auto;min-width:0;max-width:clamp(235px,25vw,390px);font-weight:550}
 #type.form-select {box-sizing:border-box;width:auto;max-width:100%}
-.policies-page #studioHeader .form-select,#policyVersions :is(.form-control,.form-select) {
+.policies-page #flowSelector .form-select,#policyVersions :is(.form-control,.form-select) {
   font:inherit;line-height:1.4;min-height:clamp(40px,3.05vw,48px);
   margin:0;border-color:#b9c7de;border-radius:7px;color:var(--studio-text);
   padding-left:15px;box-shadow:0 1px 2px #18396505
 }
 #policyVersions .form-control:focus,#policyVersions .form-select:focus,
-.policies-page #studioHeader .form-select:focus {border-color:#78a4f9;box-shadow:0 0 0 3px #145efa25}
+.policies-page #flowSelector .form-select:focus {border-color:#78a4f9;box-shadow:0 0 0 3px #145efa25}
 #policyTabs {
   align-items:stretch;gap:8px;
   padding:0;border-bottom:1px solid #bac8de;
@@ -205,7 +205,7 @@ body.policies-page {background:#f5f7fc;color:var(--studio-text)}
   .version-identity {flex-basis:calc(100% - 56px)}
   .version-header .version-title h2 {flex-basis:auto}
   .version-meta span+span {margin-left:8px;padding-left:8px}
-  .policies-page #flowSelector {width:100%}
+  .policies-page #flowSelector {width:auto}
   .policies-page #flowSelector .form-select {max-width:100%;flex:1}
 }
 @media(max-width:750px) {
@@ -259,4 +259,30 @@ body.policies-page {background:#f5f7fc;color:var(--studio-text)}
   .version-actions {gap:4px}
   #checkerSettings summary {width:29px}
   #policyVersions #newRule {font-size:14px;padding:7px}
+}
+
+#expandDesigner[hidden], #flowSelector[hidden] {display:none!important}
+#designerMenu:has(button:not([hidden])) {margin:-18px 0 18px;padding:8px 0;border-top:1px solid #455572}
+#expandDesigner {display:inline-flex;align-items:center;gap:8px}
+#designerMenu #expandDesigner {padding:10px 15px;color:#dce7fa;font-size:15px}
+#designerMenu #expandDesigner:hover {background:#1b3258;color:white}
+#designerMenu #expandDesigner:focus-visible {outline:3px solid #adceff}
+#designerRestore:empty {display:none}
+#designerRestore {position:sticky;top:0;z-index:8;display:flex;justify-content:flex-end;pointer-events:none}
+#designerRestore button {
+  pointer-events:auto;margin:0 0 8px;padding:9px 13px;
+  background:#fff;border:1px solid var(--studio-border);box-shadow:0 2px 6px #18396522
+}
+#designerRestore button:hover {background:#e8effe}
+#versionsFlow {margin-top:16px}
+#versionsFlow + .policy-toolbar {margin-top:12px}
+#designerFlow {flex:1 1 auto;min-width:0}
+#designerFlow #flowSelector {justify-content:flex-end}
+@media (max-width:970px) {
+  #designerFlow {order:1;flex:0 0 100%}
+  #designerFlow #flowSelector {justify-content:flex-start}
+}
+@media (max-width:750px) {
+  #designerMenu:has(button:not([hidden])) {margin:7px 0 0;padding:4px 0 0}
+  #designerMenu #expandDesigner {font-size:13px;width:auto;margin:0;padding:7px 9px}
 }

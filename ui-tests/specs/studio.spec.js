@@ -1111,9 +1111,11 @@ test('expanded autonomous designer restores navigation and preserves local signa
   await page.locator('#newRule').click();
   await page.locator('#designPolicyWorkflow').click();
   const expand=page.locator('#expandDesigner'),props=page.locator('#studioProperties');
-  await expect(expand).toBeVisible();
+  await expect(page.locator('#policyDesigner #flowSelector')).toBeVisible();
+  await expect(page.locator('.studio-nav #expandDesigner')).toBeVisible();
   await expand.click();
   await expect(expand).toHaveAttribute('aria-pressed','true');
+  await expect(page.locator('#designerRestore #expandDesigner')).toHaveText('Restore navigation');
   await expect(page.locator('.studio-nav')).toBeHidden();
   await props.getByLabel('Signature rule').selectOption('USER');
   await props.getByLabel('Signer',{exact:true}).selectOption('Bob');
