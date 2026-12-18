@@ -13,7 +13,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
       - name: Check Podman
         run: |
           if ! command -v podman > /dev/null; then
@@ -22,6 +22,7 @@ jobs:
           fi
           podman version
       - name: Deploy and redeploy the demo
+        id: deploy
         shell: pwsh
         run: |
           $deploy = './scripts/redeploy-podman.ps1'
@@ -35,7 +36,6 @@ jobs:
           }
       - name: Check the registered connection and read the application schema
         run: |
-          curl --retry 20 --retry-delay 2 --retry-connrefused -fsS http://127.0.0.1:5080/api/schemas -o /dev/null
           podman exec approval-engine-postgres printenv POSTGRES_PASSWORD |
             podman exec -i approval-engine-pgadmin /venv/bin/python3 -c '
           import sqlite3, sys, psycopg
@@ -47,6 +47,7 @@ jobs:
               conn.execute("SELECT 1 FROM \"ApprovalRequests\" LIMIT 1")
           '
       - name: Sign into pgAdmin with the generated account
+        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
         working-directory: ui-tests
         run: |
           npm install --ignore-scripts

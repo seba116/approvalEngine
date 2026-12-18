@@ -138,24 +138,28 @@ function Start-DemoPgAdmin {
         "docker.io/dpage/pgadmin4:9.20.0"
     )
 
-    $url = "http://127.0.0.1:$PgAdminPort"
+    Wait-DemoEndpoint $Name "http://127.0.0.1:$PgAdminPort/misc/ping" "PING"
+}
+
+function Wait-DemoEndpoint {
+    param([string]$Name, [string]$Uri, [string]$ExpectedText)
+
+    # Podman may accept a connection before the service starts listening.
     $deadline = (Get-Date).AddSeconds(90)
     do {
         try {
-            $ping = Invoke-WebRequest -UseBasicParsing -Uri "$url/misc/ping" -TimeoutSec 3
-            if ($ping.StatusCode -eq 200 -and $ping.Content.Trim() -eq "PING") {
-                Write-Host "pgAdmin $url  (admin@example.com)"
-                Write-Host "Initial pgAdmin password command: podman exec $Name printenv PGADMIN_DEFAULT_PASSWORD"
-                Write-Host "Open Servers > Approval Engine. Database password command: podman exec $Database printenv POSTGRES_PASSWORD"
+            $response = Invoke-WebRequest -UseBasicParsing -Uri $Uri -TimeoutSec 3
+            if ($response.StatusCode -eq 200 -and
+                (-not $ExpectedText -or $response.Content.Trim() -eq $ExpectedText)) {
                 return
             }
         }
         catch {
-            # The port can be available before pgAdmin finishes initializing its volume.
+            # Retry connection resets and refusals during container startup.
         }
         Start-Sleep -Seconds 1
     } while ((Get-Date) -lt $deadline)
-    throw "pgAdmin did not respond at $url. Check 'podman logs $Name'."
+    throw "$Name did not respond at $Uri. Check 'podman logs $Name'."
 }
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
@@ -220,6 +224,12 @@ try {
         )
     }
     Invoke-Podman ($run + $Image)
+    if ($WithPgAdmin) {
+        Wait-DemoEndpoint $ContainerName "http://127.0.0.1:$Port/api/schemas"
+        Write-Host "pgAdmin http://127.0.0.1:$PgAdminPort  (admin@example.com)"
+        Write-Host "Initial pgAdmin password command: podman exec $ContainerName-pgadmin printenv PGADMIN_DEFAULT_PASSWORD"
+        Write-Host "Open Servers > Approval Engine. Database password command: podman exec $database printenv POSTGRES_PASSWORD"
+    }
 }
 finally {
     Pop-Location
