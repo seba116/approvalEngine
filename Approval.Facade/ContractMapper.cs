@@ -55,6 +55,7 @@ internal static class ContractMapper
             Operators = f.Operators.Select(o => ParseWire<Wire.CriterionOperator>(o.ToString())).ToList(), Options = f.Options.ToList(),
             RequiredInContext = f.RequiredInContext, RequiredInRule = f.RequiredInRule }).ToList() };
     public static Wire.RuleRow ToWire(App.RuleRow x) => new() { Id = x.Id, Version = x.Version, Customer = x.Customer, Code = x.Code,
+        ExecutionDocument = x.ExecutionDocument,
         SchemaVersion = x.SchemaVersion, Status = ParseWire<Wire.RuleRowStatus>(x.Status), Json = StoredPayload(x.ToPolicy()), Maker = x.Maker, Checker = x.Checker, Workflow = x.Workflow?.Select(ToWire).ToList() };
     public static Wire.TestCaseRow ToWire(App.TestCaseRow x) => new() { Id = x.Id, Customer = x.Customer, Suite = x.Suite, Name = x.Name, Json = StoredPayload(x.ToBusinessCase()) };
     public static Wire.TestExecutionRow ToWire(App.TestExecutionRow x) => new() { Id = x.Id, Customer = x.Customer, CaseId = x.CaseId,
@@ -71,7 +72,14 @@ internal static class ContractMapper
     public static Wire.SimulationResult ToWire(App.SimulationResult x) => new() { Approved = x.Approved,
         Selected = x.Selected.Select(r => new Wire.SelectedRule { Id = r.Id, Version = r.Version, Name = r.Name, Priority = r.Priority, Used = r.Used?.ToList() }).ToList(),
         Configuration = x.Configuration.Select(r => new Wire.RuleVersion { Id = r.Id, Version = r.Version, Status = ParseWire<Wire.RuleVersionStatus>(r.Status) }).ToList(),
-        Groups = MapGroups(x.Groups), Selection = x.Selection?.Select(p => new Wire.PolicySelectionExplanation { Id = p.Id, Version = p.Version, Name = p.Name, Priority = p.Priority, Reason = ParseWire<Wire.PolicySelectionExplanationReason>(p.Reason), Criteria = p.Criteria.Select(c => new Wire.CriterionExplanation { Key = c.Key, Operator = c.Operator.ToString(), Expected = c.Expected.Select(ScalarWire).ToList(), Actual = c.Actual is null ? null : ScalarWire(c.Actual), Matched = c.Matched }).ToList() }).ToList() };
+        Groups = MapGroups(x.Groups), Selection = x.Selection?.Select(p => new Wire.PolicySelectionExplanation { Id = p.Id, Version = p.Version, Name = p.Name, Priority = p.Priority, Reason = ParseWire<Wire.PolicySelectionExplanationReason>(p.Reason), EntryTrace = p.EntryTrace?.Select(Trace).ToList(), Criteria = p.Criteria.Select(c => new Wire.CriterionExplanation { Key = c.Key, Operator = c.Operator.ToString(), Expected = c.Expected.Select(ScalarWire).ToList(), Actual = c.Actual is null ? null : ScalarWire(c.Actual), Matched = c.Matched }).ToList() }).ToList() };
+    internal static Wire.CriteriaReference Reference(CriteriaReferenceUse r) => new()
+    {
+        Path = r.Path, DefinitionId = r.DefinitionId, Version = r.Version,
+        SchemaVersion = r.SchemaVersion, Name = r.Name
+    };
+    public static Wire.CriteriaTrace Trace(CriteriaTrace n) => new() { Path = n.Path, Result = n.Result };
+
     public static App.StartApprovalRequest ToApplication(Wire.StartApprovalRequest x) => new(
         x.Code, x.SchemaVersion, x.Context.ToDictionary(p => p.Key, p => Scalar(p.Value)),
         x.ResourceId, x.ResourceVersion, x.Actor);
@@ -105,29 +113,82 @@ internal static class ContractMapper
     {
         Id = x.Id, Type = ParseWire<Wire.WorkflowNodeType>(x.Type.ToString()),
         Requirement = x.Requirement is null ? null : ToWire(x.Requirement),
-        Children = x.Children?.Select(ToWire).ToList()
+        Children = x.Decision is not null || x.OnAllChildrenSkipped?.Workflow is not null
+            ? x.Subworkflows().Select(ToWire).ToList() : x.Children?.Select(ToWire).ToList()
     };
-    public static Wire.ApprovalRequestView ToWire(App.RequestView x) => new()
+    public static Wire.ApprovalRequestView ToWire(App.RequestView x)
     {
+        var runs = x.Executions();
+        return ToWire(x, runs.SelectMany(w => w.States).ToArray(), App.RoutingEvidence.From(x, runs));
+    }
+
+    static Wire.FallbackEvidence Fallback(App.FallbackEvidence f) => new()
+    {
+        NodeId = f.NodeId, Trigger = f.Trigger, Action = f.Action, WorkflowId = f.WorkflowId
+    };
+
+    static Wire.ApprovalRequestView ToWire(App.RequestView x, IReadOnlyList<WorkflowNodeState> states,
+        App.RoutingEvidence routing) => new()
+    {
+        Replay = x.Replay is not { } replay ? null : new Wire.ReplayTrace
+        {
+            Mode = replay.Mode, Basis = replay.Basis, Frames = replay.Frames.Select(f => new Wire.ReplayFrame
+            {
+                CommandId = f.CommandId, Action = f.Action, Actor = f.Actor, StepId = f.StepId, Version = f.Version,
+                Status = f.Status, Accepted = f.Accepted, Duplicate = f.Duplicate, Error = f.Error,
+                ActiveStepIds = f.ActiveStepIds.ToList(), SkippedIds = f.SkippedIds.ToList(), SelectedIds = f.SelectedIds.ToList(),
+                ActivatedFallbacks = f.ActivatedFallbacks.Select(Fallback).ToList()
+            }).ToList()
+        },
+        Routing = new Wire.RoutingEvidence
+        {
+            Decisions = routing.Decisions.Select(d => new Wire.DecisionEvidence
+            {
+                Id = d.Id, Mode = d.Mode, Outcome = d.Outcome, SelectedId = d.SelectedId,
+                Branches = d.Branches.Select(b => new Wire.BranchEvidence
+                {
+                    Id = b.Id, Result = b.Result, Trace = b.Trace.Select(Trace).ToList(),
+                    References = b.References.Select(Reference).ToList()
+                }).ToList()
+            }).ToList(),
+            Fallbacks = routing.Fallbacks.Select(Fallback).ToList(),
+            Approval = routing.Approval is not { } proof ? null : new Wire.ApprovalEvidence
+            {
+                RuleId = proof.RuleId, Version = proof.Version, EffectiveMinimum = proof.EffectiveMinimum,
+                Signers = proof.Signers.ToList(), AutomaticReason = proof.AutomaticReason,
+                Winners = proof.Winners.Select(w => new Wire.AlternativeWinner
+                    { AlternativeId = w.AlternativeId, BranchId = w.BranchId }).ToList()
+            }
+        },
         Id = x.Id, ResourceId = x.ResourceId, ResourceVersion = x.ResourceVersion, Version = x.Version,
         Status = ParseWire<Wire.ApprovalRequestStatus>(x.Status.ToString()),
         Snapshot = new Wire.ApprovalRequestSnapshot {
             Code = x.Snapshot.Code, SchemaVersion = x.Snapshot.SchemaVersion,
             Context = x.Snapshot.Context.ToDictionary(p => p.Key, p => ScalarWire(p.Value)),
+            ContextRevision = x.Snapshot.ContextRevision,
+            ContextProvenance = x.Snapshot.ContextProvenance.Select(origin => new Wire.ContextFieldOrigin
+            {
+                Key = origin.Key, Source = ParseWire<Wire.ContextFieldOriginSource>(origin.Source.ToString()),
+                Actor = origin.Actor, At = origin.At, CommandId = origin.CommandId
+            }).ToList(),
             Groups = MapGroups(x.Snapshot.Groups),
-            Selection = x.Snapshot.Selection?.Select(p => new Wire.PolicySelectionExplanation { Id = p.Id, Version = p.Version, Name = p.Name, Priority = p.Priority, Reason = ParseWire<Wire.PolicySelectionExplanationReason>(p.Reason), Criteria = p.Criteria.Select(c => new Wire.CriterionExplanation { Key = c.Key, Operator = c.Operator.ToString(), Expected = c.Expected.Select(ScalarWire).ToList(), Actual = c.Actual is null ? null : ScalarWire(c.Actual), Matched = c.Matched }).ToList() }).ToList(),
+            Selection = x.Snapshot.Selection?.Select(p => new Wire.PolicySelectionExplanation { Id = p.Id, Version = p.Version, Name = p.Name, Priority = p.Priority, Reason = ParseWire<Wire.PolicySelectionExplanationReason>(p.Reason), EntryTrace = p.EntryTrace?.Select(Trace).ToList(), Criteria = p.Criteria.Select(c => new Wire.CriterionExplanation { Key = c.Key, Operator = c.Operator.ToString(), Expected = c.Expected.Select(ScalarWire).ToList(), Actual = c.Actual is null ? null : ScalarWire(c.Actual), Matched = c.Matched }).ToList() }).ToList(),
             Rules = x.Snapshot.Rules.Select(r => new Wire.ApprovalRequestPolicy {
-                Id = r.Id, Version = r.Version, Code = r.Code, SchemaVersion = r.SchemaVersion, Policy = ToWire(r.Policy)
+                Id = r.Id, Version = r.Version, Code = r.Code, SchemaVersion = r.SchemaVersion, Policy = ToWire(r.Policy),
+                MinimumDistinctSignatures = r.MinimumDistinctSignatures
             }).ToList()
         },
         Events = x.Events.Select(e => new Wire.ApprovalRequestEvent {
-            CommandId = e.CommandId, Action = e.Action, Actor = e.Actor, At = e.At, StepId = e.StepId
+            CommandId = e.CommandId, Action = e.Action, Actor = e.Actor, At = e.At, StepId = e.StepId,
+            ContextRevision = e.ContextRevision
         }).ToList(),
-        ActiveStepIds = x.Status is App.RequestStatus.Pending or App.RequestStatus.InProgress
-            ? (x.Workflows ?? []).SelectMany(w => Workflow.ActiveSteps(w,
-                x.Events.Where(e => e.Action == "sign" && e.StepId != null)
-                    .Select(e => new WorkflowSignature(e.StepId!, e.Actor)).ToArray(), x.Snapshot.Groups))
-                .Select(n => n.Id).ToList() : [],
+        WorkflowStates = states.Select(state => new Wire.WorkflowNodeState
+        {
+            Id = state.Id, Phase = ParseWire<Wire.WorkflowNodeStatePhase>(state.Phase.ToString()),
+            Selection = ParseWire<Wire.WorkflowNodeStateSelection>(state.Selection.ToString()), ErrorCode = state.ErrorCode
+        }).ToList(),
+        ActiveStepIds = states.Where(n => n.Type == WorkflowNodeType.Approval && n.Phase == WorkflowPhase.Active)
+            .Select(n => n.Id).ToList(),
         Workflows = (x.Workflows ?? []).Select(ToWire).ToList()
     };
 }

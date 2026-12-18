@@ -1,0 +1,11 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <Nullable>enable</Nullable>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Approval.Application/Approval.Application.csproj" />
+    <ProjectReference Include="../Approval.Analysis.Z3/Approval.Analysis.Z3.csproj" />
+  </ItemGroup>
+</Project>

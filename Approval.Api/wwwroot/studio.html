@@ -2,7 +2,16 @@
 <html lang="en">
   <head>
     <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
     <title>Generic Approval Engine</title>
+    <link rel="stylesheet" href="vendor/bootstrap.min.css">
+    <link rel="stylesheet" href="criteria-editor.css">
+    <script src="numeric-range.js"></script>
+    <script src="criteria-editor.js"></script>
+    <link rel="stylesheet" href="decision-designer.css">
+    <script src="decision-designer.js"></script>
+    <script src="request-simulation.js"></script>
+    <script src="criteria-studio.js"></script>
     <style>
       body {
         font: 16px system-ui;
@@ -63,11 +72,9 @@
       .studio-nav button.active{background:#285fd2;color:white}.studio-main{margin-left:230px;padding:28px;max-width:1500px}
       .studio-main section{box-shadow:0 2px 8px #17274008;margin:12px 0;padding:24px}.studio-main h1{font-size:28px}.studio-main h2{font-size:22px}
       button{background:#fff;border-color:#cbd5e1;color:#203858}button:hover{background:#e8efff}button:disabled{opacity:.5;cursor:not-allowed}
-      #saveWorkflow,#startRequest,#applyRequest,#saveRule{background:#245bd0;color:white;border-color:#245bd0}
+      #saveWorkflow,#saveRule{background:#245bd0;color:white;border-color:#245bd0}
       .studio-main .node{border:1px solid #c9d6ef;border-left:4px solid #4976d5;border-radius:9px;background:#f7f9ff;padding:14px}
-      #workflowTree,#requestSteps{background:#eef2f8;border-radius:12px;padding:24px;min-height:120px}
-      #requestStatus{display:inline-block;background:#e4edff;color:#174bb5;padding:9px 14px;border-radius:20px;font-weight:600}
-      #requestHistory p{border-left:3px solid #8da7d9;padding:12px;margin:0 0 0 12px;background:#f8fafc}
+      #workflowTree{background:#eef2f8;border-radius:12px;padding:24px;min-height:120px}
       #workflowPreview,#preview{background:#f5f7fb;padding:12px;border-radius:8px;font-size:13px}
       #message{position:static;background:#fff;padding:12px;border-radius:8px;box-shadow:0 -2px 10px #0001}
       @media(max-width:750px){.studio-nav{position:static;width:auto}.studio-main{margin:0;padding:12px}.studio-nav button{display:inline-block;width:auto}}
@@ -80,8 +87,8 @@
       #workflowTree{background:transparent;padding:4px;min-height:0}.workflow-block{border:1px solid #c6d3e8;border-radius:10px;background:white;margin:8px 0;padding:12px;cursor:pointer;overflow-wrap:anywhere}
       .workflow-block.selected{outline:2px solid #3268df}.workflow-block[data-kind="Sequence"]{border-color:#9c85df;background:#f4f0ff}.workflow-block[data-kind="Parallel"]{border-color:#78bba5;background:#edf9f5}.workflow-block[data-kind="Alternative"]{border-color:#c49cdb;background:#faf0ff}
       .workflow-children{padding:8px 0 0 12px;border-left:2px solid #aebed8;margin:8px 0 0 4px}.palette-item{display:block;width:100%;text-align:left;margin:8px 0;padding:12px;background:#f8faff}.palette-item small{display:block;color:#63738b;margin-top:4px}
-      .studio-panel select,.studio-panel input{max-width:100%;box-sizing:border-box;margin:6px 0}.request-workspace{display:grid;grid-template-columns:1.4fr 1fr;gap:16px}.request-workspace h3{font-size:16px}
-      @media(max-width:1100px){.workflow-workspace{grid-template-columns:1fr 2fr}.workflow-workspace>.studio-panel:last-child{grid-column:1/-1}}@media(max-width:750px){.workflow-workspace,.request-workspace{display:block}.studio-panel{margin:10px 0}}
+      .studio-panel select,.studio-panel input{max-width:100%;box-sizing:border-box;margin:6px 0}
+      @media(max-width:1100px){.workflow-workspace{grid-template-columns:1fr 2fr}.workflow-workspace>.studio-panel:last-child{grid-column:1/-1}}@media(max-width:750px){.workflow-workspace{display:block}.studio-panel{margin:10px 0}}
     
       .combination{border:1px solid #b9cfee;border-radius:9px;background:#fff;padding:10px;margin:10px 0;color:#214b83}
       .combination-title{font-size:11px;text-transform:uppercase;letter-spacing:.07em;color:#63738b;margin-bottom:8px}
@@ -96,7 +103,8 @@
       .workflow-dropzone{border:1px dashed #9aaecb;border-radius:7px;padding:8px;text-align:center;color:#526784;font-size:12px;margin-top:8px;background:#ffffffa8}.workflow-dropzone.drop-active,.workflow-heading.drop-active{outline:2px solid #3268df;background:#e3edff}.workflow-heading[draggable=true]{cursor:grab}.workflow-heading{font-weight:650;text-align:left;max-width:100%;overflow-wrap:anywhere}
       .workflow-feedback{color:#a12727;font-size:14px}
       .signature-member.signed{background:#e5f6ea;border-color:#78bba5;color:#17643c}
-      [hidden]{display:none!important}\n      .policy-modes{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.policy-modes button[aria-pressed=true]{background:#214b83;color:white}.policy-modes button{padding:10px 16px} #directWorkflowHost .workflow-workspace{margin-top:16px}
+      [hidden]{display:none!important}
+      .policy-modes{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}.policy-modes button[aria-pressed=true]{background:#214b83;color:white}.policy-modes button{padding:10px 16px} #directWorkflowHost .workflow-workspace{margin-top:16px}
       /* Expanded designer keeps the canvas and signature inspector side by side. */
       #directWorkflowHost .workflow-workspace{grid-template-columns: minmax(120px,145px) minmax(0,1fr) minmax(240px,300px);gap:12px}
       #directWorkflowHost .studio-canvas{padding:12px;overflow:auto}
@@ -117,84 +125,288 @@
       @media(max-width:1100px){#directWorkflowHost .workflow-workspace,.designer-expanded #directWorkflowHost .workflow-workspace{grid-template-columns:130px minmax(0,1fr)}#directWorkflowHost .studio-panel:last-child{position:static;max-height:none;grid-column:1/-1}}
       @media(max-width:750px){#directWorkflowHost .workflow-workspace,.designer-expanded #directWorkflowHost .workflow-workspace{display:block}}
     .group-cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(210px,1fr));gap:12px;margin:12px 0}.group-card{border:1px solid #d5dbe5;border-radius:8px;padding:12px;display:grid;gap:8px}.group-members{display:flex;flex-wrap:wrap;gap:5px}.group-members span{border:1px solid #d5dbe5;border-radius:12px;padding:3px 8px;font-size:.85rem}.group-card button{justify-self:start}
-#signers{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:4px 12px;max-height:180px;overflow:auto;padding:8px;border:1px solid #d5dbe5;border-radius:8px;margin:8px 0}#signers label{margin:0;overflow-wrap:anywhere}#workflowRunHistory pre{max-height:420px;overflow:auto}.group-card{min-width:0;overflow-wrap:anywhere}.designer-expanded #expandDesigner{position:sticky;top:8px;z-index:5}
+#workflowRunHistory pre{max-height:420px;overflow:auto}.group-card{min-width:0;overflow-wrap:anywhere}
 .policy-status{display:inline-block;border-radius:999px;padding:3px 10px;font-size:12px;font-weight:700;vertical-align:middle;margin:0 6px;background:#e5e7eb;color:#374151}.policy-status[data-status="Draft"]{background:#fef3c7;color:#92400e}.policy-status[data-status="Published"]{background:#dcfce7;color:#166534}.policy-status[data-status="Retired"]{background:#fee2e2;color:#991b1b}
 </style>
+    <link rel="stylesheet" href="workflow-actions.css">
+    <link rel="stylesheet" href="workflow-steps.css">
+    <script src="workflow-actions.js"></script>
+    <script src="workflow-steps.js"></script>
+    <link rel="stylesheet" href="policy-versions.css">
+    <link rel="stylesheet" href="policy-diagram.css">
+    <script src="studio-icons.js"></script>
+    <script src="policy-diagram.js"></script>
+    <script src="policy-versions.js"></script>
+    <link rel="stylesheet" href="schema-editor.css">
+    <script src="schema-editor.js"></script>
+    <link rel="stylesheet" href="request-simulation.css">
+    <link rel="stylesheet" href="signer-picker.css">
+    <script src="signer-picker.js"></script>
+    <script src="simulator.js"></script>
   </head>
-  <body><nav class='studio-nav' aria-label='Studio navigation'><h2>Approval Engine</h2><div id='studioNav'></div></nav><main class='studio-main'>
-    <h1 id='studioTitle'>Approval Studio</h1>
-    <p>Local demonstration · simulated identities only</p>
-    <section>
-      <label for="type"><strong>Approval flow</strong></label>
-      <select id="type"></select>
-    </section>
-    <section>
-      <h2>Rule versions</h2>
-      <p id="rulesScope"></p>
-      <label><input type="checkbox" id="showInactivePolicies"> Show inactive policies</label>
-      <label>Checker <input id="checker" value="checker"></label>
+  <body>
+  <nav class="studio-nav" aria-label="Studio navigation">
+    <h2>Approval Engine</h2>
+    <div id='studioNav'></div>
+    <div id="designerMenu"><button id="expandDesigner" type="button" aria-pressed="false" hidden>Expand designer</button></div>
+    <div class="studio-mode"><span id="studioMode" title="Local demonstration · simulated identities only">Demo mode</span></div>
+  </nav>
+  <main class="studio-main">
+    <div id="designerRestore"></div>
+    <header id="studioHeader">
+      <h1 id='studioTitle'>Approval Studio</h1>
+      <section id="flowSelector">
+        <label for="type"><strong>Approval flow</strong></label>
+        <select id="type" class="form-select"></select>
+      </section>
+    </header>
+    <div id="policyTabs" class="nav nav-tabs" role="tablist" aria-label="Approval policies" hidden>
+      <button class="nav-link" role="tab" id="versionsTab" aria-controls="policyVersions">Rule versions</button>
+      <button class="nav-link" role="tab" id="designerTab" aria-controls="policyDesigner">Policy designer</button>
+    </div>
+    <section id="policyVersions" role="tabpanel" aria-labelledby="versionsTab">
+      <div id="versionsFlow"></div>
+      <div class="policy-toolbar">
+        <label class="policy-search"><input type="search" class="form-control" id="policySearch" placeholder="Search rules" aria-label="Search rules"></label>
+        <select id="policyStatus" class="form-select" aria-label="Filter by status">
+          <option value="active">Active policies</option>
+          <option value="all">All statuses</option>
+          <option>Draft</option><option>Published</option><option>Superseded</option><option>Retired</option>
+        </select>
+        <details id="checkerSettings">
+          <summary title="Checker settings" aria-label="Checker settings"></summary>
+          <label>Checker <input class="form-control" id="checker" value="checker"></label>
+        </details>
+        <button id="newRule" class="btn btn-primary">New rule</button>
+      </div>
+      <p class="visually-hidden" id="rulesScope" role="status"></p>
       <div id="rules"></div>
+      <dialog id="policyDialog" aria-labelledby="policyDialogTitle">
+        <div class="policy-dialog-header">
+          <h2 id="policyDialogTitle"></h2>
+          <button type="button" class="btn-close" aria-label="Close"></button>
+        </div>
+        <div id="policyDialogBody"></div>
+      </dialog>
     </section>
-    <section>
-      <h2>Approval simulator</h2>
-      <label>Configuration <select id="simulationDraft"><option value="">Published</option></select></label><p id="simulationScope"></p>
-      <div id="context"></div>
-      <label>Find signers <input id="signerSearch" type="search" placeholder="Search by name"></label><div id="signers" aria-label="Available signers"></div>
-      <button id="simulate">Evaluate</button>
-      <p><output id="decision" aria-live="polite"></output></p>
-      <div id="policySelection" aria-live="polite"></div>
-      <details id="resultDetails" hidden>
-        <summary>Result details</summary>
-        <pre id="result"></pre>
-      </details>
+    <section id="simulationSetup" class="simulation-area">
+      <div class="sim-heading">
+        <h2 id="simulationTitle">Approval simulator</h2>
+        <div class="btn-group" id="simulationModes" role="group" aria-label="Request storage">
+          <button class="btn btn-outline-primary" id="simulationMode" aria-pressed="true">Simulation</button>
+          <button class="btn btn-outline-primary" id="savedRequests" aria-pressed="false">Saved requests</button>
+        </div>
+      </div>
+      <div class="card sim-card" id="simulationInputs">
+        <div class="sim-heading">
+          <h3 id="schemaInputsTitle">Input data</h3>
+          <label id="simConfig">Configuration <select class="form-select" id="simulationDraft"><option value="">Published</option></select></label>
+        </div>
+        <p id="simulationScope" class="sim-help"></p>
+        <div id="context" class="sim-fields"></div>
+        <div id="requestMetadata" hidden>
+          <h3 id="resourceHeading">Resource metadata</h3>
+          <div class="sim-fields">
+            <label>Resource ID
+              <input class="form-control" id="requestResource" required value="demo-payment" aria-describedby="resourceHint">
+              <small id="resourceHint" class="sim-help">For a payment approval, enter the payment ID.</small>
+            </label>
+            <label>Resource version
+              <input class="form-control" id="requestResourceVersion" required value="1" aria-describedby="resourceVersionHint">
+              <small id="resourceVersionHint" class="sim-help">Enter the revision being approved, for example 1 for the original payment or 2 after an edit.</small>
+            </label>
+            <label id="requestInitiator">Started by <input class="form-control" id="requestActor" value="John" required></label>
+          </div>
+          <div id="requestLookup" hidden>
+            <div class="sim-row request-lookup">
+              <label>Request ID <input class="form-control" id="requestId" placeholder="Enter a saved request ID" aria-describedby="requestHint"></label>
+              <button class="btn btn-outline-secondary" id="loadRequest">Reload request</button>
+              <button class="btn btn-outline-secondary" id="replayHistory">Verify historical replay</button>
+            </div>
+            <small id="requestHint" class="sim-help">Leave blank for a new request. The server assigns this ID to saved requests for reload and replay. A separate command ID prevents duplicate commands.</small>
+          </div>
+        </div>
+        <div id="simulationStart">
+          <button class="btn btn-primary" id="startSimulation">Start simulation</button>
+          <button class="btn btn-primary" id="startRequest" hidden>Start approval request</button>
+          <p class="sim-help" id="startHelp"></p>
+        </div>
+        <div id="simulationError" role="alert"></div>
+        <button id="retryPreview" class="btn btn-link" hidden>Check policies again</button>
+      </div>
+      <div id="simpleRun" class="card sim-card" hidden>
+        <div class="sim-heading">
+          <h3 id="combinationHeading">Evaluate signatures</h3>
+          <button class="btn btn-link" id="editSimple">Edit inputs</button>
+        </div>
+        <div class="sim-row">
+          <div>
+            <label for="signerPicker-input">Signers</label>
+            <div id="signerPicker"></div>
+          </div>
+          <button class="btn btn-primary" id="simulate">Evaluate</button>
+        </div>
+        <output id="decision" aria-live="polite"></output>
+        <div id="policySelection" aria-live="polite"></div>
+        <details id="resultDetails" hidden>
+          <summary>Result details</summary>
+          <pre id="result"></pre>
+        </details>
+      </div>
     </section>
-    <section>
-      <h2>Approval Policy Designer</h2>
+    <section id="policyDesigner" role="tabpanel" aria-labelledby="designerTab">
+      <div class="designer-heading">
+        <h2>Approval Policy Designer</h2>
+        <div id="designerFlow"></div>
+        <button class="btn btn-outline-primary" id="designerNewRule">New rule</button>
+      </div>
+      <div id="policyFields">
       <h3>1 · Policy identity</h3>
-      <label>Policy name <input id="name"></label>
-      <label>Priority <input id="priority" type="number" value="0"></label>
-      <label>Maker <input id="maker" value="maker"></label>
-      <h3>2 · When? — Matching criteria (AND)</h3>
+      <div class="policy-identity">
+        <label>Policy name <input class="form-control" id="name"></label>
+        <label>Priority <input class="form-control" id="priority" type="number" value="0"></label>
+        <label>Maker <input class="form-control" id="maker" value="maker"></label>
+      </div>
+      <h3 id="entryTitle">2 · When? — Matching criteria (AND)</h3>
+      <button id="useBoolean" hidden>Use Boolean Entry</button>
+      <button id="useFlat" hidden>Use flat criteria</button>
+      <div id="entryEditor"></div>
       <div id="criteria"></div>
       <button id="addCriterion">Add criterion</button>
       <h3>3 · Who &amp; in which order?</h3>
       <div class="policy-modes"><button id="simplePolicyMode" aria-pressed="true">Combination rule · unordered</button><button id="designPolicyWorkflow" aria-pressed="false">Workflow · ordered or parallel</button></div>
-      <div id="simplePolicyPanel"><p>Define who must sign, without an imposed order.</p><div id="tree"></div><button id="saveRule">Save draft</button><details><summary>Definition preview</summary><pre id="preview"></pre></details></div>
-      <button id="expandDesigner" hidden aria-pressed="false">Expand designer</button><div id="directWorkflowHost"></div>
-      <button id="newRule">New rule</button>
+      <div id="simplePolicyPanel"><p>Define who must sign, without an imposed order.</p>
+        <p id="attachmentNotice" role="status" hidden>The source version has an attached workflow. Saving copies the combination rule only. Use <strong>Configure order</strong> on the new draft to attach its workflow before publishing.</p><div id="tree"></div><button id="saveRule">Save draft</button><span id="savedCombination" role="status"></span><details><summary>Definition preview</summary><pre id="preview"></pre></details></div>
+      </div>
+      <div id="workflowStages" hidden>
+        <div class="workflow-bar">
+          <nav aria-label="Workflow steps">
+            <button id="workflowDesign" aria-current="step"><span>1</span> Design</button>
+            <button id="workflowValidate"><span>2</span> Validate</button>
+            <button id="workflowSave"><span>3</span> Save draft</button>
+          </nav>
+        </div>
+        <div id="workflowEdit">
+          <div class="workflow-settings">
+            <label>Minimum distinct signatures <input id="workflowMinimum" type="number" min="0" step="1" value="1" required></label>
+            <button id="addGuard" hidden>Add In-Flow condition</button>
+          </div>
+          <div id="guardBox" hidden>
+            <p>Run the workflow when this condition matches. No match stops execution with an error.</p>
+            <div id="guardEditor"></div>
+            <button id="removeGuard">Remove In-Flow condition</button>
+          </div>
+          <div id="directWorkflowHost"></div>
+          <div id="advancedWorkflow" hidden><div id="branchEditors"></div></div>
+          <div class="workflow-buttons"><button class="workflow-next" id="toValidation">Continue to validation →</button></div>
+        </div>
+        <div id="workflowReview" hidden>
+          <div class="workflow-review-head">
+            <div><strong id="reviewName"></strong><p id="reviewScope"></p><p id="reviewEntry"></p></div>
+            <span>Read-only</span>
+          </div>
+          <div class="workflow-review-grid">
+            <div class="policy-canvas" id="reviewTree" aria-label="Workflow overview"></div>
+            <div class="review-tools">
+              <div id="workflowInspection">
+                <h3>Validate the workflow</h3>
+                <p id="routeStatus" role="status"></p>
+                <button id="checkWorkflow">Validate workflow</button>
+                <div id="routeSample">
+                  <label>Preview context (JSON object)<textarea id="routeContext" rows="3" placeholder="{}" spellcheck="false" aria-describedby="contextHint"></textarea></label>
+                  <p class="muted" id="contextHint"></p>
+                  <button id="previewRoute">Preview route</button>
+                  <p class="muted">Preview the initial route without creating requests or signatures.</p>
+                </div>
+                <div id="routeResults" aria-live="polite"></div>
+              </div>
+              <div id="savePanel" hidden>
+                <h3>Review and save</h3>
+                <p id="reviewCheck"></p>
+                <p id="reviewIssue" role="alert"></p>
+                <p>Saving creates a draft version. A separate checker publishes it from Rule versions.</p>
+                <button id="savePlan">Save workflow draft</button>
+                <p id="planSaved" role="status"></p>
+              </div>
+              <div class="workflow-buttons">
+                <button id="backToDesign">← Back to design</button>
+                <button class="workflow-next" id="toSave">Review draft →</button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
     </section>
     <section>
       <details id="legacyWorkflowDetails"><summary>Legacy workflow compatibility</summary><h2>Legacy workflow attachment</h2>
       <p id="legacyWorkflowHelp">Legacy draft workflow attachment. For new policies, use the Policy Designer.</p>
       <label id="legacyWorkflowPicker">Draft policy <select id="workflowDraft"></select></label><div id="workflowEditor">
       <div class="workflow-workspace">
-        <aside class="studio-panel"><h3>Add step</h3><div id="studioPalette"></div><p class="muted">Select a composite node to add a child. Drag a block onto a composite to insert it.</p></aside>
-        <div class="studio-canvas"><div class="endpoint">Start</div><div class="connector">↓</div><div id="workflowTree"></div><div class="connector">↓</div><div class="endpoint">Approve</div></div>
+        <aside class="studio-panel"><h3>Add step</h3><div id="studioPalette"></div><p id="paletteHelp" class="muted">Select a composite node to add a child. Drag a block onto a composite to insert it.</p></aside>
+        <div class="studio-canvas"><div class="endpoint">Start</div><div class="connector">↓</div><div id="workflowTree"></div><div class="connector">↓</div><div id="workflowEnd" class="endpoint">Approve</div></div>
         <aside class="studio-panel"><h3>Properties</h3><div id="studioProperties"><p class="muted">Select a draft policy to configure its workflow.</p></div></aside>
       </div>
       <p id="workflowFeedback" class="workflow-feedback" role="status"></p><button id="saveWorkflow">Attach workflow to draft</button>
       <details><summary>Definition preview</summary><pre id="workflowPreview"></pre></details></div></details>
     </section>
-    <section>
-      <h2>Approval request simulator</h2>
-      <p>Uses the context above and published policies. Requests are persisted in the demo database; no real transaction is executed.</p>
-      <label>Resource ID <input id="requestResource" value="demo-payment"></label>
-      <label>Resource version <input id="requestResourceVersion" value="1"></label>
-      <label>Actor <input id="requestActor" value="John"></label>
-      <button id="startRequest">Start approval request</button>
-      <label>Request ID <input id="requestId"></label>
-      <button id="loadRequest">Reload request</button>
-      <p><output id="requestStatus" aria-live="polite"></output></p>
-      <div class="request-workspace"><div><h3>Workflow progress</h3><div id="requestSteps"></div></div><aside class="studio-panel"><h3>Audit history</h3><div id="requestHistory"></div></aside></div>
-      <label>Action <select id="requestAction"><option>sign</option><option>reject</option><option>cancel</option><option>expire</option></select></label>
-      <label>Step <select id="requestStep"></select></label>
-      <button id="applyRequest">Submit command</button>
-      
+    <section id="requestRun" class="simulation-area" hidden>
+      <div class="card sim-card">
+        <div class="sim-heading">
+          <h3 id="commandHeading" tabindex="-1">Request commands</h3>
+          <output id="requestStatus" aria-live="polite"></output>
+          <button class="btn btn-link" id="editRequest">Edit inputs</button>
+        </div>
+        <div id="requestBasis" hidden></div>
+        <div class="sim-fields" id="targetFields">
+          <div>
+            <label for="requestSigner-input">Signer</label>
+            <div id="requestSigner"></div>
+          </div>
+          <label>Step <select class="form-select" id="requestStep"></select></label>
+        </div>
+        <p id="stepImpact" class="sim-help" aria-live="polite"></p>
+        <div class="sim-row" id="commandActions">
+          <label>Action <select class="form-select" id="requestAction"><option>sign</option><option>reject</option><option>cancel</option><option>expire</option></select></label>
+          <button class="btn btn-primary" id="applyRequest">Submit command</button>
+        </div>
+        <div id="commandError" role="alert"></div>
+      </div>
+      <div class="request-workspace">
+        <div class="card sim-card">
+          <h3 id="progressHeading">Workflow progress</h3>
+          <div id="requestSteps"></div>
+        </div>
+        <aside class="card sim-card">
+          <h3 id="auditHeading">Audit history</h3>
+          <div id="requestHistory"></div>
+        </aside>
+      </div>
+      <div id="requestEvidence" hidden></div>
+      <div class="sim-row">
+        <button class="btn btn-outline-primary" id="compareSimulation" hidden>Compare with published</button>
+        <button class="btn btn-outline-primary" id="reviewSimulation" hidden>Review as test case</button>
+      </div>
+      <div id="requestComparison" role="status"></div>
+      <div id="requestTimeline" class="card sim-card" hidden></div>
     </section>
-    <section>
-      <h2>Schemas and fields</h2>
-      <div id="schemaList"></div><button id="newSchema">New schema</button><hr><h3>Schema editor</h3><div id="schemaFields"></div><details><summary>Advanced JSON</summary><textarea id="schema"></textarea></details>
-      <button id="saveSchema">Register schema version</button>
+    <section id="schemaWorkspace">
+      <div class="schema-heading">
+        <h2>Schemas and fields</h2>
+        <button id="newSchema" class="btn btn-outline-primary">New schema</button>
+      </div>
+      <div id="schemaList"></div>
+      <div class="card schema-authoring">
+        <h3>Schema editor</h3>
+        <div id="schemaFields"></div>
+        <div class="schema-footer">
+          <details class="schema-advanced"><summary>Advanced JSON</summary><textarea id="schema" class="form-control" aria-label="Schema JSON" spellcheck="false"></textarea></details>
+          <div class="schema-actions">
+            <button type="button" id="cancelSchema" class="btn btn-outline-secondary" disabled>Cancel all changes</button>
+            <button id="saveSchema" class="btn btn-primary">Save schema</button>
+          </div>
+        </div>
+      </div>
     </section>
     <section>
       <h2>Corporate groups</h2>
@@ -208,8 +420,8 @@
     </section>
     <section>
       <h2>Business regression test manager</h2>
-      <p>Encode context and signatories in the simulator above, then save an expected decision. Tests never execute real transactions.</p>
       <label>Suite <input id="testSuite" value="Regression"></label>
+      <p>Encode context and signatories in the simulator above, then save an expected decision. Tests never execute real transactions.</p>
       <label>Case name <input id="testName"></label>
       <label>Expected decision <select id="testExpected"><option value="true">Approved</option><option value="false">Not approved</option></select></label>
       <label>Test mode <select id="testMode"><option value="combination">Combination rule</option><option value="workflow">Workflow</option></select></label><div id="testWorkflowEditor" hidden><p>Add actions in execution order and specify the expected outcome for each.</p><div id="testActions"></div><button id="addTestAction">Add action</button></div><button id="saveTest">Save test case</button>
@@ -223,6 +435,15 @@
       <div id="businessTestResults" aria-live="polite"></div><details><summary>Technical result details</summary><pre id="testResults"></pre></details>
       <h3>Execution history</h3>
       <div id="testHistory"></div>
+    </section>
+    <section hidden id="reusableCriteria">
+      <h2>Reusable Criteria</h2>
+      <p id="criteriaAvailability" role="status"></p>
+      <div id="criteriaSetup"></div>
+      <button id="newCriteria" hidden>New definition</button>
+      <div id="criteriaDraft"></div>
+      <h3>Versions</h3>
+      <div id="criteriaCatalogue"></div>
     </section>
     <pre id="message" role="status"></pre>
     <script>
@@ -263,20 +484,78 @@
       function button(parent, label, fn) {
         let e = el('button', label, parent);
         e.onclick = fn;
+        const permission={Publish:'PublishPolicy','Withdraw draft':'RetirePolicy','Retire policy':'RetirePolicy','Load as new version':'EditPolicy','Edit group':'ManageGroup','Run case':'RunTests'}[label];
+        if(permission&&authenticatedSession&&!allows(permission))e.disabled=true;
         return e
       }
 
-      async function api(path, method = 'GET', body) {
+      // Studio uses a server-managed OIDC session. Demo mode is reported
+      // by the server, not chosen from browser input.
+      let authenticatedSession;
+      async function initAuthentication(){
+        const response=await fetch('/auth/session',{credentials:'same-origin',cache:'no-store'});
+        if(response.ok){
+          const session=await response.json();
+          if(session.mode==='Demo') return authenticatedSession=session;
+          const panel=document.createElement('div');panel.setAttribute('role','region');panel.setAttribute('aria-label','Authenticated tenant');
+          panel.className='tenant-bar';
+          document.body.prepend(panel);
+          const title=document.createElement('strong');title.textContent='Authenticated workspace ';panel.append(title);
+          const label=document.createElement('label');label.textContent='Tenant ';panel.append(label);
+          const picker=document.createElement('select');label.append(picker);
+          const none=document.createElement('option');none.value='';none.textContent='Select a tenant';picker.append(none);
+          for(const tenant of session.tenants){const option=document.createElement('option');option.value=tenant.id;option.textContent=tenant.name;picker.append(option);}
+          const saved=sessionStorage.getItem('approvalTenant');
+          session.tenant=session.tenants.find(t=>t.id===saved)||null;
+          picker.value=session.tenant?.id||'';
+          $('studioMode').textContent = 'Secure workspace';
+          $('studioMode').removeAttribute('title');
+          picker.onchange=()=>{if(!criteriaStudio.leaveTenant()){picker.value=session.tenant?.id||'';return;}sessionStorage.setItem('approvalTenant',picker.value);location.reload();};
+          const signout=document.createElement('button');signout.textContent='Sign out';signout.onclick=async()=>{
+            if(!criteriaStudio.leaveTenant())return;
+            const result=await fetch('/auth/logout',{method:'POST',headers:{'X-Approval-CSRF':session.csrf},credentials:'same-origin'});
+            if(result.ok){sessionStorage.removeItem('approvalTenant');location.reload();}
+          };panel.append(signout);
+          for(const id of ['maker','checker','requestActor']){const field=document.getElementById(id);if(field){field.value=session.principalId;field.readOnly=true;}}
+          authenticatedSession=session;
+          const required={saveSchema:'ManageSchema',newSchema:'ManageSchema',saveGroup:'ManageGroup',saveRule:'EditPolicy',
+            newRule:'EditPolicy',designerNewRule:'EditPolicy',designerTab:'EditPolicy',saveWorkflow:'EditPolicy',designPolicyWorkflow:'EditPolicy',simulate:'Simulate',
+            startRequest:'StartRequest',loadRequest:'ReadRequest',saveTest:'ManageTests',refreshTests:'ReadTests',runSuite:'RunTests',runAllTests:'RunTests'};
+          for(const [id,permission] of Object.entries(required)){const control=document.getElementById(id);if(control&&!allows(permission))control.disabled=true;}
+          const scenarios=document.getElementById('runWorkflowCases');if(scenarios){scenarios.disabled=true;scenarios.title='Built-in persistent scenarios are restricted to the isolated demo host.';}
+          if(!session.tenant){const help=document.createElement('span');help.textContent=' Select a tenant to continue.';panel.append(help);}
+          return session;
+        }
+        $('studioMode').textContent = 'Secure workspace';
+        $('studioMode').removeAttribute('title');
+        const panel=document.createElement('div');panel.setAttribute('role','status');
+        panel.style.cssText='padding:12px;background:#eef3f8;color:#182a3a;position:sticky;top:0;z-index:20';
+        const login=document.createElement('a');login.href='/auth/login';login.textContent='Sign in to Approval Studio';panel.append(login);document.body.prepend(panel);
+        return authenticatedSession={mode:'Secure',tenant:null};
+      }
+      function allows(permission){return authenticatedSession?.mode==='Demo'||!!authenticatedSession?.tenant?.permissions.includes(permission);}
+      const authReady=initAuthentication();
+      async function api(path, method = 'GET', body, raw = {}) {
+        const security=await authReady;
+        if(security.mode!=='Demo'&&!security.tenant)throw Error('Sign in and select a tenant.');
+        const securityHeaders=security.mode==='Demo'?{}:{'X-Approval-Tenant':security.tenant.id,'X-Approval-CSRF':security.csrf};
+        let payload = body === undefined ? undefined : JSON.stringify(body);
+        for(const [key,text] of Object.entries(raw)){
+          JSON.parse(text);
+          payload = payload.slice(0,-1) + ',' + JSON.stringify(key) + ':' + text + '}';
+        }
         let r = await fetch('/api/' + path, {
           method,
           headers: {
-            'Content-Type': 'application/json'
+            'Content-Type': 'application/json',...securityHeaders
           },
-          body: body === undefined ? undefined : JSON.stringify(body)
+          body: payload
         });
         let t = await r.text();
         if (!r.ok) { const error = Error(t); error.status = r.status; throw error; }
-        return t ? JSON.parse(t) : null
+        const precise = path.startsWith('criteria') || path === 'workflows/inspect' ||
+          path === 'approval-simulations' || path.startsWith('approval-requests');
+        return t ? (precise ? exactJson(t) : JSON.parse(t)) : null
       }
 
       function current() {
@@ -287,7 +566,7 @@
         return {
           name: $('name').value,
           priority: Number($('priority').value),
-          criteria: criteria.map(c => ({
+          criteria: criteriaStudio.entry ? [] : criteria.map(c => ({
             key: c.key,
             op: c.op,
             values: c.values
@@ -297,7 +576,9 @@
       }
 
       function preview() {
-        $('preview').textContent = JSON.stringify(policy(), null, 2)
+        const value = policy();
+        $('preview').textContent = JSON.stringify(criteriaStudio.entry ?
+          {policy:value, entry:criteriaStudio.entry.model} : value, null, 2)
       }
 
       function typed(f, v) {
@@ -305,6 +586,7 @@
       }
 
       function renderCriteria() {
+        if(!current()||criteriaStudio.entry){$('criteria').replaceChildren();return;}
         for (let f of current().fields.filter(f => f.requiredInRule)) if (!criteria.some(c => c.key === f.key)) criteria.push({
           key: f.key,
           op: f.operators.includes('BETWEEN') ? 'BETWEEN' : f.operators[0],
@@ -330,24 +612,19 @@
             c.values = [];
             renderCriteria()
           });
-          let count = c.op === 'BETWEEN' ? 2 : 1;
-          const numericRange=c.op==='BETWEEN'&&f.kind==='number';
-          const unbounded=numericRange&&c.values.length===1;
-          if(numericRange&&c.values.length===0)c.values=[0,0];
-          for (let i = 0; i < count; i++) {
+          const count = c.op === 'BETWEEN' ? 2 : 1;
+          const numericRange = c.op === 'BETWEEN' && f.kind === 'number';
+          if (numericRange) {
+            if (!c.values.length) c.values = [0,0];
+            renderNumericRange(row, c, text => text.trim() && Number.isFinite(Number(text)) ? Number(text) : null, preview);
+          }
+          for (let i = 0; !numericRange && i < count; i++) {
             if (c.op === 'IN') {
               input(row, c.values.join(','), v => {
                 c.values = v.split(',').map(x => typed(f, x.trim()));
                 preview()
               });
               break
-            }
-            if(numericRange&&i===1){
-              if(unbounded){const bound=input(row,'∞',()=>{});bound.disabled=true;}
-              else input(row,c.values[1],v=>{c.values[1]=Number(v);preview();},'number');
-              const toggle=button(row,'∞',()=>{if(unbounded)c.values.push(c.values[0]);else c.values=c.values.slice(0,1);renderCriteria();});
-              toggle.setAttribute('aria-label','Unlimited upper bound');toggle.setAttribute('aria-pressed',String(unbounded));
-              continue;
             }
             let opts = f.kind === 'boolean' ? ['true', 'false'] : f.options;
             if (opts.length) {
@@ -378,7 +655,7 @@
           if(v==='AND'||v==='OR')n.children=[defaultWorkflowRequirement()];
           else {n.target=v==='USER'?Object.values(groups).flat()[0]:Object.keys(groups)[0];if(v==='N_OF')n.n=1;}
           redraw();
-        });
+        }).setAttribute('aria-label','Signature rule');
         if(remove)button(row,removeLabel,remove);
         if(n.type==='AND'||n.type==='OR'){
           n.children??=[];
@@ -386,13 +663,16 @@
           button(row,addLabel,()=>{n.children.push(defaultWorkflowRequirement());redraw();});
         }else{
           const options=n.type==='USER'?[...new Set(Object.values(groups).flat())]:Object.keys(groups);
-          select(row,options,n.target,v=>{n.target=v;changed();});
+          select(row,options,n.target,v=>{n.target=v;changed();})
+            .setAttribute('aria-label',n.type==='USER'?'Signer':'Signer group');
           if(n.type==='N_OF'){
             const control=input(row,n.n,v=>{n.n=Number(v);},'number');
+            control.setAttribute('aria-label','Required signatures');
             control.onchange=changed;
           }
         }
       }
+      $('tree').addEventListener('input',preview);
       function renderTree(){
         const host=$('tree');host.replaceChildren();
         renderSignatureCombination(root,host,{redraw:renderTree,changed:preview,addLabel:'Add child',removeLabel:'Remove'});
@@ -401,123 +681,61 @@
 
       function renderContext() {
         const schema = current();
+        if(!schema){$('context').replaceChildren();return;}
         const draftControl=$('simulationDraft'), previous=draftControl.value;
         draftControl.replaceChildren();
         el('option','Published',draftControl).value='';
         for(const r of ruleRows.filter(r=>r.status==='Draft'&&r.code===schema.code&&r.schemaVersion===schema.version))
           el('option',JSON.parse(r.json).name+' · Draft v'+r.version,draftControl).value=r.id+'/'+r.version;
         draftControl.value=[...draftControl.options].some(o=>o.value===previous)?previous:'';
-        updateSimulationScope();
-        simulationRequest++;
-        clearDecision();
+        simulator.configure();
         let host = $('context');
         host.replaceChildren();
         for (let f of schema.fields) {
-          let row = el('label', f.label +(f.requiredInContext ? ' (required) ' : ' (optional) '), host);
-          let opts = f.kind === 'boolean' ? ['true', 'false'] : f.options;
-          let e = opts.length ? select(row, opts, opts[0], () => {}) : input(row, '', () => {}, f.kind === 'number' ? 'number' : 'text');
+          const row = el('label', f.label, host);
+          el('span', f.requiredInContext ? 'Required' : 'Optional', row).className='sim-field-hint';
+          const opts = f.kind === 'boolean' ? ['true','false'] : f.options;
+          const e = opts.length ? select(row, opts, opts[0], () => {}) : input(row, '', () => {}, f.kind === 'number' ? 'number' : 'text');
+          e.className = opts.length ? 'form-select' : 'form-control';
+          if(e.type==='number') e.step='any';
           e.dataset.key = f.key;
-          e.required = !!f.requiredInContext
+          e.required = !!f.requiredInContext;
         }
-        $('signerSearch').value='';
-        let s = $('signers');
-        s.replaceChildren();
-        for (let u of new Set(Object.values(groups).flat())) {
-          let l = el('label', null, s), i = el('input', null, l);
-          i.type = 'checkbox';
-          i.value = u;
-          el('span', u, l)
-        }
+        simulator.suggestMode();
       }
 
       function simulationDraft(){
         const [draftId,version]=$('simulationDraft').value.split('/');
         return draftId?{draftId,draftVersion:Number(version)}:{};
       }
-      function updateSimulationScope(){
-        $('simulationScope').textContent=($('simulationDraft').value?'Draft substitution — no publication':'Published rules')+' for '+current().code+' v'+current().version;
-      }
-      $('simulationDraft').onchange=()=>{simulationRequest++;clearDecision();updateSimulationScope();};
-      $('signerSearch').oninput=()=>{const q=$('signerSearch').value.trim().toLowerCase();for(const label of $('signers').children)label.hidden=!label.textContent.toLowerCase().includes(q);};
+      $('simulationDraft').onchange=()=>{
+        clearScenario();
+        simulator.configure();
+        simulator.suggestMode();
+      };
 
-      $('showInactivePolicies').onchange=renderRules;
       function criterionDisplay(operator,values){
         const op=String(operator).toUpperCase(),v=values||[];
-        if(op==='BETWEEN')return 'BETWEEN '+String(v[0]??'—')+' and '+(v.length===1?'∞':String(v[1]??'—'));
-        return op+' '+v.map(String).join(', ');
+        if(op==='BETWEEN')return 'BETWEEN '+contextText(v[0]??'—')+' and '+(v.length===1?'∞':contextText(v[1]??'—'));
+        return op+' '+v.map(contextText).join(', ');
       }
       function renderRules() {
-        const code = current().code;
-        const host = $('rules');
-        const rows = ruleRows.filter(rule => rule.code === code && ($('showInactivePolicies').checked || !['Retired','Superseded'].includes(rule.status)));
-        $('rulesScope').textContent = code + ' · all schema versions · '+($('showInactivePolicies').checked?'all statuses':'active policies');
-        host.replaceChildren();
-        if (!rows.length) el('p', 'No rules for this flow.', host);
-        for (const r of rows) {
-          const p = JSON.parse(r.json);
-          const line = el('div', p.name + ' v' + r.version + ' — ', host);
-          const badge=el('span',r.status,line);badge.className='policy-status';badge.dataset.status=r.status;
-          el('span',' · schema v'+r.schemaVersion+' ',line);
-          const summary=el('details',null,line);
-          el('summary','View policy details',summary);
-          el('p','Priority: '+p.priority+' · '+(p.expression?'Combination Rule':'Workflow'),summary);
-          el('strong','When — application conditions',summary);
-          const schema=schemas.find(x=>x.code===r.code&&x.version===r.schemaVersion);
-          if(!(p.criteria||[]).length)el('p','All contexts for this schema',summary);
-          for(const c of p.criteria||[]){
-            const field=schema?.fields.find(f=>f.key===c.key);
-            el('p',(field?.label||c.key)+' '+criterionDisplay(c.op,c.values),summary);
-          }
-          el('strong','Who & Order — signature requirements',summary);
-          if(p.expression)signatureDiagram(p.expression,summary,groups);
-          if(r.workflow?.length){
-            const draw=(n,parent)=>{
-              const card=el('div',null,parent);card.className='node';
-              el('strong',n.type==='Approval'?'Approval · '+n.id:n.type,card);
-              if(n.type==='Approval'){
-                if(n.requirement)signatureDiagram(n.requirement,card,groups);
-                else el('p','Legacy expression reference: '+(n.expressionPath||'root'),card);
-              }else for(const child of r.workflow.filter(c=>c.parentId===n.id).sort((a,b)=>a.position-b.position))draw(child,card);
-            };
-            for(const n of r.workflow.filter(n=>n.parentId==null))draw(n,summary);
-          }
-          button(line, 'Load as new version', () => {
-            editing = r.id;
-            $('type').value = schemas.findIndex(s => s.code === r.code && s.version === r.schemaVersion);
-            $('name').value = p.name;
-            $('priority').value = p.priority;
-            criteria = p.criteria;
-            root = p.expression || defaultWorkflowRequirement();
-            directWorkflowPolicy=null;setPolicyMode(false);
-            renderCriteria();
-            renderTree();
-            if(!p.expression && r.workflow?.length){
-              directWorkflowPolicy={};
-              const build=n=>({id:n.id,type:n.type,requirement:n.requirement,children:n.type==='Approval'?undefined:r.workflow.filter(c=>c.parentId===n.id).sort((a,b)=>a.position-b.position).map(build)});
-              workflowRoot=build(r.workflow.find(n=>n.parentId==null));
-              workflowCounter=Math.max(0,...r.workflow.map(n=>Number(n.id.match(/^step-(\d+)$/)?.[1]||0)));
-              studioSelected=workflowRoot.id;setPolicyMode(true);renderWorkflow();
-            }
-            renderContext();
-            $('name').focus();
-          });
-          if (['Draft','Published'].includes(r.status)) button(line,r.status==='Draft'?'Withdraw draft':'Retire policy',()=>run(async()=>{
-            if(!confirm('Withdraw '+p.name+' v'+r.version+'? Historical records will be retained.'))return;
-            await api('rules/'+r.id+'/'+r.version+'/retire','POST',{name:$('maker').value});
-            await refresh();
-          }));
-          if (r.status === 'Draft') button(line, 'Publish', () => run(async() => {
-            await api('rules/' + r.id + '/' + r.version + '/publish', 'POST', {
-              name: $('checker').value
-            });
-            await refresh()
-          }))
-        }
+        policyBrowser.render();
       }
 
+      // A saved request can load faster than the schema and rule lists on a cold host.
+      // Keep requests disabled until their context can be rendered without a later reset.
+      let pendingConfiguration = 0;
       async function refresh() {
+        pendingConfiguration++;
+        clearScenario();
+        try { await refreshConfiguration(); }
+        finally { pendingConfiguration--; requestControls(); }
+      }
+      async function refreshConfiguration() {
         const previous = current();
-        [schemas, groups, ruleRows] = await Promise.all([api('schemas'), api('groups'), api('rules')]);
+        await authReady;
+        [schemas, groups, ruleRows] = await Promise.all([allows('ReadSchema')?api('schemas'):[], allows('ReadGroup')?api('groups'):{}, allows('ReadPolicy')?api('rules'):[]]);
         $('type').replaceChildren();
         schemas.forEach((schema, index) => {
           const option = el('option', schema.code + ' v' + schema.version, $('type'));
@@ -525,6 +743,7 @@
         });
         const selected = schemas.findIndex(schema => schema.code === previous?.code && schema.version === previous.version);
         $('type').value = Math.max(selected, 0);
+        await criteriaStudio.connect();
         $('groups').textContent = JSON.stringify(groups);
         const cards=$('groupCards');cards.replaceChildren();
         for(const [name,members] of Object.entries(groups)){
@@ -535,6 +754,7 @@
           button(card,'Edit group',()=>{$('groupName').value=name;$('members').value=members.join(', ');$('members').focus();});
         }
         renderRules();
+        criteriaStudio.designer?.invalidate();
         refreshWorkflowDrafts();
         renderCriteria();
         renderTree();
@@ -544,88 +764,17 @@
 
       async function run(fn) {
         $('message').textContent = 'Processing…';
+        $('message').dataset.state = 'pending';
         try {
           await fn();
+          $('message').dataset.state = 'ok';
           $('message').textContent = 'OK'
         } catch (e) {
+          $('message').dataset.state = 'error';
           $('message').textContent = e.message
         }
       }
-      $('schema').value = JSON.stringify({
-        code: 'NEW_USE_CASE',
-        version: 1,
-        fields: [{
-          key: 'category',
-          label: 'Category',
-          kind: 'string',
-          operators: ['EQ', 'IN'],
-          options: ['A', 'B'],
-          requiredInContext: true,
-          requiredInRule: false
-        }]
-      }, null, 2);
-      let schemaEditing=false;
-      function renderSchemaList(){
-        const host=$('schemaList');host.replaceChildren();
-        for(const schema of schemas){
-          const card=el('div',null,host);card.className='node';
-          el('strong',schema.code+' · v'+schema.version,card);
-          button(card,'Edit',()=>{
-            schemaEditing=true;$('schema').value=JSON.stringify(schema,null,2);renderSchemaFields();$('schemaFields').scrollIntoView({block:'start'});
-          });
-          button(card,'Edit as new version',()=>{
-            schemaEditing=false;
-            const draft=JSON.parse(JSON.stringify(schema));
-            draft.version=Math.max(...schemas.filter(x=>x.code===schema.code).map(x=>x.version))+1;
-            $('schema').value=JSON.stringify(draft,null,2);renderSchemaFields();
-          });
-          for(const f of schema.fields)el('p',f.key+' · '+f.kind+' · '+f.operators.join(', ')+((f.options||[]).length?' · options: '+f.options.join(', '):'')+(f.requiredInContext?' · required context':'')+(f.requiredInRule?' · required criterion':''),card);
-        }
-      }
-      function renderSchemaFields(){
-        const draft=JSON.parse($('schema').value),host=$('schemaFields');host.replaceChildren();
-        const sync=()=>{$('schema').value=JSON.stringify(draft,null,2);};
-        const field=(parent,label,value,change,type='text')=>{const l=el('label',label,parent);const control=input(l,value,v=>{change(v);sync();},type);control.setAttribute('aria-label',label);return control;};
-        field(host,'Schema code',draft.code,v=>draft.code=v).disabled=schemaEditing;
-        field(host,'Version',draft.version,v=>draft.version=Number(v),'number').disabled=schemaEditing;
-        $('saveSchema').textContent=schemaEditing?'Save changes':'Save schema';
-        for(const f of draft.fields){
-          const card=el('div',null,host);card.className='node';
-          field(card,'Field key',f.key,v=>f.key=v);field(card,'Label',f.label,v=>f.label=v);
-          const allowed=k=>k==='number'?['EQ','GT','GTE','LT','LTE','BETWEEN','IN']:k==='boolean'?['EQ']:['EQ','IN'];
-          const kind=el('label','Type',card);select(kind,['string','number','boolean'],f.kind,v=>{f.kind=v;f.operators=allowed(v);f.options=[];sync();renderSchemaFields();});
-          const menu=el('details',null,card);menu.className='node';
-          const summary=el('summary','Operators: '+f.operators.join(', '),menu);
-          for(const op of new Set([...allowed(f.kind),...f.operators])){
-            const l=el('label',op,menu),c=el('input',null,l);c.type='checkbox';c.checked=f.operators.includes(op);c.setAttribute('aria-label','Operator '+op);
-            c.onchange=()=>{f.operators=c.checked?[...f.operators,op]:f.operators.filter(x=>x!==op);summary.textContent='Operators: '+f.operators.join(', ');sync();};
-          }
-          const options=el('div',null,card);el('strong','Allowed values',options);
-          for(const [i,value] of (f.options||[]).entries()){
-            const line=el('div',null,options);field(line,'Option '+(i+1),value,v=>f.options[i]=v);
-            button(line,'Remove option '+(i+1),()=>{f.options.splice(i,1);sync();renderSchemaFields();});
-          }
-          button(options,'Add option',()=>{(f.options??=[]).push('');sync();renderSchemaFields();});
-          for(const [key,label] of [['requiredInContext','Required in context'],['requiredInRule','Required in criteria']]){
-            const l=el('label',label,card),c=el('input',null,l);c.type='checkbox';c.checked=!!f[key];c.onchange=()=>{f[key]=c.checked;sync();};
-          }
-          button(card,'Remove field',()=>{draft.fields.splice(draft.fields.indexOf(f),1);sync();renderSchemaFields();});
-        }
-        button(host,'Add field',()=>{draft.fields.push({key:'',label:'',kind:'string',operators:['EQ','IN'],options:[],requiredInContext:false,requiredInRule:false});sync();renderSchemaFields();});
-      }
-      $('newSchema').onclick=()=>{ schemaEditing=false; $('schema').value=JSON.stringify({code:'',version:1,fields:[]},null,2);renderSchemaFields();$('schemaFields input').focus(); };
-      // Synchronize valid JSON while typing, not on blur: rebuilding the form
-      // during a Save click can move the button before the click is delivered.
-      $('schema').oninput=()=>{
-        try { JSON.parse($('schema').value); }
-        catch { return; }
-        renderSchemaFields();
-      };
-      renderSchemaFields();
-      $('saveSchema').onclick = () => run(async() => {
-        await api('schemas', schemaEditing?'PUT':'POST', JSON.parse($('schema').value));
-        await refresh()
-      });
+      setupSchemaEditor();
       $('saveGroup').onclick = () => run(async() => {
         const groupId = $('groupName').value.trim();
         if (!groupId) throw Error('Group ID is required.');
@@ -633,8 +782,17 @@
         await refresh()
       });
       $('type').onchange = () => {
+        if(!criteriaStudio.canReplacePolicy()||!criteriaStudio.canReplaceNamed()){
+          $('type').value=criteriaStudio.index;
+          return false;
+        }
+        clearScenario();
         directWorkflowPolicy=null;setPolicyMode(false);
+        criteriaStudio.reset();
+        run(()=>criteriaStudio.connect());
         editing = null;
+        $('attachmentNotice').hidden = true;
+        $('savedCombination').textContent = '';
         criteria = [];
         renderRules();
         renderCriteria();
@@ -650,19 +808,34 @@
         });
         renderCriteria()
       };
-      $('saveRule').onclick = () => run(async() => {
-        await api('rules', 'POST', {
-          id: editing,
-          code: current().code,
-          schemaVersion: current().version,
-          policy: policy(),
-          actor: $('maker').value
+      async function savePolicy(workflow) {
+        const revision = criteriaStudio.policyRevision, designer = criteriaStudio.designer, draft = directWorkflowPolicy;
+        const executionDocument = criteriaStudio.execution(workflow);
+        const saved = await api('rules', 'POST', {
+          id:editing, code:current().code, schemaVersion:current().version,
+          policy:policy(), actor:$('maker').value, executionDocument,
+          workflow:workflow && !executionDocument ? workflowRows() : undefined
         });
-        await refresh()
+        if (draft === directWorkflowPolicy && designer === criteriaStudio.designer) {
+          if (designer || workflow) editing = saved.id;
+          if (revision === criteriaStudio.policyRevision) criteriaStudio.policyRevision = 0;
+        }
+        policyBrowser.reveal(saved);
+        await refresh();
+        return saved;
+      }
+      $('saveRule').onclick = () => run(async () => {
+        const saved = await savePolicy();
+        $('savedCombination').textContent = 'Saved draft v' + saved.version + ' · see Rule versions.';
       });
-      $('newRule').onclick = () => {
+      $('savePlan').onclick = () => run(() => workflowSteps.save());
+      $('newRule').onclick = $('designerNewRule').onclick = () => {
+        if(!criteriaStudio.canReplacePolicy())return;
+        $('savedCombination').textContent = '';
+        criteriaStudio.reset();
         directWorkflowPolicy=null;setPolicyMode(false);
         editing = null;
+        $('attachmentNotice').hidden = true;
         criteria = [];
         root = {
           type: 'N_OF',
@@ -672,7 +845,9 @@
         $('name').value = '';
         $('priority').value = '0';
         renderCriteria();
-        renderTree()
+        renderTree();
+        policyBrowser.select('designer');
+        $('name').focus();
       };
       function showPolicySelection(host, selected, candidates, membership, explanation){
         host.replaceChildren();
@@ -692,10 +867,11 @@
             const card=el('details',null,host);card.className='node';
             el('summary',p.name+' · v'+p.version+' · priority '+p.priority+' — '+(reasons[p.reason]||p.reason),card);
             for(const c of p.criteria||[]){
-              const field=current().fields.find(f=>f.key===c.key);
+              const field=current()?.fields.find(f=>f.key===c.key);
               el('p',(c.matched?'✓ ':'✗ ')+(field?.label||c.key)+' · actual: '+JSON.stringify(c.actual)+' · expected: '+criterionDisplay(c.operator,c.expected),card);
             }
-            if(!p.criteria?.length)el('p','Applies to all contexts',card);
+            if(p.entryTrace?.length)for(const step of p.entryTrace)el('p',step.path+' → '+step.result,card);
+            else if(!p.criteria?.length)el('p','Applies to all contexts',card);
           }
         }else if(candidates){
           const others=candidates.filter(r=>!selected.some(p=>p.id===r.id&&p.version===r.version));
@@ -711,6 +887,7 @@
       function clearDecision(message = '') {
         $('policySelection').replaceChildren();
         $('decision').textContent = message;
+        delete $('decision').dataset.status;
         $('result').textContent = '';
         $('resultDetails').open = false;
         $('resultDetails').hidden = true;
@@ -722,6 +899,7 @@
         try {
           const result = await api('simulate', 'POST', {...testInput(),...simulationDraft()});
           if (request !== simulationRequest) return;
+          $('decision').dataset.status = result.approved ? 'Approved' : 'Denied';
           $('decision').textContent = result.approved ? 'Approved (true)' : 'Denied (false)';
           showPolicySelection($('policySelection'),result.selected||[],result.configuration||[],result.groups||groups,result.selection);
           $('result').textContent = JSON.stringify(result, null, 2);
@@ -735,12 +913,19 @@
 
       function testInput() {
         let context = {};
-        for (let e of $('context').querySelectorAll('[data-key]')) if (e.value !== '') context[e.dataset.key] = typed(current().fields.find(f => f.key === e.dataset.key), e.value);
+        for (const e of $('context').querySelectorAll('[data-key]')) {
+          if (e.validity.badInput) throw Error('Enter a valid value for ' + e.dataset.key);
+          if (e.value === '') continue;
+          const field = current().fields.find(f => f.key === e.dataset.key);
+          // Keep the original decimal token, even between adjacent .NET decimal values.
+          const value = field.kind === 'number' ? exactNumber(e.value) : typed(field,e.value);
+          Object.defineProperty(context, field.key, {value, enumerable:true});
+        }
         return {
           code: current().code,
           schemaVersion: current().version,
           context,
-          signers: [...$('signers').querySelectorAll('input:checked')].map(e => e.value)
+          signers: simulator.signers.getSelection()
         }
       }
 
@@ -749,7 +934,7 @@
         $('testWorkflowEditor').hidden=$('testMode').value!=='workflow';
         const host=$('testActions');host.replaceChildren();
         const actors=[...new Set(Object.values(groups).flat())].sort();
-        const steps=[...new Set(ruleRows.filter(r=>r.code===current()?.code&&r.schemaVersion===current()?.version).flatMap(r=>(r.workflow||[]).filter(n=>n.type==='Approval').map(n=>n.id)))];
+        const steps=[...new Set(ruleRows.filter(r=>r.code===current()?.code&&r.schemaVersion===current()?.version).flatMap(scenarioSteps))];
         testActions.forEach((a,i)=>{
           const row=el('div',null,host);row.className='node';
           el('strong','Action '+(i+1),row);
@@ -757,7 +942,9 @@
           field('Signer',actors,'actor');field('Action',['sign','reject','cancel','expire'],'action');
           field('Approval step',['',...steps],'stepId');
           field('Expected status',['Pending','InProgress','Approved','Rejected','Cancelled','Expired'],'expectedStatus');
-          const l=el('label','Expected outcome',row);select(l,['Accepted','Refused'],a.expectedAccepted?'Accepted':'Refused',v=>a.expectedAccepted=v==='Accepted');
+          const l=el('label','Expected outcome',row);
+          select(l,['','Accepted','Refused'],a.expectedAccepted==null?'':a.expectedAccepted?'Accepted':'Refused',
+            v=>a.expectedAccepted=v ? v==='Accepted' : null).options[0].textContent='Choose outcome…';
           button(row,'Move up',()=>{if(i>0){[testActions[i-1],testActions[i]]=[testActions[i],testActions[i-1]];renderTestActions();}}).disabled=i===0;
           button(row,'Remove action',()=>{testActions.splice(i,1);renderTestActions();});
         });
@@ -766,7 +953,9 @@
       $('addTestAction').onclick=()=>{testActions.push({actor:Object.values(groups).flat()[0]||'',action:'sign',stepId:'',expectedStatus:'InProgress',expectedAccepted:true});renderTestActions();};
       $('testCaseSearch').oninput=()=>{const q=$('testCaseSearch').value.toLowerCase();for(const line of $('testCases').children)line.hidden=!line.textContent.toLowerCase().includes(q);};
       async function refreshTests() {
-        let cases = await api('test-cases'), rows = await api('rules'), history = await api('test-executions');
+        await authReady;
+        if(!allows('ReadTests'))return;
+        let cases = await api('test-cases'), rows = allows('ReadPolicy')?await api('rules'):[], history = await api('test-executions');
         let draft = $('testDraft'), old = draft.value;
         draft.replaceChildren();
         let base = el('option', 'Published', draft);
@@ -779,16 +968,16 @@
         if (draft.selectedIndex < 0) draft.value = '';
         $('testCases').replaceChildren();
         for (let t of cases) {
-          let q = JSON.parse(t.json), line = el('div', t.suite + ' / ' + t.name + ' — expected ' +(q.expectedApproved ? 'Approved' : 'Not approved') + ' ', $('testCases'));
+          let q = exactJson(t.json), line = el('div', t.suite + ' / ' + t.name + ' — expected ' +(q.expectedApproved ? 'Approved' : 'Not approved') + ' ', $('testCases'));
           button(line, 'Run case', () => {studioPage(4);return run(() => executeTests(t.id, null));});
           button(line, 'Load inputs', () => {
             studioPage(3);
             let idx = schemas.findIndex(s => s.code === q.input.code && s.version === q.input.schemaVersion);
             if (idx < 0) return;
             $('type').value = idx;
-            $('type').onchange();
-            for (let e of $('context').querySelectorAll('[data-key]')) e.value = String(q.input.context[e.dataset.key] ?? '');
-            for (let e of $('signers').querySelectorAll('input')) e.checked = q.input.signers.includes(e.value);
+            if($('type').onchange()===false)return;
+            for (let e of $('context').querySelectorAll('[data-key]')) e.value = contextText(q.input.context[e.dataset.key]);
+            simulator.signers.setSelection(q.input.signers);
             $('testName').value = t.name;
             $('testSuite').value = t.suite;
             $('testExpected').value = String(q.expectedApproved);
@@ -822,6 +1011,7 @@
             el('div','Actual: '+(get(c,'accepted')?'Accepted':'Refused')+' / '+get(c,'status'),line);
             if(get(c,'error'))el('p',get(c,'error'),line);
           }
+          if (workflow?.view?.replay) renderScenarioReport(workflow.view,card);
           if(!checks.length&&!d.error&&!d.Error){
             const actual=d.actual||d.Actual, expected=d.test||d.Test;
             if(actual&&expected)el('p','Expected: '+((expected.expectedApproved??expected.ExpectedApproved)?'Approved':'Not approved')+' · Actual: '+((actual.approved??actual.Approved)?'Approved':'Not approved'),card);
@@ -844,6 +1034,9 @@
         await refreshTests()
       }
       $('saveTest').onclick = () => run(async() => {
+        if (!$('testExpected').value || ($('testMode').value==='workflow' &&
+          testActions.some(a => !a.expectedStatus || a.expectedAccepted == null)))
+          throw Error('Review the expected decision, status and outcome of each action before saving.');
         if($('testMode').value==='workflow'&&(!testActions.length||testActions.some(a=>!a.actor||a.action==='sign'&&!a.stepId)))throw Error('Add at least one action and choose a signer and approval step for each signature.');
         await api('test-cases', 'POST', {
           name: $('testName').value,
@@ -855,8 +1048,8 @@
         await refreshTests()
       });
       $('refreshTests').onclick = () => run(refreshTests);
-      $('runSuite').onclick = () => run(() => executeTests(null, $('testSuite').value));
-      $('runAllTests').onclick = () => run(() => executeTests(null, null, true));
+      $('runSuite').onclick = () => { studioPage(4); return run(() => executeTests(null, $('testSuite').value)); };
+      $('runAllTests').onclick = () => { studioPage(4); return run(() => executeTests(null, null, true)); };
 
       const workflowCases=[{id:'REG-WF-01',name:'Sequential approval',schema:{version:1,fields:[{key:'category',label:'Category',kind:'string',operators:['EQ'],options:['A'],requiredInContext:true,requiredInRule:false}]},members:['Alice','Bob'],context:{category:'A'},nodes:[{id:'root',type:'Sequence',parentId:null,position:0},{id:'first',type:'Approval',parentId:'root',position:0,requirement:{type:'USER',target:'Alice'}},{id:'last',type:'Approval',parentId:'root',position:1,requirement:{type:'USER',target:'Bob'}}],initial:{status:'Pending',version:1,active:['first']},actions:[{actor:'Bob',step:'last',http:400,status:'Pending',version:1,active:['first']},{actor:'Alice',step:'first',http:200,status:'InProgress',version:2,active:['last']},{actor:'Bob',step:'last',http:200,status:'Approved',version:3,active:[]}]}];
       // Native autonomous fixtures: each approval owns its signature combination.
@@ -945,6 +1138,7 @@
       }
       let workflowCasesBusy=false;
       async function runWorkflowCases(cases){
+        if((await authReady).mode!=='Demo')throw Error('Persistent built-in scenarios require the isolated demo host.');
         if(workflowCasesBusy||!confirm('Run against this database? Test data will be retained.'))return;
         workflowCasesBusy=true;
         const host=$('workflowCaseResults'),results=[];
@@ -958,20 +1152,37 @@
       let directWorkflowPolicy = null;
       let workflowRoot = {id: 'root', type: 'Approval', expressionPath: ''};
       let workflowCounter = 0, requestView = null, studioSelected = 'root';
+      function canAttachWorkflow(rule) {
+        return rule.status === 'Draft' && !rule.executionDocument && !rule.workflow?.length && JSON.parse(rule.json).expression;
+      }
+      function configureOrder(rule) {
+        if (directWorkflowPolicy) throw Error('Finish editing the current workflow before attaching another.');
+        const picker = $('workflowDraft');
+        const revision = rule.id + '/' + rule.version;
+        if (picker.value !== revision) {
+          picker.value = revision;
+          picker.onchange();
+        }
+        const details = $('legacyWorkflowDetails');
+        details.closest('section').hidden = false;
+        details.open = true;
+        picker.focus();
+      }
       function refreshWorkflowDrafts() {
         const control = $('workflowDraft'), previous = control.value;
         control.replaceChildren();
-        for (const r of ruleRows.filter(r => r.status === 'Draft' && JSON.parse(r.json).expression)) {
+        for (const r of ruleRows.filter(canAttachWorkflow)) {
           const option = el('option', JSON.parse(r.json).name + ' v' + r.version, control);
           option.value = r.id + '/' + r.version;
         }
         if ([...control.options].some(o => o.value === previous)) control.value = previous;
-        renderWorkflow();
+        if (!directWorkflowPolicy && control.value !== previous) resetAttachment();
+        else renderWorkflow();
       }
       function workflowRows() {
         const rows = [];
         function visit(n, parentId, position) {
-          rows.push({id:n.id, parentId, position, type:n.type,
+          rows.push({id:n.id, label:n.label, parentId, position, type:n.type,
             expressionPath:!directWorkflowPolicy && n.type === 'Approval' ? n.expressionPath : null,
             requirement:directWorkflowPolicy && n.type === 'Approval' ? n.requirement : undefined});
           (n.children || []).forEach((c,i) => visit(c,n.id,i));
@@ -1010,18 +1221,30 @@
 
       function defaultWorkflowRequirement(){return {type:'N_OF',target:Object.keys(groups)[0],n:1};}
       function editWorkflowRequirement(n,host,remove){
-        renderSignatureCombination(n,host,{redraw:renderWorkflow,changed:renderWorkflow,addLabel:'Add requirement',removeLabel:'Remove requirement'},remove);
+        const update = () => { workflowEdited(); renderWorkflow(); };
+        renderSignatureCombination(n,host,{redraw:update,changed:update,addLabel:'Add requirement',removeLabel:'Remove requirement'},remove);
       }
       $('simplePolicyMode').onclick=()=>{directWorkflowPolicy=null;setPolicyMode(false);};
-      $('expandDesigner').onclick=()=>{const expanded=document.body.classList.toggle('designer-expanded');$('expandDesigner').setAttribute('aria-pressed',String(expanded));$('expandDesigner').textContent=expanded?'Restore navigation':'Expand designer';};
+      function setDesignerExpanded(expanded, focus = false) {
+        const control = $('expandDesigner');
+        document.body.classList.toggle('designer-expanded', expanded);
+        $(expanded ? 'designerRestore' : 'designerMenu').append(control);
+        control.setAttribute('aria-pressed', String(expanded));
+        control.replaceChildren(studioIcon(expanded ? 'restore' : 'expand',18),
+          expanded ? 'Restore navigation' : 'Expand designer');
+        if (focus && !control.hidden) control.focus({preventScroll:true});
+      }
+      $('expandDesigner').prepend(studioIcon('expand',18));
+      $('expandDesigner').onclick = () => setDesignerExpanded(!document.body.classList.contains('designer-expanded'), true);
       function setPolicyMode(workflow){
-        $('expandDesigner').hidden=!workflow;
-        if(!workflow){document.body.classList.remove('designer-expanded');$('expandDesigner').setAttribute('aria-pressed','false');$('expandDesigner').textContent='Expand designer';}
+        criteriaStudio.layout();
+        policyBrowser.updateExpand(workflow);
         $('simplePolicyPanel').hidden=workflow;
         $('simplePolicyMode').setAttribute('aria-pressed',String(!workflow));
         $('designPolicyWorkflow').setAttribute('aria-pressed',String(workflow));
         const editor=$('workflowEditor');
-        $('legacyWorkflowDetails').closest('section').hidden=workflow||$('studioTitle').textContent!=='Approval Policies';
+        workflowSteps.attach(workflow);
+        policyBrowser.updateLegacy();
         if(workflow){$('directWorkflowHost').append(editor);$('saveWorkflow').textContent='Save workflow draft';}
         else{$('legacyWorkflowPicker').after(editor);$('saveWorkflow').textContent='Attach workflow to draft';}
       }
@@ -1034,11 +1257,23 @@
         renderWorkflow();
       };
 
+      function validateRequirement(n,id,issues){
+        if(!n){issues.push(id+': missing combination rule.');return;}
+        if(['AND','OR'].includes(n.type)){
+          if(!n.children?.length)issues.push(id+': add at least one requirement.');
+          (n.children||[]).forEach(c=>validateRequirement(c,id,issues));return;
+        }
+        if(n.type==='USER'){
+          if(!Object.values(groups).flat().includes(n.target))issues.push(id+': select a known signer.');
+        }else if(!['N_OF','ALL_OF'].includes(n.type)||!groups[n.target]?.length)issues.push(id+': select a nonempty group.');
+        else if(n.type==='N_OF'&&(!Number.isInteger(n.n)||n.n<1||n.n>new Set(groups[n.target]).size))issues.push(id+': invalid signature threshold.');
+      }
       function renderWorkflow() {
+        if (criteriaStudio.designer) return criteriaStudio.designer.render();
         const host = $('workflowTree');
         host.replaceChildren();
         const draft = ruleRows.find(r => r.id + '/' + r.version === $('workflowDraft').value);
-        $('saveWorkflow').disabled = !draft;
+        $('saveWorkflow').disabled = !draft || !allows('EditPolicy');
         if (!draft && !directWorkflowPolicy) { $('workflowPreview').textContent = ''; return; }
         const paths = [];
         function collect(n,path) {
@@ -1052,35 +1287,69 @@
         let selected=workflowRoot;
         function find(n){if(n.id===studioSelected)return n;for(const c of n.children||[]){const result=find(c);if(result)return result;}}
         selected=find(workflowRoot)||workflowRoot;
+        function selectStep(id, edited = false) {
+          studioSelected = id;
+          if (directWorkflowPolicy && edited) workflowEdited();
+          renderWorkflow();
+          if (directWorkflowPolicy) host.querySelector('.workflow-heading[aria-pressed=true]')?.focus({preventScroll:true});
+        }
         function add(n,kind){
-          if(n.type==='Approval')return;
+          if(n.type==='Approval'||(directWorkflowPolicy && workflowReadOnly()))return;
           const child={id:'step-'+(++workflowCounter),type:kind,expressionPath:kind==='Approval'?'':undefined,children:kind==='Approval'?undefined:[]};
           if(kind==='Approval'&&directWorkflowPolicy)child.requirement=defaultWorkflowRequirement();
-          (n.children ||= []).push(child);studioSelected=child.id;renderWorkflow();
+          (n.children ||= []).push(child);selectStep(child.id, true);
+        }
+        function changeType(type) {
+          if (type === 'Decision') return criteriaStudio.startDesigner(selected.id);
+          if (type === 'Approval') {
+            delete selected.children;
+            selected.requirement = defaultWorkflowRequirement();
+          } else if (selected.type === 'Approval') {
+            // Keep the approval's name and signature rule on the child.
+            selected.children = [{...selected, id:'step-' + ++workflowCounter}];
+            delete selected.label;
+            delete selected.requirement;
+            delete selected.expressionPath;
+          }
+          selected.type = type;
+          selectStep(selected.id, true);
         }
         const palette=$('studioPalette');palette.replaceChildren();
+        const wrapApproval = directWorkflowPolicy && selected.type === 'Approval';
+        $('paletteHelp').textContent = wrapApproval
+          ? 'Choose a group to keep this approval as its first step.'
+          : 'Select a group to add a child. Drag a block onto a group to insert it.';
         kinds.forEach((kind,i)=>{
-          const b=button(palette,kind,()=>add(selected,kind));b.className='palette-item';b.draggable=true;b.disabled=selected.type==='Approval';
+          const b=button(palette,kind,()=>wrapApproval ? changeType(kind) : add(selected,kind));
+          b.className='palette-item';b.draggable=true;b.disabled=selected.type==='Approval' && (!wrapApproval || kind==='Approval');
           el('small',descriptions[i],b);b.ondragstart=e=>e.dataTransfer.setData('text/plain',kind);
         });
+        if (criteriaStudio.routingAvailable) {
+          const decision = button(palette, 'Decision', () => criteriaStudio.startDesigner(selected.id));
+          decision.className = 'palette-item';
+          el('small', 'Route this step', decision);
+        }
         function locate(id,n=workflowRoot,parent=null){
           if(n.id===id)return {node:n,parent};
           for(const child of n.children||[]){const found=locate(id,child,n);if(found)return found;}
         }
         function moveStep(id,target,before=null){
+          if (workflowReadOnly()) return;
           const source=locate(id);
           if(!source?.parent||target.type==='Approval'||locate(target.id,source.node)||before===source.node)return;
           source.parent.children.splice(source.parent.children.indexOf(source.node),1);
           const index=before?target.children.indexOf(before):target.children.length;
           target.children.splice(index<0?target.children.length:index,0,source.node);
-          studioSelected=id;renderWorkflow();
+          selectStep(id, true);
         }
         function draw(n,parent){
           const row=el('div',null,parent);row.className='workflow-block'+(n===selected?' selected':'');row.dataset.kind=n.type;
-          const heading=el('button',n.type+' · '+n.id,row);heading.className='workflow-heading';
+          const heading=button(row,workflowHeading(n),()=>selectStep(n.id));
+          heading.className='workflow-heading';
+          if (directWorkflowPolicy) workflowHeadingEvents(heading, n === selected);
           if(directWorkflowPolicy&&n!==workflowRoot){heading.draggable=true;heading.ondragstart=e=>{e.stopPropagation();e.dataTransfer.setData('application/x-approval-step',n.id);e.dataTransfer.effectAllowed='move';};}
           if(directWorkflowPolicy&&n!==workflowRoot){heading.ondragover=e=>{if(e.dataTransfer.types.includes('application/x-approval-step')){e.preventDefault();e.stopPropagation();heading.classList.add('drop-active');}};heading.ondragleave=()=>heading.classList.remove('drop-active');heading.ondrop=e=>{const id=e.dataTransfer.getData('application/x-approval-step');if(!id)return;e.preventDefault();e.stopPropagation();const target=locate(n.id);if(target?.parent)moveStep(id,target.parent,n);};}
-          el('div',n.type==='Approval'?expressionLabel(requirement(n)):descriptions[kinds.indexOf(n.type)],row).className='muted';heading.onclick=()=>{studioSelected=n.id;renderWorkflow();};
+          el('div',n.type==='Approval'?expressionLabel(requirement(n)):descriptions[kinds.indexOf(n.type)],row).className='muted';
           if(n.type==='Approval')signatureDiagram(requirement(n),row,groups);
           else{
             row.ondragover=e=>{e.preventDefault();e.stopPropagation();};
@@ -1097,94 +1366,126 @@
         }
         draw(workflowRoot,host);
         const props=$('studioProperties');props.replaceChildren();
-        el('p',selected.id,props);
-        el('label','Node type',props);
-        select(props,kinds,selected.type,v=>{
-          if(v===selected.type)return;
-          if(!directWorkflowPolicy){selected.type=v;selected.children=v==='Approval'?undefined:[];selected.expressionPath=v==='Approval'?'':undefined;renderWorkflow();return;}
-          if(v==='Approval'){
-            if((selected.children||[]).length){renderWorkflow();$('workflowFeedback').textContent='Remove or move child steps before converting to Approval.';return;}
-            selected.type=v;delete selected.children;selected.expressionPath='';
-            if(directWorkflowPolicy)selected.requirement=defaultWorkflowRequirement();
-          }else if(selected.type==='Approval'){
-            const child={...selected,id:'step-'+(++workflowCounter)};
-            selected.type=v;selected.children=[child];delete selected.expressionPath;delete selected.requirement;
-          }else selected.type=v;
-          renderWorkflow();
-        });
-        if(selected.type==='Approval'&&directWorkflowPolicy){
-          el('label','Step combination rule',props);
-          editWorkflowRequirement(selected.requirement,props);
-        }else if(selected.type==='Approval'){
-          el('label','Signature expression',props);
-          const c=el('select',null,props);
-          for(const p of paths){const o=el('option',p.label,c);o.value=p.path;}
-          c.value=selected.expressionPath||'';c.onchange=()=>{selected.expressionPath=c.value;renderWorkflow();};
-          signatureDiagram(paths.find(p=>p.path===(selected.expressionPath||''))?.node,props,groups);
-        }else button(props,'Add approval step',()=>add(selected,'Approval'));
-        function parentOf(n){if((n.children||[]).includes(selected))return n;for(const c of n.children||[]){const p=parentOf(c);if(p)return p;}}
-        const parent=parentOf(workflowRoot);
-        if(parent){
-          const index=parent.children.indexOf(selected);
-          const move=delta=>{const target=index+delta;if(target<0||target>=parent.children.length)return;[parent.children[index],parent.children[target]]=[parent.children[target],parent.children[index]];renderWorkflow();};
-          button(props,'Move up',()=>move(-1)).disabled=index===0;
-          button(props,'Move down',()=>move(1)).disabled=index===parent.children.length-1;
-          button(props,'Remove step',()=>{parent.children=parent.children.filter(c=>c!==selected);studioSelected=parent.id;renderWorkflow();});
+        props.oninput = null;
+        const parent = locate(selected.id).parent;
+        if (directWorkflowPolicy) {
+          const heading = host.querySelector('.workflow-heading[aria-pressed=true]');
+          workflowProperties(props, selected, heading, {
+            rename: workflowEdited,
+            allowDecision: criteriaStudio.routingAvailable,
+            changeType,
+            keepChild(child) {
+              if (parent) parent.children[parent.children.indexOf(selected)] = child;
+              else workflowRoot = child;
+              selectStep(child.id, true);
+            }
+          });
+          if (selected.type === 'Approval') {
+            el('label','Step combination rule',props);
+            editWorkflowRequirement(selected.requirement,props);
+            props.oninput = event => { if (event.target.type === 'number') workflowEdited(); };
+          }
+          const position = parent && {
+            parent, items:parent.children, index:parent.children.indexOf(selected)
+          };
+          workflowStepActions(props, selected, position, {
+            add: () => add(selected, 'Approval'),
+            selectAfterEdit: id => selectStep(id, true)
+          });
+          if (selected.type !== 'Approval' && criteriaStudio.routingAvailable) {
+            const picker = select(el('label', 'On All Children Skipped', props),
+              ['', 'Workflow', 'Skip', 'Error'], '', kind => {
+                if (kind) criteriaStudio.startDesigner(null, {id:selected.id, kind});
+              });
+            picker.options[0].textContent = 'Unset';
+            el('p', 'Only when every normal child skips.', props).className = 'muted';
+          }
+        } else {
+          el('p',selected.id,props);
+          el('label','Node type',props);
+          select(props,kinds,selected.type,v=>{
+            if(v===selected.type)return;
+            selected.type=v;selected.children=v==='Approval'?undefined:[];
+            selected.expressionPath=v==='Approval'?'':undefined;renderWorkflow();
+          });
+          if(selected.type==='Approval'){
+            el('label','Signature expression',props);
+            const c=el('select',null,props);
+            for(const p of paths){const o=el('option',p.label,c);o.value=p.path;}
+            c.value=selected.expressionPath||'';c.onchange=()=>{selected.expressionPath=c.value;renderWorkflow();};
+            signatureDiagram(paths.find(p=>p.path===(selected.expressionPath||''))?.node,props,groups);
+          }else button(props,'Add approval step',()=>add(selected,'Approval'));
+          if(parent){
+            const index=parent.children.indexOf(selected);
+            const move=delta=>{const target=index+delta;if(target<0||target>=parent.children.length)return;[parent.children[index],parent.children[target]]=[parent.children[target],parent.children[index]];renderWorkflow();};
+            button(props,'Move up',()=>move(-1)).disabled=index===0;
+            button(props,'Move down',()=>move(1)).disabled=index===parent.children.length-1;
+            button(props,'Remove step',()=>{parent.children=parent.children.filter(c=>c!==selected);studioSelected=parent.id;renderWorkflow();});
+          }
         }
         const issues=[];
-        function validateRequirement(n,id){
-          if(!n){issues.push(id+': missing combination rule.');return;}
-          if(['AND','OR'].includes(n.type)){
-            if(!n.children?.length)issues.push(id+': add at least one requirement.');
-            (n.children||[]).forEach(c=>validateRequirement(c,id));return;
-          }
-          if(n.type==='USER'){
-            if(!Object.values(groups).flat().includes(n.target))issues.push(id+': select a known signer.');
-          }else if(!['N_OF','ALL_OF'].includes(n.type)||!groups[n.target]?.length)issues.push(id+': select a nonempty group.');
-          else if(n.type==='N_OF'&&(!Number.isInteger(n.n)||n.n<1||n.n>new Set(groups[n.target]).size))issues.push(id+': invalid signature threshold.');
-        }
         function validate(n){
           if(n.type==='Approval'){
-            if(directWorkflowPolicy)validateRequirement(n.requirement,n.id);
+            if(directWorkflowPolicy)validateRequirement(n.requirement,n.id,issues);
             else if(!paths.some(p=>p.path===(n.expressionPath||'')))issues.push(n.id+': select a valid requirement.');
           }else if(!(n.children||[]).length)issues.push(n.id+': add at least one child.');
           (n.children||[]).forEach(validate);
         }
-        validate(workflowRoot);$('workflowFeedback').textContent=issues.join(' ');$('saveWorkflow').disabled=issues.length>0;
+        validate(workflowRoot);$('workflowFeedback').textContent=issues.join(' ');$('saveWorkflow').disabled=issues.length>0||!allows('EditPolicy');
         $('workflowPreview').textContent=JSON.stringify(directWorkflowPolicy?{nodes:workflowRows()}:workflowRows(),null,2);
       }
-      $('workflowDraft').onchange=()=>{directWorkflowPolicy=null;workflowRoot={id:'root',type:'Approval',expressionPath:''};workflowCounter=0;studioSelected='root';renderWorkflow();};
+      function resetAttachment() {
+        workflowRoot = {id:'root',type:'Approval',expressionPath:''};
+        workflowCounter = 0;
+        studioSelected = 'root';
+        renderWorkflow();
+      }
+      $('workflowDraft').onchange = resetAttachment;
       $('saveWorkflow').onclick=()=>run(async()=>{
-        if(directWorkflowPolicy){
-          const payload={...directWorkflowPolicy,id:editing,code:current().code,schemaVersion:current().version,actor:$('maker').value,policy:policy()};
-          delete payload.policy.expression;
-          payload.workflow=workflowRows();
-          const saved=await api('rules','POST',payload);
-          await refresh();
-          $('workflowFeedback').textContent='Saved draft v'+saved.version+' · publish from Rule versions.';
-        }else await api('approval-requests/workflows/'+$('workflowDraft').value,'POST',workflowRows());
-      });
-      function showRequest(view) {
-        requestView=view;
-        const snapshot=view.snapshot;
-        const schemaIndex=schemas.findIndex(s=>s.code===snapshot.code&&s.version===snapshot.schemaVersion);
-        if(schemaIndex>=0){
-          $('type').value=String(schemaIndex);
-          renderContext();
-          for(const e of $('context').querySelectorAll('[data-key]')) e.value=String(snapshot.context[e.dataset.key]??'');
+        if(directWorkflowPolicy) return workflowSteps.save();
+        else {
+          const draft = ruleRows.find(r => r.id + '/' + r.version === $('workflowDraft').value);
+          const nodes = workflowRows();
+          await api('approval-requests/workflows/'+$('workflowDraft').value,'POST',nodes);
+          draft.workflow = nodes;
+          renderRules();
+          refreshWorkflowDrafts();
+          $('legacyWorkflowDetails').open = false;
         }
+      });
+      function showRequest(view, scenario = null) {
+        const opening = !requestView;
+        const snapshot=view.snapshot;
+        if (opening && !scenario) {
+          simulator.saved = true;
+          $('simulationDraft').value = '';
+          const schemaIndex=schemas.findIndex(s=>s.code===snapshot.code&&s.version===snapshot.schemaVersion);
+          if(schemaIndex>=0){
+            if($('type').value!==String(schemaIndex)){
+              $('type').value=String(schemaIndex);
+              if($('type').onchange()===false)return;
+            } else simulator.configure();
+            for(const e of $('context').querySelectorAll('[data-key]')) e.value=contextText(snapshot.context[e.dataset.key]);
+          }
+        }
+        requestView=view;
+        replay=scenario;
+        renderRequestEvidence(view);
         $('requestResource').value=view.resourceId;
         $('requestResourceVersion').value=view.resourceVersion;
-        $('requestId').value=replay?'':view.id;
-        $('requestStatus').textContent=view.status+' · version '+view.version+(replay?' · Draft simulation (not saved)':'');
+        if(!replay) $('requestId').value=view.id;
+        $('requestStatus').dataset.status=view.status;
+        $('requestStatus').textContent=view.status+' · version '+view.version+
+          (replay?' · '+(replay.draftId?'Draft':'Published')+' simulation (not saved)':'');
         const steps=$('requestSteps'), picker=$('requestStep'), history=$('requestHistory');
         steps.replaceChildren(); picker.replaceChildren(); history.replaceChildren();
-        showPolicySelection(steps,snapshot.rules.map(r=>({...r,name:r.policy.name,priority:r.policy.priority})),null,snapshot.groups,snapshot.selection);
         const legacy=el('option','Unordered policy / no step',picker); legacy.value='';
         function draw(n,parent) {
           const row=el('div',null,parent); row.className='workflow-block';row.dataset.kind=n.type;
           el('div',n.type==='Approval'?expressionLabel(n.requirement):n.type,row).className='workflow-heading';
-          el('div',n.id,row).className='muted';
+          row.dataset.step=n.id;
+          el('div',localStep(n.id),row).className='muted';
+          renderStepState(row,n,view);
           if(n.type==='Approval') {
             const signatures=view.events.filter(e=>e.action==='sign'&&e.stepId===n.id);
             const signers=new Set(signatures.map(e=>e.actor));
@@ -1193,62 +1494,92 @@
             const active=(view.activeStepIds||[]).includes(n.id);
             el('strong',active?'Open for signature':'Not currently open',row).className='step-state '+(active?'step-open':'step-closed');
             if(signatures.length)el('p','Collected: '+signatures.map(e=>e.actor).join(', '),row);
-            const o=el('option',n.id+' · '+expressionLabel(n.requirement),picker);o.value=n.id;o.disabled=!active;
+            const owner=snapshot.rules.find(r=>n.id.startsWith(r.id.replaceAll('-','')+'/'));
+            const prefix=view.workflows.length>1&&owner?owner.policy.name+' · ':'';
+            const o=el('option',prefix+localStep(n.id)+' · '+expressionLabel(n.requirement),picker);o.value=n.id;o.disabled=!active;
           }
           if(n.children?.length){const children=el('div',null,row);children.className='workflow-children';n.children.forEach((c,i)=>{if(i&&n.type==='Sequence')el('div','↓',children).className='workflow-arrow';draw(c,children);});}
         }
         (view.workflows||[]).forEach(w=>draw(w,steps));
-        if(view.activeStepIds?.length===1)picker.value=view.activeStepIds[0];
-        for(const e of view.events) el('p',e.at+' · '+e.action+' · '+e.actor+(e.stepId?' · '+e.stepId:''),history);
-        requestControls();
+        showPolicySelection(el('div',null,steps),snapshot.rules.map(r=>({...r,name:r.policy.name,priority:r.policy.priority})),null,snapshot.groups,snapshot.selection);
+        for(const e of view.events){
+          const line=el('div',null,history);
+          el('strong',e.actor+' · '+e.action+(e.stepId?' · '+localStep(e.stepId):''),line);
+          el('time',new Date(e.at).toLocaleString(),line).dateTime=e.at;
+        }
+        simulator.target.bind(view);
+        if(opening) simulator.focusRun('requestRun','commandHeading');
       }
       let requestBusy=false, replay=null;
+      function simulationConfiguration(snapshot){
+        // Each stateless replay creates a new start event. Only its time and ID change.
+        const contextProvenance=snapshot.contextProvenance?.map(({at,commandId,...origin})=>origin);
+        return JSON.stringify({...snapshot,contextProvenance});
+      }
+      const simulator = new Simulator();
       function requestControls(){
-        $('startRequest').disabled=requestBusy;
-        $('loadRequest').disabled=requestBusy;
-        $('applyRequest').disabled=requestBusy||!requestView||!['Pending','InProgress'].includes(requestView.status);
+        simulator.render();
+        const draft=!!$('simulationDraft').value, busy=requestBusy||pendingConfiguration>0;
+        $('startSimulation').disabled=busy||simulator.checking||simulator.checkFailed||!current()||!allows('Simulate');
+        $('startRequest').disabled=busy||draft||!current()||!allows('StartRequest');
+        $('loadRequest').disabled=!simulator.saved||busy||!allows('ReadRequest')||!$('requestId').value.trim();
+        $('replayHistory').disabled=$('loadRequest').disabled||!allows('Simulate');
+        $('compareSimulation').disabled=$('reviewSimulation').disabled=busy;
+        $('applyRequest').textContent=replay?'Simulate command':'Submit command';
+        const action=$('requestAction').value;
+        const permission={sign:'SignRequest',reject:'RejectRequest',cancel:'CancelRequest',expire:'ExpireRequest'}[action];
+        const inactive=busy||!requestView||requestView.replay?.mode==='Historical'||!['Pending','InProgress'].includes(requestView.status);
+        const targeted=action==='sign'||action==='reject';
+        simulator.target.signer.setDisabled(inactive||simulator.target.locked);
+        $('requestAction').disabled=inactive;
+        $('requestStep').disabled=inactive||!targeted||!requestView.workflows?.length;
+        $('applyRequest').disabled=inactive||!simulator.target.actor||
+          (targeted && ($('requestStep').selectedIndex<0||$('requestStep').selectedOptions[0].disabled))||!(replay?allows('Simulate'):allows(permission));
       }
       async function requestOperation(fn){
-        if(requestBusy)return;
+        if(requestBusy||pendingConfiguration)return;
         requestBusy=true;requestControls();
-        try{await run(fn);}finally{requestBusy=false;requestControls();}
+        $('commandError').textContent=$('simulationError').textContent='';
+        try{
+          await run(async()=>{
+            try { await fn(); }
+            catch(error) {
+              $(requestView?'commandError':'simulationError').textContent=error.message;
+              throw error;
+            }
+          });
+        }finally{requestBusy=false;requestControls();}
       }
-      $('startRequest').onclick=()=>requestOperation(async()=>{
-        const {code,schemaVersion,context}=testInput();
-        const input={code,schemaVersion,context,resourceId:$('requestResource').value,resourceVersion:$('requestResourceVersion').value,actor:$('requestActor').value};
-        const draft=simulationDraft();
-        if(draft.draftId){
-          const next={input,...draft,commands:[]};
-          const view=await api('approval-simulations','POST',next);
-          replay=next;showRequest(view);
-        }else{
-          const view=await api('approval-requests','POST',input);
-          replay=null;showRequest(view);
-        }
-      });
-      $('loadRequest').onclick=()=>requestOperation(async()=>{
-        const view=await api('approval-requests/'+encodeURIComponent($('requestId').value));
-        replay=null;showRequest(view);
-      });
+      $('startRequest').onclick=()=>simulator.start();
+      $('startSimulation').onclick=()=>simulator.start();
+      $('loadRequest').onclick=()=>openHistory(false);
+      $('replayHistory').onclick=()=>openHistory(true);
+      $('compareSimulation').onclick=()=>requestOperation(compareSimulation);
+      $('reviewSimulation').onclick=()=>run(reviewSimulation);
       $('applyRequest').onclick=()=>requestOperation(async()=>{
         if(!requestView) throw Error('Start or load a request first');
         const action=$('requestAction').value,id=requestView.id;
+        const command={commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor:simulator.target.actor,
+          stepId:action==='sign'||action==='reject'?$('requestStep').value||null:null};
+        const currentView=requestView;
         if(replay){
-          const command={commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor:$('requestActor').value,stepId:action==='sign'?$('requestStep').value||null:null};
           const next={...replay,commands:[...replay.commands,command]};
           const view=await api('approval-simulations','POST',next);
-          if(JSON.stringify(view.snapshot)!==JSON.stringify(requestView.snapshot))
+          if(requestView!==currentView)return;
+          if(view.replay?.basis!==next.expectedBasis||simulationConfiguration(view.snapshot)!==simulationConfiguration(currentView.snapshot))
             throw Error('Configuration changed during simulation. Start a new simulation.');
-          replay=next;showRequest(view);return;
+          showRequest(view,next);return;
         }
+        if (requestView.replay?.mode==='Historical') throw Error('Historical replay is read-only.');
         try{
-          showRequest(await api('approval-requests/'+id+'/commands','POST',{
-            commandId:crypto.randomUUID(),expectedVersion:requestView.version,action,actor:$('requestActor').value,
-            stepId:action==='sign'?$('requestStep').value||null:null
-          }));
+          const view=await api('approval-requests/'+id+'/commands','POST',command);
+          if(requestView===currentView)showRequest(view);
         }catch(error){
-          if(error.status===409){
-            try{showRequest(await api('approval-requests/'+id));}
+          if(error.status===409 && requestView===currentView){
+            try{
+              const fresh=await api('approval-requests/'+id);
+              if(requestView===currentView)showRequest(fresh);
+            }
             catch(refreshError){throw Error(error.message+' · Refresh failed: '+refreshError.message);}
             throw Error(error.message+' · Request refreshed. Review before retrying.');
           }
@@ -1256,13 +1587,16 @@
         }
       });
       requestControls();
+      const criteriaStudio = new CriteriaStudio();
+      const workflowSteps = new WorkflowSteps();
+      const policyBrowser = new PolicyVersions();
       $('name').oninput = $('priority').oninput = preview;
       run(async() => {
         await refresh();
         await refreshTests()
       });
     
-      const studioSections=[...document.querySelectorAll('.studio-main > section')];
+      const studioSections=[$('flowSelector'),...document.querySelectorAll('.studio-main > section')];
       const testSection=studioSections[8];
       const testParts={};
       function testPart(name,first,last){
@@ -1271,6 +1605,8 @@
         testSection.insertBefore(part,first);
         nodes.slice(start,end+1).forEach(n=>part.append(n));testParts[name]=part;
       }
+      const suiteField = $('testSuite').closest('label');
+      testPart('suite',suiteField,suiteField);
       testPart('author',testSection.querySelector('p'),$('saveTest'));
       testPart('run',$('refreshTests'),$('testCases'));
       testPart('workflow',$('workflowCases').previousElementSibling.previousElementSibling,$('workflowCaseResults'));
@@ -1284,15 +1620,26 @@
         const [name,visible]=studioPages[index];
         if(index===3)renderTestActions();
         studioSections.forEach((s,i)=>s.hidden=!visible.includes(i));
-        const parts=index===3?['author','run']:index===4?['run','workflow','results']:index===5?['results']:[];
+        const parts=index===3?['suite','author','run']:index===4?['suite','run','workflow','results']:index===5?['results']:[];
         Object.entries(testParts).forEach(([key,part])=>part.hidden=!parts.includes(key));
-        studioSections[4].hidden=index!==1||!!directWorkflowPolicy||!new URLSearchParams(location.search).has('legacy');
+        policyBrowser.show(index===1);
+        simulator.pageChanged(index);
         testSection.querySelector('h2').textContent=name;
         $('studioTitle').textContent=name;
         [...$('studioNav').children].forEach((b,i)=>{b.classList.toggle('active',i===index);b.setAttribute('aria-current',i===index?'page':'false');});
       }
-      studioPages.forEach(([name],i)=>button($('studioNav'),name,()=>studioPage(i)));
+      function navigationItem(name, index) {
+        const item = button($('studioNav'),name,()=>studioPage(index));
+        item.prepend(studioIcon(['layers','policy','play','flask','repeat','chart','people','list'][index], 22));
+      }
+      studioPages.forEach(([name],i)=>navigationItem(name,i));
+      authReady.then(()=>{
+        if(!criteriaStudio.available)return;
+        const index=studioPages.push(['Reusable Criteria',[0,9]])-1;
+        navigationItem('Reusable Criteria', index);
+      });
       studioPage(0);
+      authReady.then(()=>requestControls());
     </script>
   </main></body>
 </html>

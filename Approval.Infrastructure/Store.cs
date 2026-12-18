@@ -12,85 +12,147 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
     public DbSet<GroupRow> Groups => Set<GroupRow>();
     public DbSet<AuditRow> Audit => Set<AuditRow>();
 
-    protected override void OnConfiguring(DbContextOptionsBuilder optionsBuilder) =>
-        optionsBuilder.UseSqlite(sqlite => sqlite.UseQuerySplittingBehavior(QuerySplittingBehavior.SplitQuery));
+    protected override void OnModelCreating(ModelBuilder b) => ConfigureModel(b, tenantKeys: false, Database.IsNpgsql());
 
-    protected override void OnModelCreating(ModelBuilder b)
+    // Keep the existing and target mappings in one place. Only the explicitly
+    // selected tenant migration context uses the new keys; the current API is unchanged.
+    internal static void ConfigureModel(ModelBuilder b, bool tenantKeys, bool postgres)
     {
+        string Column(string name) => postgres ? $"\"{name}\"" : name;
+        string parentCheck = $"{Column("ParentPosition")} IS NULL OR {Column("ParentPosition")} < {Column("Position")}";
+        string[] K(params string[] properties) => tenantKeys ? ["TenantId", .. properties] : properties;
+
+        void Tenant<TEntity>(EntityTypeBuilder<TEntity> entity) where TEntity : class
+        {
+            if (!tenantKeys) return;
+            entity.Property<string>("TenantId").IsRequired().ValueGeneratedNever();
+            entity.HasOne<TenantStorageRow>().WithMany().HasForeignKey("TenantId").OnDelete(DeleteBehavior.Restrict);
+        }
+
+        if (tenantKeys)
+        {
+            var tenants = b.Entity<TenantStorageRow>();
+            tenants.ToTable("SecurityTenants");
+            tenants.HasKey(x => x.Id);
+            var principals = b.Entity<PrincipalStorageRow>();
+            principals.ToTable("SecurityPrincipals", table =>
+                table.HasCheckConstraint("CK_SecurityPrincipal_Kind", $"{Column("Kind")} IN (1,2)"));
+            principals.HasKey(x => x.Id);
+            principals.HasIndex(x => new { x.Issuer, x.Subject }).IsUnique();
+        }
+        // Establish principal keys before any dependent relationships so EF
+        // does not infer a second, incorrectly typed shadow principal key.
+        var schemas = b.Entity<SchemaRow>();
+        Tenant(schemas);
+        schemas.HasKey(K("Code", "Version"));
+        var rules = b.Entity<RuleRow>();
+        Tenant(rules);
+        rules.HasKey(K("Id", "Version"));
+        var requests = b.Entity<ApprovalRequestRow>();
+        Tenant(requests);
+        requests.HasKey(K("Id"));
+        var cases = b.Entity<TestCaseRow>();
+        Tenant(cases);
+        cases.HasKey(K("Id"));
+        var executions = b.Entity<TestExecutionRow>();
+        Tenant(executions);
+        executions.HasKey(K("Id"));
+
         var workflows = b.Entity<PublishedWorkflowRow>();
         workflows.ToTable("PublishedWorkflows");
-        workflows.HasKey(x => new { x.RuleId, x.RuleVersion });
-        workflows.HasOne<RuleRow>().WithMany().HasForeignKey(x => new { Id = x.RuleId, Version = x.RuleVersion }).OnDelete(DeleteBehavior.Restrict);
+        Tenant(workflows);
+        workflows.HasKey(K("RuleId", "RuleVersion"));
+        workflows.HasOne<RuleRow>().WithMany().HasForeignKey(K("RuleId", "RuleVersion")).OnDelete(DeleteBehavior.Restrict);
         workflows.OwnsMany(x => x.Nodes, nodes =>
             {
-            Rows(nodes, "PublishedWorkflowNodes", "Id", "RuleId", "RuleVersion");
-            nodes.OwnsMany(x => x.Requirements, requirements => Rows(requirements, "PublishedWorkflowRequirements", "Position", "RuleId", "RuleVersion", "NodeId"));
+            Rows(nodes, "PublishedWorkflowNodes", "Id", K("RuleId", "RuleVersion"));
+            nodes.OwnsMany(x => x.Requirements, requirements => Rows(requirements, "PublishedWorkflowRequirements", "Position", K("RuleId", "RuleVersion", "NodeId")));
         });
 
-        var requests = b.Entity<ApprovalRequestRow>();
         requests.ToTable("ApprovalRequests");
-        requests.HasKey(x => x.Id);
         requests.Property(x => x.Version).IsConcurrencyToken();
-        requests.HasIndex(x => new { x.Customer, x.ResourceId, x.ResourceVersion });
+        var outcomes = b.Entity<RequestOutcomeRow>();
+        outcomes.ToTable("RequestOutcomes");
+        Tenant(outcomes);
+        outcomes.HasKey(K("RequestId", "CommandId"));
+        outcomes.HasOne<ApprovalRequestRow>().WithMany().HasForeignKey(K("RequestId")).OnDelete(DeleteBehavior.Restrict);
+        outcomes.HasIndex(K("RequestId", "ResultVersion")).IsUnique().HasFilter(postgres ? "\"Accepted\"" : "Accepted = 1");
+        if (tenantKeys) requests.Property<bool>("TrustedIdentity").HasDefaultValue(false);
+        requests.HasIndex(K("Customer", "ResourceId", "ResourceVersion"));
 
-        requests.HasOne<SchemaRow>().WithMany().HasForeignKey(x => new { x.Code, Version = x.SchemaVersion }).OnDelete(DeleteBehavior.Restrict);
-        requests.OwnsMany(x => x.Context, rows => Rows(rows, "RequestContext", "Key", "RequestId"));
+        requests.HasOne<SchemaRow>().WithMany().HasForeignKey(K("Code", "SchemaVersion")).OnDelete(DeleteBehavior.Restrict);
+        requests.OwnsMany(x => x.Context, rows => Rows(rows, "RequestContext", "Key", K("RequestId")));
         requests.OwnsMany(x => x.Rules, rows =>
         {
             rows.ToTable("RequestRules");
-            rows.WithOwner().HasForeignKey("RequestId");
-            rows.HasKey("RequestId", nameof(RequestRuleRow.RuleId), nameof(RequestRuleRow.RuleVersion));
-            rows.HasOne<RuleRow>().WithMany().HasForeignKey(x => new { Id = x.RuleId, Version = x.RuleVersion }).OnDelete(DeleteBehavior.Restrict);
+            rows.WithOwner().HasForeignKey(K("RequestId"));
+            rows.HasKey(K("RequestId", nameof(RequestRuleRow.RuleId), nameof(RequestRuleRow.RuleVersion)));
+            rows.HasOne<RuleRow>().WithMany().HasForeignKey(K("RuleId", "RuleVersion")).OnDelete(DeleteBehavior.Restrict);
             rows.OwnsMany(x => x.WorkflowNodes, nodes =>
                 {
-                Rows(nodes, "RequestWorkflowNodes", "Id", "RequestId", "RuleId", "RuleVersion");
-                nodes.OwnsMany(x => x.Requirements, requirements => Rows(requirements, "RequestWorkflowRequirements", "Position", "RequestId", "RuleId", "RuleVersion", "NodeId"));
+                Rows(nodes, "RequestWorkflowNodes", "Id", K("RequestId", "RuleId", "RuleVersion"));
+                nodes.OwnsMany(x => x.Requirements, requirements => Rows(requirements, "RequestWorkflowRequirements", "Position", K("RequestId", "RuleId", "RuleVersion", "NodeId")));
             });
         });
         requests.OwnsMany(x => x.Groups, rows =>
         {
-            Rows(rows, "RequestGroups", "Name", "RequestId");
-            rows.OwnsMany(x => x.Members, members => Rows(members, "RequestGroupMembers", "Name", "RequestId", "GroupName"));
+            Rows(rows, "RequestGroups", "Name", K("RequestId"));
+            rows.OwnsMany(x => x.Members, members => Rows(members, "RequestGroupMembers", "Name", K("RequestId", "GroupName")));
         });
         requests.OwnsMany(x => x.Events, rows =>
         {
-            Rows(rows, "RequestEvents", "Position", "RequestId");
-            rows.HasIndex("RequestId", nameof(RequestEventRow.CommandId)).IsUnique();
+            Rows(rows, "RequestEvents", "Position", K("RequestId"));
+            // PostgreSQL timestamps truncate the final 100 ns digit. The journal
+            // compares the exact original UTC instant during historical replay.
+            if (postgres) rows.Property(x => x.At).HasConversion(x => x.UtcTicks, ticks => new DateTimeOffset(ticks, TimeSpan.Zero));
+            rows.HasIndex(K("RequestId", nameof(RequestEventRow.CommandId))).IsUnique();
         });
 
-        var schemas = b.Entity<SchemaRow>();
-        schemas.HasKey(x => new { x.Code, x.Version });
         schemas.Property(x => x.Version).ValueGeneratedNever();
         schemas.OwnsMany(x => x.Fields, fields =>
         {
-            Rows(fields, "SchemaFields", "Position", "SchemaCode", "SchemaVersion");
-            fields.HasIndex("SchemaCode", "SchemaVersion", nameof(SchemaFieldRow.Key)).IsUnique();
-            fields.OwnsMany(x => x.Operators, values => Rows(values, "FieldOperators", "Position", "SchemaCode", "SchemaVersion", "FieldPosition"));
-            fields.OwnsMany(x => x.Options, values => Rows(values, "FieldOptions", "Position", "SchemaCode", "SchemaVersion", "FieldPosition"));
+            Rows(fields, "SchemaFields", "Position", K("SchemaCode", "SchemaVersion"));
+            fields.HasIndex(K("SchemaCode", "SchemaVersion", nameof(SchemaFieldRow.Key))).IsUnique();
+            fields.OwnsMany(x => x.Operators, values => Rows(values, "FieldOperators", "Position", K("SchemaCode", "SchemaVersion", "FieldPosition")));
+            fields.OwnsMany(x => x.Options, values => Rows(values, "FieldOptions", "Position", K("SchemaCode", "SchemaVersion", "FieldPosition")));
         });
 
-        var rules = b.Entity<RuleRow>();
-        rules.HasKey(x => new { x.Id, x.Version });
         rules.Property(x => x.Version).ValueGeneratedNever();
-        rules.HasIndex(x => new { x.Customer, x.Code, x.Status });
-        rules.HasIndex(x => x.Id).IsUnique().HasFilter("Status = 'Published'");
-        rules.HasOne<SchemaRow>().WithMany().HasForeignKey(x => new { x.Code, x.SchemaVersion }).OnDelete(DeleteBehavior.Restrict);
+        // Historical display names are not authenticated principal identities.
+        // Only new, trusted operations populate these nullable target columns.
+        if (tenantKeys)
+        {
+            rules.Property<string>("MakerPrincipalId").IsRequired(false);
+            rules.Property<string>("CheckerPrincipalId").IsRequired(false);
+            rules.HasOne<PrincipalStorageRow>().WithMany().HasForeignKey("MakerPrincipalId").OnDelete(DeleteBehavior.Restrict);
+            rules.HasOne<PrincipalStorageRow>().WithMany().HasForeignKey("CheckerPrincipalId").OnDelete(DeleteBehavior.Restrict);
+        }
+        rules.HasIndex(K("Customer", "Code", "Status"));
+        rules.HasIndex(K("Id")).IsUnique().HasFilter($"{Column("Status")} = 'Published'");
+        rules.HasOne<SchemaRow>().WithMany().HasForeignKey(K("Code", "SchemaVersion")).OnDelete(DeleteBehavior.Restrict);
         rules.OwnsMany(x => x.Criteria, criteria =>
         {
-            Rows(criteria, "RuleCriteria", "Position", "RuleId", "RuleVersion");
-            criteria.OwnsMany(x => x.Values, values => Rows(values, "CriterionValues", "Position", "RuleId", "RuleVersion", "CriterionPosition"));
+            Rows(criteria, "RuleCriteria", "Position", K("RuleId", "RuleVersion"));
+            criteria.OwnsMany(x => x.Values, values => Rows(values, "CriterionValues", "Position", K("RuleId", "RuleVersion", "CriterionPosition")));
         });
-        rules.HasMany(x => x.SignatureNodes).WithOne().HasForeignKey(x => new { x.RuleId, x.RuleVersion });
+        rules.HasMany(x => x.SignatureNodes).WithOne().HasForeignKey(K("RuleId", "RuleVersion"));
         rules.Navigation(x => x.SignatureNodes).AutoInclude();
         var nodes = b.Entity<SignatureNodeRow>();
         nodes.ToTable("SignatureNodes", table => table.HasCheckConstraint("CK_SignatureNode_ParentPosition",
-            "ParentPosition IS NULL OR ParentPosition < Position"));
-        nodes.HasKey(x => new { x.RuleId, x.RuleVersion, x.Position });
+            parentCheck));
+        nodes.HasKey(K("RuleId", "RuleVersion", "Position"));
         nodes.Property(x => x.Position).ValueGeneratedNever();
-        nodes.HasOne<SignatureNodeRow>().WithMany().HasForeignKey(x => new { x.RuleId, x.RuleVersion, x.ParentPosition }).OnDelete(DeleteBehavior.NoAction);
-        nodes.HasIndex(x => new { x.RuleId, x.RuleVersion }).IsUnique().HasFilter("ParentPosition IS NULL");
-        nodes.HasIndex(x => new { x.RuleId, x.RuleVersion, x.ParentPosition, x.SiblingPosition }).IsUnique();
-        b.Entity<AuditRow>().HasOne<RuleRow>().WithMany().HasForeignKey(x => new { x.RuleId, x.RuleVersion })
+        nodes.HasOne<SignatureNodeRow>().WithMany().HasForeignKey(K("RuleId", "RuleVersion", "ParentPosition")).OnDelete(DeleteBehavior.NoAction);
+        nodes.HasIndex(K("RuleId", "RuleVersion")).IsUnique().HasFilter($"{Column("ParentPosition")} IS NULL");
+        nodes.HasIndex(K("RuleId", "RuleVersion", "ParentPosition", "SiblingPosition")).IsUnique();
+        var audit = b.Entity<AuditRow>();
+        Tenant(audit);
+        if (tenantKeys)
+        {
+            audit.Property<string>("ActorPrincipalId").IsRequired(false);
+            audit.HasOne<PrincipalStorageRow>().WithMany().HasForeignKey("ActorPrincipalId").OnDelete(DeleteBehavior.Restrict);
+        }
+        audit.HasOne<RuleRow>().WithMany().HasForeignKey(K("RuleId", "RuleVersion"))
             .OnDelete(DeleteBehavior.Restrict);
 
         var groups = b.Entity<GroupRow>();
@@ -101,36 +163,34 @@ public class Store(DbContextOptions<Store> options) : DbContext(options)
             members.HasIndex(x => x.Name);
         });
 
-        var cases = b.Entity<TestCaseRow>();
-        cases.HasOne<SchemaRow>().WithMany().HasForeignKey(x => new { x.Code, x.SchemaVersion }).OnDelete(DeleteBehavior.Restrict);
-        cases.HasIndex(x => new { x.Customer, x.Suite });
-        cases.HasMany(x => x.ContextValues).WithOne().HasForeignKey(x => x.CaseId);
+        cases.HasOne<SchemaRow>().WithMany().HasForeignKey(K("Code", "SchemaVersion")).OnDelete(DeleteBehavior.Restrict);
+        cases.HasIndex(K("Customer", "Suite"));
+        cases.HasMany(x => x.ContextValues).WithOne().HasForeignKey(K("CaseId"));
         cases.Navigation(x => x.ContextValues).AutoInclude();
         var context = b.Entity<TestContextValueRow>();
         context.ToTable("TestContextValues", table => table.HasCheckConstraint("CK_TestContextValue_ParentPosition",
-            "ParentPosition IS NULL OR ParentPosition < Position"));
-        context.HasKey(x => new { x.CaseId, x.Position });
+            parentCheck));
+        context.HasKey(K("CaseId", "Position"));
         context.Property(x => x.Position).ValueGeneratedNever();
-        context.HasOne<TestContextValueRow>().WithMany().HasForeignKey(x => new { x.CaseId, x.ParentPosition }).OnDelete(DeleteBehavior.NoAction);
-        cases.OwnsMany(x => x.Signers, signers => Rows(signers, "TestSigners", "Position", "CaseId"));
+        context.HasOne<TestContextValueRow>().WithMany().HasForeignKey(K("CaseId", "ParentPosition")).OnDelete(DeleteBehavior.NoAction);
+        cases.OwnsMany(x => x.Signers, signers => Rows(signers, "TestSigners", "Position", K("CaseId")));
 
-        var executions = b.Entity<TestExecutionRow>();
-        executions.HasOne(x => x.Case).WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict);
-        executions.HasOne<RuleRow>().WithMany().HasForeignKey(x => new { x.DraftId, x.DraftVersion }).OnDelete(DeleteBehavior.Restrict);
+        executions.HasOne(x => x.Case).WithMany().HasForeignKey(K("CaseId")).OnDelete(DeleteBehavior.Restrict);
+        executions.HasOne<RuleRow>().WithMany().HasForeignKey(K("DraftId", "DraftVersion")).OnDelete(DeleteBehavior.Restrict);
         executions.Navigation(x => x.Case).AutoInclude();
         executions.OwnsMany(x => x.Decisions, decisions =>
         {
-            Rows(decisions, "ExecutionDecisions", "IsActual", "ExecutionId");
+            Rows(decisions, "ExecutionDecisions", "IsActual", K("ExecutionId"));
             decisions.OwnsMany(x => x.Rules, results =>
             {
-                Rows(results, "ExecutionRules", "Position", "ExecutionId", "IsActual");
-                results.HasOne<RuleRow>().WithMany().HasForeignKey(x => new { x.RuleId, x.RuleVersion }).OnDelete(DeleteBehavior.Restrict);
-                results.OwnsMany(x => x.Used, signers => Rows(signers, "ExecutionSigners", "Position", "ExecutionId", "IsActual", "RulePosition"));
+                Rows(results, "ExecutionRules", "Position", K("ExecutionId", "IsActual"));
+                results.HasOne<RuleRow>().WithMany().HasForeignKey(K("RuleId", "RuleVersion")).OnDelete(DeleteBehavior.Restrict);
+                results.OwnsMany(x => x.Used, signers => Rows(signers, "ExecutionSigners", "Position", K("ExecutionId", "IsActual", "RulePosition")));
             });
             decisions.OwnsMany(x => x.Groups, snapshots =>
             {
-                Rows(snapshots, "ExecutionGroups", "Position", "ExecutionId", "IsActual");
-                snapshots.OwnsMany(x => x.Members, members => Rows(members, "ExecutionGroupMembers", "Position", "ExecutionId", "IsActual", "GroupPosition"));
+                Rows(snapshots, "ExecutionGroups", "Position", K("ExecutionId", "IsActual"));
+                snapshots.OwnsMany(x => x.Members, members => Rows(members, "ExecutionGroupMembers", "Position", K("ExecutionId", "IsActual", "GroupPosition")));
             });
         });
     }

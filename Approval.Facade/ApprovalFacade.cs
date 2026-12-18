@@ -5,7 +5,8 @@ using Wire = Approval.Contracts;
 
 namespace Approval.Facade;
 
-public sealed class ApprovalFacade(App.ApprovalService service, App.ApprovalRequestService requests) : Wire.IApprovalController
+public sealed partial class ApprovalFacade(App.ApprovalService service, App.ApprovalRequestService requests,
+    App.NamedCriteriaService criteria) : Wire.IApprovalController
 {
     async Task<ActionResult<T>> Adapt<T>(Func<Task<App.ApprovalResult>> operation, Func<object,T> map)
     {
@@ -29,13 +30,18 @@ public sealed class ApprovalFacade(App.ApprovalService service, App.ApprovalRequ
         catch (OverflowException e) { return new BadRequestObjectResult(e.Message); }
     }
 
+    public Task<ActionResult<ICollection<Wire.ApprovalAuditEntry>>> ListAuditAsync() => Adapt<ICollection<Wire.ApprovalAuditEntry>>(
+        service.ListAudit, x => ((IEnumerable<App.TenantAuditEntry>)x).Select(a => new Wire.ApprovalAuditEntry
+        { Event = a.Event, Actor = a.Actor, ActorPrincipalId = a.ActorPrincipalId, At = a.At, RuleId = a.RuleId, RuleVersion = a.RuleVersion }).ToArray());
     public Task<ActionResult<ICollection<Wire.ApprovalSchema>>> ListSchemasAsync() => Adapt<ICollection<Wire.ApprovalSchema>>(service.ListSchemas, x => ((IEnumerable<Schema>)x).Select(ContractMapper.ToWire).ToArray());
     public Task<IActionResult> UpdateSchemaAsync(Wire.ApprovalSchema body) => Adapt(() => service.UpdateSchema(ContractMapper.ToDomain(body)));
     public Task<IActionResult> RegisterSchemaAsync(Wire.ApprovalSchema body) => Adapt(() => service.RegisterSchema(ContractMapper.ToDomain(body)));
     public Task<ActionResult<IDictionary<string, ICollection<string>>>> ListGroupsAsync() => Adapt<IDictionary<string, ICollection<string>>>(service.ListGroups, x => ((Dictionary<string,string[]>)x).ToDictionary(p => p.Key, p => (ICollection<string>)p.Value));
     public Task<IActionResult> SaveGroupAsync(string id, IEnumerable<string> body) => Adapt(() => service.SaveGroup(id, body));
     public Task<ActionResult<ICollection<Wire.RuleRow>>> ListRulesAsync() => Adapt<ICollection<Wire.RuleRow>>(service.ListRules, x => ((IEnumerable<App.RuleRow>)x).Select(ContractMapper.ToWire).ToArray());
-    public Task<ActionResult<Wire.RuleRow>> SaveDraftAsync(Wire.DraftRequest body) => Adapt(() => service.SaveDraft(new(body.Id, body.Code, body.SchemaVersion, ContractMapper.ToDomain(body.Policy), body.Actor, body.Workflow?.Select(ContractMapper.ToApplication).ToArray())), x => ContractMapper.ToWire((App.RuleRow)x));
+    public Task<ActionResult<Wire.RuleRow>> SaveDraftAsync(Wire.DraftRequest body) => Adapt(() => service.SaveDraft(
+        new(body.Id, body.Code, body.SchemaVersion, ContractMapper.ToDomain(body.Policy), body.Actor,
+            body.Workflow?.Select(ContractMapper.ToApplication).ToArray(), body.ExecutionDocument)), x => ContractMapper.ToWire((App.RuleRow)x));
     public Task<IActionResult> RetireDraftAsync(Guid id, int version, Wire.PublishRequest body) => Adapt(() => service.RetireDraft(id, version, new(body.Name)));
     public Task<IActionResult> PublishDraftAsync(Guid id, int version, Wire.PublishRequest body) => Adapt(() => service.PublishDraft(id, version, new(body.Name)));
     public Task<ActionResult<Wire.SimulationResult>> SimulateApprovalAsync(Wire.SimulationRequest body) => Adapt(() => service.SimulateApproval(ContractMapper.ToApplication(body)), x => ContractMapper.ToWire((App.SimulationResult)x));
@@ -57,7 +63,9 @@ public sealed class ApprovalFacade(App.ApprovalService service, App.ApprovalRequ
     }
     public Task<ActionResult<Wire.ApprovalRequestView>> SimulateApprovalRequestAsync(Wire.ApprovalReplayRequest body) =>
         AdaptRequest(() => requests.Simulate(ContractMapper.ToApplication(body.Input), body.DraftId, body.DraftVersion,
-            body.Commands.Select(ContractMapper.ToApplication).ToArray()));
+            body.Commands.Select(ContractMapper.ToApplication).ToArray(), body.ExpectedBasis, body.CaptureRefusals == true));
+    public Task<ActionResult<Wire.ApprovalRequestView>> ReplayApprovalHistoryAsync(Guid id) =>
+        AdaptRequest(() => requests.ReplayHistory(id));
     public Task<ActionResult<Wire.ApprovalRequestView>> StartApprovalRequestAsync(Wire.StartApprovalRequest body) =>
         AdaptRequest(() => requests.Start(ContractMapper.ToApplication(body)), true);
     public Task<ActionResult<Wire.ApprovalRequestView>> GetApprovalRequestAsync(Guid id) =>

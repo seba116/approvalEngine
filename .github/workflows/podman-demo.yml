@@ -1,0 +1,73 @@
+name: Podman demo
+on:
+  push:
+    paths:
+      - scripts/redeploy-podman.ps1
+      - Containerfile
+      - .github/workflows/podman-demo.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  pgadmin:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v6
+      - name: Check Podman
+        run: |
+          if ! command -v podman > /dev/null; then
+            sudo apt-get update
+            sudo apt-get install -y podman
+          fi
+          podman version
+      - name: Deploy and redeploy the demo
+        id: deploy
+        shell: pwsh
+        run: |
+          $deploy = './scripts/redeploy-podman.ps1'
+          & $deploy -DatabaseProvider PostgreSQL -WithPgAdmin
+          $login = podman exec approval-engine-pgadmin printenv PGADMIN_DEFAULT_PASSWORD
+          if (-not $login) { throw 'Missing pgAdmin login' }
+          Write-Output "::add-mask::$login"
+          & $deploy -DatabaseProvider PostgreSQL -WithPgAdmin
+          if ($login -cne (podman exec approval-engine-pgadmin printenv PGADMIN_DEFAULT_PASSWORD)) {
+            throw 'pgAdmin password changed during redeployment'
+          }
+      - name: Check the registered connection and read the application schema
+        run: |
+          podman exec approval-engine-postgres printenv POSTGRES_PASSWORD |
+            podman exec -i approval-engine-pgadmin /venv/bin/python3 -c '
+          import sqlite3, sys, psycopg
+          settings = sqlite3.connect("file:/var/lib/pgadmin/pgadmin4.db?mode=ro", uri=True)
+          servers = settings.execute("SELECT host, port, maintenance_db, username FROM server").fetchall()
+          assert servers == [("approval-engine-postgres", 5432, "approval_demo", "approval_demo")], servers
+          host, port, db, user = servers[0]
+          with psycopg.connect(host=host, port=port, dbname=db, user=user, password=sys.stdin.read().strip()) as conn:
+              conn.execute("SELECT 1 FROM \"ApprovalRequests\" LIMIT 1")
+          '
+      - name: Sign into pgAdmin with the generated account
+        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
+        working-directory: ui-tests
+        run: |
+          npm install --ignore-scripts
+          node <<'JS'
+          const { chromium } = require('@playwright/test');
+          const { execFileSync } = require('node:child_process');
+          (async () => {
+            const browser = await chromium.launch({channel: 'chrome'});
+            try {
+              const page = await browser.newPage();
+              await page.goto('http://127.0.0.1:5050/');
+              await page.locator('input[type=email], input[type=text]').first().fill('admin@example.com');
+              const password = execFileSync('podman', ['exec', 'approval-engine-pgadmin', 'printenv', 'PGADMIN_DEFAULT_PASSWORD']);
+              const field = page.locator('input[type=password]');
+              await field.fill(password.toString().trim());
+              await field.press('Enter');
+              await page.waitForURL(/\/browser\//);
+            } finally { await browser.close(); }
+          })();
+          JS
+      - name: Show container status on failure
+        if: failure()
+        run: podman ps --all

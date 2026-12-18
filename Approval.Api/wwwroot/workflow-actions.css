@@ -1,0 +1,90 @@
+#studioProperties .step-label,
+#studioProperties .step-types legend {
+  margin: 0;
+  padding: 0;
+  color: #233858;
+  font-size: 14px;
+  font-weight: 600;
+}
+#studioProperties .step-label input { display: block; width: 100%; margin-bottom: 2px; }
+.step-id { color: #586b86; font-size: 12px; }
+.step-types {
+  min-inline-size: 0;
+  padding: 0 0 12px;
+  margin: 14px 0 12px;
+  border: none;
+  border-bottom: 1px solid #dfe6f0;
+}
+.step-types > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(100px, 1fr));
+  gap: 5px;
+  margin-top: 6px;
+}
+.step-types label {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  border: 1px solid #cbd5e1;
+  border-radius: 6px;
+  padding: 8px 6px;
+  font-size: 13px;
+  cursor: pointer;
+}
+#studioProperties .step-types input { margin: 0; accent-color: #235ac0; }
+.step-types label:has([value="Decision"]) { grid-column: 1 / -1; }
+.step-types label:has(:checked) { background: #edf4ff; color: #184894; border-color: #6089d1; font-weight: 600; }
+.step-types label:has(:disabled) { color: #6b7787; background: #f1f4f8; cursor: not-allowed; }
+.step-types label:has(:focus-visible) { outline: 2px solid #3268df; outline-offset: 1px; }
+.step-types p, .step-order p { color: #4a607d; font-size: 13px; line-height: 1.45; margin: 7px 0 0; }
+.step-order { margin: 12px 0; }
+.step-order > p:first-child { border-top: 1px solid #dfe6f0; padding-top: 10px; }
+.step-types + .step-order > p:first-child { border: 0; padding: 0; }
+#studioProperties [data-step-action], .workflow-menu [data-step-action] {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  width: 100%;
+  margin: 6px 0 0;
+  padding: 8px 10px;
+  text-align: left;
+  font: 500 14px system-ui;
+}
+[data-step-action] svg {
+  flex: 0 0 auto;
+  width: 16px;
+  height: 16px;
+  fill: none;
+  stroke: currentColor;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  stroke-width: 1.85;
+}
+[data-step-action] kbd {
+  margin-left: auto;
+  border-radius: 4px;
+  padding: 1px 5px;
+  font: 12px system-ui;
+  color: #4a607d;
+  background: #eff3f9;
+}
+[data-step-action="remove"] { color: #a42a2a; }
+[data-step-action="remove"]:enabled:hover { background: #fff3f1; }
+[data-step-action="keep"], [data-step-action="add"] { background: #f4f8ff; color: #224e96; }
+.workflow-menu {
+  position: fixed;
+  inset: auto;
+  margin: 0;
+  padding: 5px;
+  width: min(226px, calc(100vw - 28px));
+  max-height: calc(100vh - 28px);
+  border: 1px solid #cbd5e1;
+  border-radius: 10px;
+  background: white;
+  box-shadow: 0 8px 26px #142b502b;
+}
+.workflow-menu [data-step-action] { margin: 0; border: 0; background: white; }
+.workflow-menu [data-step-action]:focus, .workflow-menu [data-step-action]:enabled:hover {
+  background: #e8efff;
+  outline: none;
+}

@@ -4,6 +4,12 @@
 !nswag.json
 !.config/
 !.config/dotnet-tools.json
+!Approval.Authoring/
+!Approval.Authoring/**
+!Approval.Analysis/
+!Approval.Analysis/**
+!Approval.Analysis.Z3/
+!Approval.Analysis.Z3/**
 !Approval.Api/
 !Approval.Api/**
 !Approval.Application/

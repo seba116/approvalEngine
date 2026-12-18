@@ -1,10 +1,33 @@
+using System.Text.Json.Serialization;
+
 namespace Approval;
 
-public record RuleCandidate(Guid Id, int Version, string Code, int SchemaVersion, Policy Policy);
+public record RuleCandidate(Guid Id, int Version, string Code, int SchemaVersion, Policy Policy)
+{
+    // Supplied by a versioned definition, never by a request command. Null denotes a legacy version.
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public int? MinimumDistinctSignatures { get; init; }
+
+    // The durable plan stores the definition and pins. Rebind the runtime tree on restore.
+    [JsonIgnore] public ResolvedCriteria? Entry { get; init; }
+
+    public CompletionRules? BindCompletion(bool allowApprovalWithoutSignatures = false) =>
+        MinimumDistinctSignatures is int minimum ? new(minimum, allowApprovalWithoutSignatures) : null;
+}
 public record RuleEvaluation(Guid Id, int Version, string Name, int Priority, IReadOnlySet<string>? Used);
 
 public record CriterionExplanation(string Key, CriterionOperator Operator, FieldValue[] Expected, FieldValue? Actual, bool Matched);
-public record PolicySelectionExplanation(Guid Id, int Version, string Name, int Priority, string Reason, CriterionExplanation[] Criteria);
+public sealed record CriteriaTrace(string Path, string Result)
+{
+    public static CriteriaTrace[] From(CriteriaExplanation explanation) =>
+        explanation.Nodes.Select(n => new CriteriaTrace(n.Path, n.Result.ToString())).ToArray();
+}
+
+public record PolicySelectionExplanation(Guid Id, int Version, string Name, int Priority, string Reason, CriterionExplanation[] Criteria)
+{
+    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
+    public CriteriaTrace[]? EntryTrace { get; init; }
+}
 
 public record ApprovalDecision(IReadOnlyList<RuleEvaluation> Selected)
 {
@@ -25,7 +48,8 @@ public static class Engine
         var available = signers.ToHashSet();
         var selected = matches
             .Select(rule => new RuleEvaluation(rule.Id, rule.Version, rule.Policy.Name, rule.Policy.Priority,
-                rule.Policy.Expression is null ? null : Resolve(rule.Policy.Expression, available, groups).FirstOrDefault()))
+                rule.Policy.Expression is null ? null :
+                    Completion.Evaluate(rule.Policy.Expression, available, groups, rule.BindCompletion())?.Signers.ToHashSet()))
             .ToArray();
 
         return new ApprovalDecision(selected);
@@ -38,7 +62,7 @@ public static class Engine
             throw new ArgumentException("Rule use case does not match context");
         if (rules.Any(rule => rule.SchemaVersion != context.SchemaVersion))
             throw new ArgumentException("Mixed schema versions");
-        var matches = rules.Where(rule => Match(rule.Policy, context.Values)).ToArray();
+        var matches = rules.Where(rule => rule.Entry?.Evaluate(context).Matched ?? Match(rule.Policy, context.Values)).ToArray();
         if (matches.Length == 0) return [];
         var priority = matches.Max(rule => rule.Policy.Priority);
         return matches.Where(rule => rule.Policy.Priority == priority).ToArray();
@@ -50,9 +74,11 @@ public static class Engine
         return rules.Select(r => {
             var criteria = r.Policy.Criteria.Select(c => new CriterionExplanation(c.Key, c.Op, c.Values,
                 context.Values.GetValueOrDefault(c.Key), context.Values.ContainsKey(c.Key) && Match(r.Policy with { Criteria = [c] }, context.Values))).ToArray();
+            var entry = r.Entry?.Evaluate(context);
             return new PolicySelectionExplanation(r.Id, r.Version, r.Policy.Name, r.Policy.Priority,
                 selected.Any(x => x.Id == r.Id && x.Version == r.Version) ? "Selected" :
-                criteria.All(c => c.Matched) ? "LowerPriority" : "CriteriaNotMatched", criteria);
+                (entry?.Matched ?? criteria.All(c => c.Matched)) ? "LowerPriority" : "CriteriaNotMatched", criteria)
+                { EntryTrace = entry is null ? null : CriteriaTrace.From(entry.Explanation) };
         }).ToArray();
     }
 

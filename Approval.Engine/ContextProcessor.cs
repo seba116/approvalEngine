@@ -2,7 +2,15 @@ using System.Collections.ObjectModel;
 
 namespace Approval;
 
-public sealed class ApprovalContext
+/// <summary>Initial values bound to one exact revision of the consuming schema.</summary>
+public interface IWorkflowContext
+{
+    string Code { get; }
+    int SchemaVersion { get; }
+    IReadOnlyDictionary<string, FieldValue> Values { get; }
+}
+
+public sealed class ApprovalContext : IWorkflowContext
 {
     internal ApprovalContext(Schema schema, Dictionary<string, FieldValue> values)
     {
@@ -18,6 +26,25 @@ public sealed class ApprovalContext
 
 public static class ContextProcessor
 {
+    /// <summary>Bind the complete initial request to the exact field and option domains.</summary>
+    public static ApprovalContext PrepareInitial(Schema schema, IReadOnlyDictionary<string, FieldValue> input)
+    {
+        ArgumentNullException.ThrowIfNull(schema);
+        ArgumentNullException.ThrowIfNull(input);
+        var values = new Dictionary<string, FieldValue>(input, StringComparer.Ordinal);
+        foreach (var field in schema.Fields)
+        {
+            if (values.TryGetValue(field.Key, out var actual) && actual is null)
+                throw new ArgumentException("Null context value for " + field.Key, nameof(input));
+            CriteriaComparison.ValidateActual(field, actual);
+        }
+
+        var unknown = values.Keys.Except(schema.Fields.Select(f => f.Key), StringComparer.Ordinal).FirstOrDefault();
+        if (unknown is not null)
+            throw new ArgumentException("Unknown context field: " + unknown, nameof(input));
+        return new ApprovalContext(schema, values);
+    }
+
     /// <summary>Prepares a validated context from typed values supplied by the caller.</summary>
     public static ApprovalContext Prepare(Schema schema, IReadOnlyDictionary<string, FieldValue> input) =>
         Prepare(schema, key => input.GetValueOrDefault(key));

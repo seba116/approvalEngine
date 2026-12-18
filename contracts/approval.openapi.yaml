@@ -2,8 +2,254 @@ openapi: "3.0.3"
 info:
   title: "Generic Approval Engine"
   version: "0.1.0"
-  description: "Configuration and approval simulation API for the local demo. Each registered approval schema specifies the expected types and required fields for its own context."
+  description: "Configuration and approval API. Secure hosts require a validated identity, selected active tenant, explicit operation permissions and antiforgery protection for browser mutations. Demo hosting is isolated."
 paths:
+  /api/criteria:
+    get:
+      operationId: listNamedCriteria
+      description: List named criteria versions in the selected tenant. Secure hosts only.
+      responses:
+        '200':
+          description: Version summaries
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/NamedCriteriaSummary'
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access required
+  '/api/criteria/{id}/{version}':
+    get:
+      operationId: getNamedCriteria
+      description: Read one named criteria version. Secure hosts only.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: version
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Version metadata and original document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NamedCriteriaDetails'
+        '400':
+          description: Invalid version identifier
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access required
+        '404':
+          description: Unknown criteria version
+  /api/criteria/drafts:
+    post:
+      operationId: saveCriteriaDraft
+      description: Create a draft version under the authenticated principal. Secure hosts only.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CriteriaDraftRequest'
+      responses:
+        '200':
+          description: Saved version and document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NamedCriteriaDetails'
+        '400':
+          description: Invalid criteria or incompatible schema
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access required
+        '404':
+          description: Unknown definition or schema
+        '409':
+          description: Conflicting draft version
+  '/api/criteria/{id}/{version}/publish':
+    post:
+      operationId: publishCriteria
+      description: Publish a draft using the authenticated checker. Secure hosts only.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+        - name: version
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Published version and document
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/NamedCriteriaDetails'
+        '400':
+          description: Invalid criteria or incompatible schema
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access and an independent checker required
+        '404':
+          description: Unknown criteria version
+        '409':
+          description: Version cannot be published
+  /api/criteria/permissions:
+    get:
+      operationId: getCriteriaPermissions
+      description: Read V2 operators for an exact schema version. Demo returns fixed inline operators by field type. Secure requires ReadSchema and configured permissions.
+      parameters:
+        - name: schemaCode
+          in: query
+          required: true
+          schema: {type: string, minLength: 1}
+        - name: schemaVersion
+          in: query
+          required: true
+          schema: {type: integer, minimum: 1}
+      responses:
+        '200':
+          description: Configured field permissions
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CriteriaPermissionsRequest'
+        '400':
+          description: Invalid schema identifier
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access required
+        '404':
+          description: No permissions configured for this tenant and schema version
+    put:
+      operationId: setCriteriaPermissions
+      description: Set explicit V2 permissions once and freeze the schema version. Requires ManageSchema on a secure host.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CriteriaPermissionsRequest'
+      responses:
+        '204':
+          description: Permissions stored
+        '400':
+          description: Invalid field or operator permissions
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access required
+        '404':
+          description: Unknown schema
+        '409':
+          description: Permissions already set
+  /api/workflows/inspect:
+    post:
+      operationId: inspectWorkflow
+      description: Check an unsaved workflow and optionally evaluate its initial route. Demo supports inline Decisions with flat entry criteria. Never saves a draft or request.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/InspectWorkflowRequest'
+      responses:
+        '200':
+          description: Publication findings and optional initial workflow trace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/WorkflowInspection'
+        '400':
+          description: Invalid workflow, condition, signature, reference or context
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant permissions required
+        '404':
+          description: Unknown schema
+  /api/criteria/analyze:
+    post:
+      operationId: analyzeCriteria
+      description: Check a V2 expression against the consuming schema. Demo accepts inline inFlow conditions only. Optional context evaluation requires Simulate on secure hosts.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AnalyzeCriteriaRequest'
+      responses:
+        '200':
+          description: Server findings, verified examples, reference occurrences and optional three-state trace
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CriteriaInspection'
+        '400':
+          description: Invalid expression, pin, schema compatibility or context
+        '401':
+          description: Authentication required
+        '403':
+          description: Tenant permission required
+        '404':
+          description: Unknown schema
+  /api/criteria/resolve:
+    post:
+      operationId: resolveCriteria
+      description: Validate inline inFlow conditions in Demo. Secure hosts also support entry conditions and expansion of published pinned references.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ResolveCriteriaRequest'
+      responses:
+        '200':
+          description: Expanded document and reference occurrences
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ResolvedCriteria'
+        '400':
+          description: Invalid criteria, usage or reference
+        '401':
+          description: Authentication required
+        '403':
+          description: Secure tenant access required
+        '404':
+          description: Unknown schema
+        '409':
+          description: Schema configuration conflict
+  /api/audit:
+    get:
+      operationId: listAudit
+      description: Scoped accepted business audit, requiring ReadAudit in secure mode; legacy actor text is retained without inferred identity. Security refusals are not exposed.
+      responses:
+        '200':
+          description: Accepted audit entries for the selected tenant
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/ApprovalAuditEntry'
+        '401':
+          description: Authentication required
+        '403':
+          description: Tenant or permission denied
   /api/schemas:
     get:
       operationId: "listSchemas"
@@ -277,6 +523,28 @@ paths:
           description: Invalid simulation or command
         '409':
           description: Infeasible or conflicting command
+  /api/approval-requests/{id}/replay:
+    post:
+      operationId: replayApprovalHistory
+      description: Verify the accepted command history against the frozen manifest without modifying the request. Requires ReadRequest and Simulate.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema: {type: string, format: uuid}
+      responses:
+        '200':
+          description: Each recorded transition and its execution evidence matched.
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequestView'
+        '403':
+          description: Missing permission
+        '404':
+          description: Unknown request
+        '409':
+          description: Missing manifest, replay limit or evidence conflict
   /api/approval-requests:
     post:
       operationId: startApprovalRequest
@@ -370,6 +638,181 @@ paths:
           description: Workflow already configured
 components:
   schemas:
+    NamedCriteriaSummary:
+      type: object
+      required: [definitionId, version, name, schemaCode, schemaVersion, status, makerPrincipalId]
+      properties:
+        definitionId: {type: string, format: uuid}
+        version: {type: integer, minimum: 1}
+        name: {type: string}
+        schemaCode: {type: string}
+        schemaVersion: {type: integer, minimum: 1}
+        status: {type: string}
+        makerPrincipalId: {type: string, format: uuid}
+        checkerPrincipalId: {type: string, format: uuid, nullable: true}
+    NamedCriteriaDetails:
+      allOf:
+        - $ref: '#/components/schemas/NamedCriteriaSummary'
+        - type: object
+          required: [document]
+          properties:
+            document:
+              type: object
+              description: BooleanTreeV2 document with pinned references.
+    CriteriaDraftRequest:
+      type: object
+      required: [name, schemaCode, schemaVersion, document]
+      properties:
+        definitionId: {type: string, format: uuid, nullable: true, description: Omit for a new definition.}
+        name: {type: string, minLength: 1, maxLength: 256}
+        schemaCode: {type: string, minLength: 1}
+        schemaVersion: {type: integer, minimum: 1}
+        document:
+          type: object
+          description: Strict BooleanTreeV2 JSON object. Preserve number spelling and use only pinned reference versions.
+          example:
+            semanticsVersion: 2
+            mode: conditional
+            expression: {kind: comparison, fieldKey: amount, op: GT, values: [100000]}
+    CriteriaPermissionsRequest:
+      type: object
+      required: [schemaCode, schemaVersion, permissions]
+      properties:
+        schemaCode: {type: string, minLength: 1}
+        schemaVersion: {type: integer, minimum: 1}
+        permissions:
+          type: object
+          description: Per-field allowlists. Unlisted fields have no V2 operators.
+          additionalProperties:
+            type: array
+            uniqueItems: true
+            minItems: 1
+            items:
+              type: string
+              pattern: '^(EQ|NE|IN|NOT_IN|GT|GTE|LT|LTE|BETWEEN|NOT_BETWEEN)$'
+    InspectWorkflowRequest:
+      type: object
+      required: [schemaCode, schemaVersion, executionDocument]
+      properties:
+        schemaCode: {type: string, minLength: 1}
+        schemaVersion: {type: integer, minimum: 1}
+        executionDocument: {type: string, minLength: 1, description: Version 1 execution definition including root}
+        flatCriteria:
+          type: array
+          description: Legacy Entry rows. Must be empty when the execution document has a Boolean Entry.
+          items: {type: object}
+        context: {type: object, description: Supply an object to request a routing preview with Simulate permission}
+    WorkflowInspection:
+      type: object
+      required: [blocksPublication, incompleteReason, findings, effectiveMinimum, nodes]
+      properties:
+        blocksPublication: {type: boolean}
+        incompleteReason: {type: string}
+        effectiveMinimum: {type: integer}
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriteriaFinding'
+        outcome: {type: string, description: Initial phase or Entry or routing error when a context is provided}
+        feasibility: {type: string}
+        nodes:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowPreviewNode'
+    WorkflowPreviewNode:
+      type: object
+      required: [id, phase, selection]
+      properties:
+        id: {type: string}
+        phase: {type: string}
+        selection: {type: string}
+        condition: {type: string}
+        decision: {type: string}
+        selectedId: {type: string}
+        fallbackTrigger: {type: string}
+        fallbackAction: {type: string}
+        fallbackWorkflowId: {type: string}
+        errorCode: {type: string}
+    AnalyzeCriteriaRequest:
+      type: object
+      required: [schemaCode, schemaVersion, usage, document]
+      properties:
+        schemaCode: {type: string, minLength: 1}
+        schemaVersion: {type: integer, minimum: 1}
+        usage: {type: string, pattern: '^(entry|inFlow)$'}
+        document: {type: object, description: Strict BooleanTreeV2 document}
+        compareWith: {type: object, description: Optional second document for a same-priority Entry or ordered First Match comparison}
+        context: {type: object, description: Optional test values for the first document}
+    CriteriaInspection:
+      type: object
+      required: [blocksPublication, incompleteReason, findings, references, trace]
+      properties:
+        blocksPublication: {type: boolean}
+        incompleteReason: {type: string}
+        findings:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriteriaFinding'
+        references:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriteriaReference'
+        trace:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriteriaTrace'
+    CriteriaFinding:
+      type: object
+      required: [kind, certainty, severity, subject]
+      properties:
+        kind: {type: string}
+        certainty: {type: string}
+        severity: {type: string}
+        subject: {type: string}
+        related: {type: string}
+        status: {type: string}
+        reason: {type: string}
+        witness: {type: object, description: Context replayed by the runtime evaluator}
+    CriteriaTrace:
+      type: object
+      required: [path, result]
+      properties:
+        path: {type: string}
+        result: {type: string}
+    ResolveCriteriaRequest:
+      type: object
+      required: [schemaCode, schemaVersion, usage, document]
+      properties:
+        schemaCode: {type: string, minLength: 1}
+        schemaVersion: {type: integer, minimum: 1}
+        usage: {type: string, pattern: '^(entry|inFlow)$'}
+        document:
+          type: object
+          description: Strict BooleanTreeV2 JSON object with local expressions or pinned references.
+          example:
+            semanticsVersion: 2
+            mode: conditional
+            expression: {kind: reference, definitionId: '8b2477bf-de27-4a56-872f-891cc3a98b2f', version: 1}
+    ResolvedCriteria:
+      type: object
+      required: [document, references]
+      properties:
+        document:
+          type: object
+          description: Expanded BooleanTreeV2 document.
+        references:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriteriaReference'
+    CriteriaReference:
+      type: object
+      required: [path, definitionId, version, schemaVersion, name]
+      properties:
+        path: {type: string}
+        definitionId: {type: string, format: uuid}
+        version: {type: integer, minimum: 1}
+        schemaVersion: {type: integer, minimum: 1}
+        name: {type: string}
     FieldKind:
       type: "string"
       enum:
@@ -518,6 +961,10 @@ components:
           description: Autonomous workflow saved atomically with the draft; mutually exclusive with policy.expression.
           items:
             $ref: "#/components/schemas/WorkflowDefinitionNode"
+        executionDocument:
+          type: string
+          nullable: true
+          description: Version 1 execution definition JSON with optional minimumDistinctSignatures, root and Boolean V2 entry. Mutually exclusive with workflow. Entry requires empty policy.criteria. Decisions and Boolean Entry require tenant V2 permissions.
     RuleVersion:
       type: "object"
       required:
@@ -571,6 +1018,10 @@ components:
         json:
           type: "string"
           description: "Serialized Policy JSON."
+        executionDocument:
+          type: string
+          nullable: true
+          description: Authored execution definition without internal dependency snapshots.
         workflow:
           type: "array"
           nullable: true
@@ -647,6 +1098,10 @@ components:
         name: {type: string}
         priority: {type: integer}
         reason: {type: string, enum: [Selected, LowerPriority, CriteriaNotMatched]}
+        entryTrace:
+          type: array
+          items:
+            $ref: '#/components/schemas/CriteriaTrace'
         criteria:
           type: array
           items:
@@ -753,6 +1208,16 @@ components:
         draftVersion:
           type: "integer"
           nullable: true
+    ApprovalAuditEntry:
+      type: object
+      required: [event, actor, at]
+      properties:
+        event: {type: string}
+        actor: {type: string}
+        actorPrincipalId: {type: string, format: uuid, nullable: true}
+        at: {type: string, format: date-time}
+        ruleId: {type: string, format: uuid, nullable: true}
+        ruleVersion: {type: integer, nullable: true}
     TestExecutionRow:
       type: "object"
       required:
@@ -789,7 +1254,7 @@ components:
 
     WorkflowNodeType:
       type: string
-      enum: [Approval, Sequence, Parallel, Alternative]
+      enum: [Approval, Sequence, Parallel, Alternative, Decision]
     WorkflowDefinitionNode:
       type: object
       required: [id, position, type]
@@ -819,6 +1284,78 @@ components:
           type: array
           items:
             $ref: '#/components/schemas/WorkflowExecutionNode'
+    BranchEvidence:
+      type: object
+      required: [id, result, trace, references]
+      properties:
+        id: {type: string}
+        result: {type: string, description: 'True, False, Unknown or NotEvaluated'}
+        trace: {type: array, items: {$ref: '#/components/schemas/CriteriaTrace'}}
+        references: {type: array, items: {$ref: '#/components/schemas/CriteriaReference'}}
+    DecisionEvidence:
+      type: object
+      required: [id, mode, outcome, branches]
+      properties:
+        id: {type: string}
+        mode: {type: string}
+        outcome: {type: string}
+        selectedId: {type: string, nullable: true}
+        branches: {type: array, items: {$ref: '#/components/schemas/BranchEvidence'}}
+    FallbackEvidence:
+      type: object
+      required: [nodeId, trigger, action]
+      properties:
+        nodeId: {type: string}
+        trigger: {type: string}
+        action: {type: string}
+        workflowId: {type: string, nullable: true}
+    AlternativeWinner:
+      type: object
+      required: [alternativeId, branchId]
+      properties:
+        alternativeId: {type: string}
+        branchId: {type: string}
+    ApprovalEvidence:
+      type: object
+      required: [ruleId, version, effectiveMinimum, signers, winners]
+      properties:
+        ruleId: {type: string, format: uuid}
+        version: {type: integer}
+        effectiveMinimum: {type: integer}
+        signers: {type: array, items: {type: string}}
+        winners: {type: array, items: {$ref: '#/components/schemas/AlternativeWinner'}}
+        automaticReason: {type: string, nullable: true}
+    RoutingEvidence:
+      type: object
+      required: [decisions, fallbacks]
+      properties:
+        decisions: {type: array, items: {$ref: '#/components/schemas/DecisionEvidence'}}
+        fallbacks: {type: array, items: {$ref: '#/components/schemas/FallbackEvidence'}}
+        approval: {$ref: '#/components/schemas/ApprovalEvidence'}
+    ReplayFrame:
+      type: object
+      required: [commandId, action, actor, version, status, accepted, duplicate, activeStepIds, skippedIds, selectedIds, activatedFallbacks]
+      properties:
+        commandId: {type: string, format: uuid}
+        action: {type: string}
+        actor: {type: string}
+        stepId: {type: string, nullable: true}
+        version: {type: integer}
+        status: {type: string}
+        accepted: {type: boolean}
+        duplicate: {type: boolean}
+        error: {type: string, nullable: true}
+        activeStepIds: {type: array, items: {type: string}}
+        skippedIds: {type: array, items: {type: string}}
+        selectedIds: {type: array, items: {type: string}}
+        activatedFallbacks: {type: array, items: {$ref: '#/components/schemas/FallbackEvidence'}}
+    ReplayTrace:
+      type: object
+      required: [mode, basis, frames]
+      properties:
+        mode: {type: string, description: Published or Draft for isolated runs and Historical for frozen accepted events}
+        basis: {type: string, description: Opaque configuration and input fingerprint}
+        frames: {type: array, items: {$ref: '#/components/schemas/ReplayFrame'}}
     ApprovalReplayRequest:
       type: object
       required: [input, commands]
@@ -827,8 +1364,11 @@ components:
           $ref: '#/components/schemas/StartApprovalRequest'
         draftId: {type: string, format: uuid, nullable: true}
         draftVersion: {type: integer, nullable: true}
+        expectedBasis: {type: string, description: Reject a changed simulation basis before applying commands}
+        captureRefusals: {type: boolean, description: Retain business refusals in the isolated timeline without advancing state}
         commands:
           type: array
+          maxItems: 100
           items:
             $ref: '#/components/schemas/ApprovalRequestCommand'
     StartApprovalRequest:
@@ -854,8 +1394,9 @@ components:
         stepId: {type: string, nullable: true}
     ApprovalRequestEvent:
       type: object
-      required: [commandId, action, actor, at]
+      required: [commandId, action, actor, at, contextRevision]
       properties:
+        contextRevision: {type: integer, minimum: 1, description: Business context used by this event.}
         commandId: {type: string, format: uuid}
         action: {type: string}
         actor: {type: string}
@@ -865,18 +1406,36 @@ components:
       type: object
       required: [id, version, code, schemaVersion, policy]
       properties:
+        minimumDistinctSignatures: {type: integer, minimum: 0, nullable: true}
         id: {type: string, format: uuid}
         version: {type: integer}
         code: {type: string}
         schemaVersion: {type: integer}
         policy:
           $ref: '#/components/schemas/Policy'
+    ContextFieldOrigin:
+      type: object
+      description: Origin of a field in the enclosing snapshot. Historical requests can lack start evidence.
+      required: [key, source]
+      properties:
+        key: {type: string}
+        source:
+          type: string
+          enum: [AuthenticatedRequest, DemoRequest, Simulation, Regression, Legacy]
+        actor: {type: string, nullable: true}
+        at: {type: string, format: date-time, nullable: true}
+        commandId: {type: string, format: uuid, nullable: true}
     ApprovalRequestSnapshot:
       type: object
-      required: [code, schemaVersion, context, rules, groups]
+      required: [code, schemaVersion, context, contextRevision, contextProvenance, rules, groups]
       properties:
         code: {type: string}
         schemaVersion: {type: integer}
+        contextRevision: {type: integer, minimum: 1, description: Immutable initial business context used for selection.}
+        contextProvenance:
+          type: array
+          items:
+            $ref: '#/components/schemas/ContextFieldOrigin'
         context:
           type: object
           additionalProperties: {}
@@ -894,10 +1453,25 @@ components:
     ApprovalRequestStatus:
       type: string
       enum: [Pending, InProgress, Approved, Rejected, Cancelled, Expired]
+    WorkflowNodeState:
+      type: object
+      description: Execution state of a qualified node. Structural completion describes the node's local requirements.
+      required: [id, phase, selection]
+      properties:
+        id: {type: string}
+        phase:
+          type: string
+          enum: [Inactive, Active, StructurallyComplete, Skipped, Error, Closed]
+        selection:
+          type: string
+          enum: [NotApplicable, AwaitingSelection, Selected, NotSelected]
+        errorCode: {type: string, nullable: true}
     ApprovalRequestView:
       type: object
-      required: [id, resourceId, resourceVersion, version, status, snapshot, events, workflows, activeStepIds]
+      required: [id, resourceId, resourceVersion, version, status, snapshot, events, workflows, activeStepIds, workflowStates, routing]
       properties:
+        routing: {$ref: '#/components/schemas/RoutingEvidence'}
+        replay: {$ref: '#/components/schemas/ReplayTrace'}
         id: {type: string, format: uuid}
         resourceId: {type: string}
         resourceVersion: {type: string}
@@ -914,6 +1488,10 @@ components:
           type: array
           description: Workflow steps currently open for signature; actor eligibility is checked separately.
           items: {type: string}
+        workflowStates:
+          type: array
+          items:
+            $ref: '#/components/schemas/WorkflowNodeState'
         workflows:
           type: array
           items:

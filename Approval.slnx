@@ -1,5 +1,8 @@
 <Solution>
+  <Project Path="Approval.Authoring/Approval.Authoring.csproj" />
   <Project Path="Approval.Api/Approval.Api.csproj" />
+  <Project Path="Approval.Analysis/Approval.Analysis.csproj" />
+  <Project Path="Approval.Analysis.Z3/Approval.Analysis.Z3.csproj" />
   <Project Path="Approval.Engine/Approval.Engine.csproj" />
   <Project Path="tests/Approval.Tests.csproj" />
   <Project Path="Approval.Application/Approval.Application.csproj" />

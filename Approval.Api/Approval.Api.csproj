@@ -6,6 +6,9 @@
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="NSwag.Core.Yaml" Version="14.8.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.0" />
+    <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.0" />
+    <ProjectReference Include="../Approval.Authoring/Approval.Authoring.csproj" />
     <ProjectReference Include="../Approval.Infrastructure/Approval.Infrastructure.csproj" />
     <ProjectReference Include="../Approval.Facade/Approval.Facade.csproj" />
     <Content Include="../contracts/approval.openapi.yaml" Link="contracts/approval.openapi.yaml"
