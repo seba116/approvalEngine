@@ -20,6 +20,7 @@ const studioPaths = {
   save:'M4 3h13l4 4v13q0 1-1 1H4q-1 0-1-1V4q0-1 1-1ZM7 3v6h10V3M7 21v-8h10v8',
   trash:'M3 6h18M9 6V3h6v3M5 6l1 14h12l1-14M10 10v6m4-6v6',
   close:'M6 6l12 12M6 18L18 6',
+  undo:'M9 4L3 10l6 6M3 10h11a6 6 0 0 1 0 12h-2',
   restore:'M21 10h-7V3M14 10l7-7M3 14h7v7M10 14l-7 7',
   expand:'M14 3h7v7M21 3l-7 7M10 21H3v-7M3 21l7-7',
   check:'M3 12l6 6L21 5', more:'M5 12h.1M12 12h.1M19 12h.1',

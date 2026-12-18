@@ -338,7 +338,10 @@
         <div id="schemaFields"></div>
         <div class="schema-footer">
           <details class="schema-advanced"><summary>Advanced JSON</summary><textarea id="schema" class="form-control" aria-label="Schema JSON" spellcheck="false"></textarea></details>
-          <button id="saveSchema" class="btn btn-primary">Save schema</button>
+          <div class="schema-actions">
+            <button type="button" id="cancelSchema" class="btn btn-outline-secondary" disabled>Cancel all changes</button>
+            <button id="saveSchema" class="btn btn-primary">Save schema</button>
+          </div>
         </div>
       </div>
     </section>

@@ -1,4 +1,10 @@
 let schemaEditing = false;
+let originalSchema;
+
+function updateSchemaCancel() {
+  const pending = [...$('schemaFields').querySelectorAll('.schema-option-entry input')].some(input => input.value);
+  $('cancelSchema').disabled = !pending && $('schema').value === JSON.stringify(originalSchema, null, 2);
+}
 
 function schemaAction(parent, label, icon, variant, action) {
   const control = button(parent, label, action);
@@ -10,6 +16,7 @@ function schemaAction(parent, label, icon, variant, action) {
 
 function openSchemaEditor(draft, editing, scroll = true) {
   schemaEditing = editing;
+  originalSchema = draft;
   $('schema').value = JSON.stringify(draft, null, 2);
   renderSchemaFields(structuredClone(draft));
   if (scroll) $('schemaFields').closest('.schema-authoring').scrollIntoView({block:'start'});
@@ -160,6 +167,7 @@ function renderSchemaOptions(parent, field, sync) {
       update();
     }
     value.value = '';
+    updateSchemaCancel();
     if (menu.open) value.focus();
   };
   menu.addEventListener('toggle', () => {
@@ -171,7 +179,10 @@ function renderSchemaOptions(parent, field, sync) {
 function renderSchemaFields(draft) {
   const host = $('schemaFields');
   host.replaceChildren();
-  const sync = () => { $('schema').value = JSON.stringify(draft, null, 2); };
+  const sync = () => {
+    $('schema').value = JSON.stringify(draft, null, 2);
+    updateSchemaCancel();
+  };
   const makeInput = (parent, label, value, change, type = 'text') => {
     const wrapper = el('label', label, parent);
     wrapper.className = 'schema-property';
@@ -252,10 +263,19 @@ function renderSchemaFields(draft) {
     renderSchemaFields(draft);
     host.querySelector('.schema-field-card:last-child input').focus();
   }).id = 'addSchemaField';
+  updateSchemaCancel();
 }
 
 function setupSchemaEditor() {
   const source = $('schema');
+  $('cancelSchema').prepend(studioIcon('undo', 17));
+  $('cancelSchema').onclick = () => {
+    openSchemaEditor(originalSchema, schemaEditing);
+    $('schemaFields').querySelector('input:enabled, #addSchemaField').focus({preventScroll:true});
+  };
+  $('schemaFields').addEventListener('input', event => {
+    if (event.target.closest('.schema-option-entry')) updateSchemaCancel();
+  });
   const newSchema = $('newSchema');
   newSchema.prepend(studioIcon('plus',18));
   newSchema.onclick = () => {
@@ -263,6 +283,7 @@ function setupSchemaEditor() {
     $('schemaFields').querySelector('input').focus();
   };
   source.oninput = () => {
+    updateSchemaCancel();
     let draft;
     try { draft = JSON.parse(source.value); }
     catch { return; }
@@ -280,7 +301,15 @@ function setupSchemaEditor() {
   $('saveSchema').onclick = () => run(async () => {
     // Include a value left in the entry field when the user clicks Save.
     for (const form of $('schemaFields').querySelectorAll('form.schema-option-entry')) form.requestSubmit();
-    await api('schemas', schemaEditing ? 'PUT' : 'POST', JSON.parse(source.value));
+    const submitted = JSON.parse(source.value);
+    const workspace = $('schemaWorkspace');
+    workspace.inert = true;
+    try {
+      await api('schemas', schemaEditing ? 'PUT' : 'POST', submitted);
+      openSchemaEditor(submitted, schemaEditing, false);
+    } finally {
+      workspace.inert = false;
+    }
     await refresh();
   });
   openSchemaEditor({code:'NEW_USE_CASE', version:1, fields:[{
