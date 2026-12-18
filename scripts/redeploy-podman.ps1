@@ -138,7 +138,35 @@ function Start-DemoPgAdmin {
         "docker.io/dpage/pgadmin4:9.20.0"
     )
 
-    Wait-DemoEndpoint $Name "http://127.0.0.1:$PgAdminPort/misc/ping" "PING"
+    Wait-DemoContainerEndpoint $Name
+}
+
+function Wait-DemoContainerEndpoint {
+    param([string]$Name)
+
+    $probe = "import urllib.request; assert urllib.request.urlopen('http://127.0.0.1:5050/misc/ping', timeout=3).read().decode().strip() == 'PING'"
+    $deadline = (Get-Date).AddSeconds(90)
+    $lastProbeOutput = $null
+    do {
+        $previousErrorActionPreference = $ErrorActionPreference
+        try {
+            # Windows PowerShell 5.1 promotes native stderr to a terminating error under Stop.
+            $ErrorActionPreference = "Continue"
+            $probeOutput = & podman exec $Name python -c $probe 2>&1
+            $probeExitCode = $LASTEXITCODE
+        }
+        finally {
+            $ErrorActionPreference = $previousErrorActionPreference
+        }
+        if ($probeExitCode -eq 0) { return }
+        if ($probeOutput) {
+            $lastProbeOutput = ($probeOutput | ForEach-Object { "$_" }) -join " "
+        }
+        Start-Sleep -Seconds 1
+    } while ((Get-Date) -lt $deadline)
+    $message = "$Name did not respond on port 5050 inside its container. Check 'podman logs $Name'."
+    if ($lastProbeOutput) { $message += " Last probe output: $lastProbeOutput" }
+    throw $message
 }
 
 function Wait-DemoEndpoint {
@@ -160,6 +188,111 @@ function Wait-DemoEndpoint {
         Start-Sleep -Seconds 1
     } while ((Get-Date) -lt $deadline)
     throw "$Name did not respond at $Uri. Check 'podman logs $Name'."
+}
+
+function Get-PodmanSshConnection {
+    $previousErrorActionPreference = $ErrorActionPreference
+    try {
+        $ErrorActionPreference = "Continue"
+        $output = & podman system connection list --format json 2>&1
+        $exitCode = $LASTEXITCODE
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+    if ($exitCode -ne 0) {
+        throw "Could not read the Podman SSH connection (exit code $exitCode): $($output -join ' ')"
+    }
+
+    try {
+        $connectionsJson = ($output | ForEach-Object { "$_" }) -join [Environment]::NewLine
+        $connections = ConvertFrom-Json -InputObject $connectionsJson
+    }
+    catch {
+        throw "Could not parse the Podman SSH connection list: $($_.Exception.Message)"
+    }
+
+    $connection = @($connections | Where-Object { $_.Default }) | Select-Object -First 1
+    if (-not $connection) {
+        throw "Podman has no default SSH connection. Set one with 'podman system connection default'."
+    }
+    $uri = [System.Uri]$connection.URI
+    if ($uri.Scheme -ne "ssh" -or -not $uri.UserInfo -or
+        -not $connection.Identity -or $uri.Port -lt 1) {
+        throw "The default Podman connection does not contain a usable SSH URI and identity."
+    }
+
+    [pscustomobject]@{
+        Host = $uri.Host
+        User = $uri.UserInfo
+        Port = $uri.Port
+        Identity = $connection.Identity
+    }
+}
+
+function Ensure-PodmanSshForward {
+    param(
+        [Parameter(Mandatory = $true)]
+        [psobject]$Connection,
+        [Parameter(Mandatory = $true)]
+        [int]$LocalPort,
+        [Parameter(Mandatory = $true)]
+        [int]$MachinePort
+    )
+
+    $forwardSpec = "127.0.0.1:${LocalPort}:127.0.0.1:${MachinePort}"
+    $pattern = "-L\s+" + [regex]::Escape($forwardSpec) + "(?=\s|$)"
+    $sshProcesses = @(Get-CimInstance Win32_Process -Filter "Name = 'ssh.exe'" |
+        Where-Object { $_.CommandLine -and [regex]::IsMatch($_.CommandLine, $pattern) })
+    $listeners = @(Get-NetTCPConnection -LocalPort $LocalPort -State Listen -ErrorAction SilentlyContinue)
+    if ($listeners.Count -gt 0) {
+        $sshProcessIds = @($sshProcesses | ForEach-Object { [int]$_.ProcessId })
+        if (@($listeners | Where-Object { $sshProcessIds -contains [int]$_.OwningProcess }).Count -gt 0) {
+            Write-Host "Using existing localhost SSH forward on port $LocalPort."
+            return
+        }
+        $ownerId = $listeners[0].OwningProcess
+        throw "Local port $LocalPort is already in use by PID $ownerId, not the expected Podman SSH forward."
+    }
+
+    if ($sshProcesses.Count -eq 0) {
+        $sshCommand = Get-Command ssh.exe -ErrorAction Stop
+        $sshArguments = @(
+            "-N",
+            "-o BatchMode=yes",
+            "-o ExitOnForwardFailure=yes",
+            "-o StrictHostKeyChecking=accept-new",
+            "-o ServerAliveInterval=30",
+            "-o ServerAliveCountMax=3",
+            "-L $forwardSpec",
+            "-i `"$($Connection.Identity)`"",
+            "-p $($Connection.Port)",
+            "$($Connection.User)@$($Connection.Host)"
+        ) -join " "
+        $startedProcess = Start-Process -FilePath $sshCommand.Source -ArgumentList $sshArguments -WindowStyle Hidden -PassThru
+        $sshProcessIds = @([int]$startedProcess.Id)
+    }
+    else {
+        $sshProcessIds = @($sshProcesses | ForEach-Object { [int]$_.ProcessId })
+    }
+
+    $deadline = (Get-Date).AddSeconds(10)
+    do {
+        $listeners = @(Get-NetTCPConnection -LocalPort $LocalPort -State Listen -ErrorAction SilentlyContinue)
+        if (@($listeners | Where-Object { $sshProcessIds -contains [int]$_.OwningProcess }).Count -gt 0) {
+            Write-Host "Started localhost SSH forward on port $LocalPort."
+            return
+        }
+        foreach ($processId in $sshProcessIds) {
+            $process = Get-Process -Id $processId -ErrorAction SilentlyContinue
+            if (-not $process) {
+                throw "OpenSSH exited before forwarding port $LocalPort. Check the Podman machine SSH connection."
+            }
+        }
+        Start-Sleep -Milliseconds 250
+    } while ((Get-Date) -lt $deadline)
+
+    throw "OpenSSH did not bind localhost port $LocalPort. Check whether the Podman machine is running."
 }
 
 $repositoryRoot = Split-Path -Parent $PSScriptRoot
@@ -224,8 +357,12 @@ try {
         )
     }
     Invoke-Podman ($run + $Image)
+    $sshConnection = Get-PodmanSshConnection
+    Ensure-PodmanSshForward $sshConnection $Port $Port
+    Wait-DemoEndpoint $ContainerName "http://127.0.0.1:$Port/api/schemas"
     if ($WithPgAdmin) {
-        Wait-DemoEndpoint $ContainerName "http://127.0.0.1:$Port/api/schemas"
+        Ensure-PodmanSshForward $sshConnection $PgAdminPort $PgAdminPort
+        Wait-DemoEndpoint "$ContainerName-pgadmin" "http://127.0.0.1:$PgAdminPort/misc/ping" "PING"
         Write-Host "pgAdmin http://127.0.0.1:$PgAdminPort  (admin@example.com)"
         Write-Host "Initial pgAdmin password command: podman exec $ContainerName-pgadmin printenv PGADMIN_DEFAULT_PASSWORD"
         Write-Host "Open Servers > Approval Engine. Database password command: podman exec $database printenv POSTGRES_PASSWORD"

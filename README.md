@@ -53,7 +53,7 @@ With the Podman machine running, deploy the PostgreSQL demo from the repository 
 .\scripts\redeploy-podman.ps1 -DatabaseProvider PostgreSQL
 ```
 
-Add `-WithPgAdmin` to [browse the PostgreSQL tables in pgAdmin](docs/m1-postgresql.md#browse-tables-with-pgadmin) at <http://127.0.0.1:5050>. The script registers **Approval Engine** and prints the commands to retrieve both passwords locally.
+Add `-WithPgAdmin` to [browse the PostgreSQL tables in pgAdmin](docs/m1-postgresql.md#browse-tables-with-pgadmin) at <http://127.0.0.1:5050>. The script registers **Approval Engine**, automatically forwards its port to Windows, and prints the commands to retrieve both passwords locally.
 
 The script builds `localhost/generic-approval-engine:local`, replaces the `approval-engine` container and keeps PostgreSQL data in `approval-engine-postgres-data`. With no provider argument, new installations use PostgreSQL. Existing SQLite installations keep their original volume unless explicitly switched. The PostgreSQL demo starts with a separate dataset. Use `-DatabaseProvider SQLite` to return to SQLite. The optional `-DataVolume` parameter selects a SQLite volume. Both providers accept `-Image`, `-ContainerName` and `-Port`.
 
@@ -61,11 +61,7 @@ Choose **Simulator → Saved requests → Start approval request** to persist a 
 
 Open the UI at <http://127.0.0.1:5080> and the contract at <http://127.0.0.1:5080/openapi.yaml>. The container serves the UI and API together.
 
-On Windows, if the mapped port is reachable only inside the Podman VM, forward it through the VM's SSH connection. Use the user, host, port, and identity path shown by `podman system connection list`.
-
-```sh
-ssh -N -L 127.0.0.1:5080:127.0.0.1:5080 -i "<identity-path>" -p <ssh-port> <user>@<host>
-```
+On Windows, the Podman machine may keep published ports inside its VM. The redeploy script starts hidden, localhost-only SSH forwards for the application port and, when `-WithPgAdmin` is used, the pgAdmin port. It reuses matching existing forwards, so no separate SSH command is needed. The forwards remain available while the Podman machine is running.
 
 ## Try the seeded scenarios
 
