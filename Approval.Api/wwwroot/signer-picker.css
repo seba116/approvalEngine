@@ -1,0 +1,113 @@
+.signer-picker {
+  position:relative;
+  min-width:0;
+  font:400 15px/1.45 var(--studio-font);
+  color:var(--studio-text);
+}
+.signer-picker * {box-sizing:border-box}
+.signer-picker .signer-field {
+  position:relative;
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:5px;
+  min-height:44px;
+  padding:6px 38px;
+  border:1px solid #b9c9e0;
+  border-radius:7px;
+  cursor:text;
+  font:inherit;
+  color:inherit;
+}
+.signer-picker .signer-field:focus-within {
+  border-color:#78a4f9;
+  box-shadow:0 0 0 3px #145efa25;
+}
+.signer-picker .signer-field:has(input:disabled) {background:#f1f4f9;cursor:default}
+.signer-picker .signer-field > svg,
+.signer-picker .signer-field > button {
+  position:absolute;
+  top:50%;
+  transform:translateY(-50%);
+  color:var(--studio-muted);
+}
+.signer-picker .signer-field > svg {left:11px}
+.signer-picker .signer-field input {
+  flex:1 1 8rem;
+  min-width:0;
+  width:0;
+  height:30px;
+  margin:0;
+  padding:0;
+  border:0;
+  outline:none;
+  box-shadow:none;
+  background:transparent;
+  font:inherit;
+  color:inherit;
+}
+.signer-picker .signer-field input::placeholder {color:#5c6e8b}
+.signer-picker .signer-field button {
+  display:inline-grid;
+  place-items:center;
+  margin:0;
+  padding:0;
+  border:0;
+  background:transparent;
+  color:inherit;
+}
+.signer-picker .signer-field > button {right:3px;width:32px;height:32px}
+.signer-picker input[aria-expanded=true] + button svg {transform:rotate(180deg)}
+.signer-picker .signer-field button:enabled:hover {background:#d6e5ff;color:#194ba6}
+.signer-picker .signer-field button:focus-visible {outline:2px solid var(--studio-blue)}
+.signer-chips {display:contents}
+.signer-picker .signer-chip {
+  display:inline-flex;
+  gap:4px;
+  align-items:center;
+  max-width:100%;
+  padding:3px 4px 3px 9px;
+  background:#e8effe;
+  color:#16448f;
+  font:550 14px/1.4 var(--studio-font);
+  text-align:left;
+  white-space:normal;
+  overflow-wrap:anywhere;
+}
+.signer-picker .signer-chip button {flex:none;width:22px;height:22px}
+.signer-picker .signer-options:not([hidden]) {
+  display:block;
+  position:absolute;
+  inset:calc(100% + 5px) 0 auto;
+  z-index:12;
+  padding:5px;
+  min-width:0;
+  max-height:min(16rem,42vh);
+  overflow-y:auto;
+  overscroll-behavior:contain;
+  border:1px solid var(--studio-border);
+  border-radius:9px;
+  box-shadow:0 8px 24px #152b5222;
+  font:inherit;
+}
+.signer-picker .signer-options .dropdown-item {
+  display:flex;
+  gap:6px;
+  align-items:center;
+  justify-content:space-between;
+  padding:8px 11px;
+  border-radius:5px;
+  color:var(--studio-text);
+  white-space:normal;
+  overflow-wrap:anywhere;
+  cursor:pointer;
+}
+.signer-options [aria-selected=false] svg {visibility:hidden}
+.signer-picker .signer-options [aria-selected=true] {
+  background:#e8effe;
+  color:#124fb9;
+  font-weight:550;
+}
+.signer-picker .signer-options .signer-active {box-shadow:inset 0 0 0 1px #8db4fa}
+.signer-picker .signer-options .dropdown-item:hover {background:#edf4ff}
+.signer-picker .signer-options .dropdown-item-text {padding:8px 11px;color:var(--studio-muted)}
