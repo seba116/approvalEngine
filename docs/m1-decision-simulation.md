@@ -10,23 +10,29 @@ sequence of commands.
 
 | Studio action | Configuration | Effect |
 | --- | --- | --- |
-| Simulate published workflow | Current published policies for the schema | Isolated run |
-| Simulate draft workflow | Replace one policy with the chosen draft revision, keep other published policies | Isolated run |
+| Start simulation with Published | Current published policies for the schema | Isolated run |
+| Start simulation with a draft | Replace one policy with the chosen draft revision, keep other published policies | Isolated run |
 | Compare with published | Replay the same input and attempts on a fresh published baseline | Read-only comparison |
-| Start approval request | Current published policies | Saves the request. Subsequent submitted commands affect it. |
+| Saved requests → Start approval request | Current published policies | Saves the request. Subsequent submitted commands affect it. |
 | Reload request | Saved request and its original inputs | Reconstructs the saved view. Authorized users can continue an open request. |
 | Verify historical replay | Saved request and its original inputs | Re-executes accepted events and checks the recorded evidence. Read only. |
 
 1. From **Approval Policies**, use **Open in simulator** on a published rule or a
    saved draft. Or select the schema and configuration in **Simulator**.
    Policy priority and Entry still apply. Opening a policy never forces it to win.
-2. Enter context, resource ID and resource version. Choose the simulation
-   button. Check **Frozen input and versions** for the selected rules, context,
-   field origins and group memberships. Enter decimal amounts as written.
-   Studio uses a browser with lossless JSON support to preserve adjacent values.
-3. Choose an active step, actor and action, then **Simulate command**. In a
-   secure session, **Simulated actor** changes only the hypothetical command.
-   Live commands remain bound to the authenticated principal and its grants.
+2. Fill in the schema fields. Enter decimal amounts as written. Studio uses
+   lossless JSON in supported browsers to preserve adjacent decimal values.
+   If the matching policies require steps,
+   **Approval request simulator** also asks for the resource ID and version.
+   For a payment, enter the payment ID and the revision being approved.
+   Leave **Request ID** blank. Click **Start simulation**.
+3. For a combination rule, use **Signers** to search and select multiple names,
+   then click **Evaluate**. For a workflow, select one **Signer**. Check the
+   suggested **Step** or choose an open step when several are available.
+   Choose an action and click **Simulate command**. **Workflow progress**
+   highlights the target and **Audit history** lists the accepted events.
+   **Frozen input and versions** shows the selected policies, context, field
+   origins and group memberships. Changing the context starts a new setup.
 4. Inspect the command timeline after each attempt. A refusal leaves the
    version, active steps and recorded signatures unchanged. Choose another
    actor or step to try again. A routing or configuration error can prevent a
@@ -36,6 +42,17 @@ sequence of commands.
    The comparison preserves command order and expected versions. It translates
    step IDs only across revisions of the same policy. A removed step may be
    refused. Later commands may then encounter a stale version.
+
+### Saved requests and identifiers
+
+Choose **Saved requests** to create a persistent request with published
+policies. **Start approval request** creates a new request each time. The
+server assigns the **Request ID**. Use it with **Reload request** to continue
+working or **Verify historical replay** to inspect the original decision.
+A repeated command with the same command ID and payload on the same request
+does not apply twice. Studio generates a new command ID for each submission.
+In a secure session, commands on a saved request use the authenticated
+identity and its permissions. Only isolated runs allow a hypothetical signer.
 
 ### Read the evidence
 

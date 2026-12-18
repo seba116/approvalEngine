@@ -62,12 +62,12 @@ ssh -N -L 127.0.0.1:5080:127.0.0.1:5080 -i "<identity-path>" -p <ssh-port> <user
 ## Try the seeded scenarios
 
 1. Open **Approval Policies** and select **PAYMENT_VALIDATION v1** in **Approval flow**. **Rule versions** lists payment rules across their schema versions and shows each rule's status.
-2. Open **Simulator**, enter amount `100000`, select currency `EUR`, check **John**, and click **Evaluate**. The simulator shows **Approved (true)**. Open **Result details** to see that **Standard EUR** approved the payment.
-3. Change the amount to `150000` and evaluate again with John alone. **High value EUR** is selected and the decision is denied.
+2. Open **Simulator**, enter amount `100000`, select currency `EUR`, and click **Start simulation**. Search for **John** in **Signers**, select him, and click **Evaluate**. The simulator shows **Approved (true)**. Open **Result details** to see that **Standard EUR** approved the payment.
+3. Change the amount to `150000`, click **Start simulation** again, and evaluate with John alone. **High value EUR** is selected and the decision is denied.
 4. Add **Sarah** and evaluate again. John and Sarah satisfy the two-person CEO requirement.
-5. To try the alternative path at `150000`, select **John**, **Alice**, and **Bob**. John fills the CEO requirement, and Alice and Bob fill the two Treasury slots.
+5. To try the alternative path at `150000`, remove **Sarah** and select **John**, **Alice**, and **Bob**. John fills the CEO requirement, and Alice and Bob fill the two Treasury slots.
 
-To try the document rule, select **DOCUMENT_SIGNATURE v1**, enter type `CONTRACT`, value `750000`, and legal review `true`. Choose **John** and **David** to see a denial, then add **Emma** to see an approval. David belongs to both Directors and Legal. The rule requires two distinct Directors and a third signer from Legal.
+To try the document rule, select **DOCUMENT_SIGNATURE v1**, enter type `CONTRACT`, value `750000`, and legal review `true`. Click **Start simulation**. Choose **John** and **David** to see a denial, then add **Emma** to see an approval. David belongs to both Directors and Legal. The rule requires two distinct Directors and a third signer from Legal.
 
 ### Seeded policies
 
@@ -129,7 +129,7 @@ Try a combination rule in Demo.
 2. Add the criterion `category EQ SENSITIVE`. Set the signature expression to `N_OF`, group `Reviewers`, count `2`. Open **Definition preview** to review the generated policy JSON.
 3. Enter a simulated maker name and click **Save draft**. A new rule begins at version 1. **Load as new version** loads an existing rule into the builder. Saving creates the next version under the same ID.
 4. Return to **Rule versions**. In Demo, open **Checker settings** beside the status filter and enter a nonblank checker name different from the maker. Expand the draft and click **Publish**. The app revalidates the draft, marks an earlier published version of the same rule as `Superseded`, and records the publication in the audit table. Those updates commit together.
-5. In **Simulator**, set the category to **SENSITIVE** and select Alex and Sam. The result should be approved. Try one signer or switch the category to **STANDARD** to see a denial when this is the only rule for the use case.
+5. In **Simulator**, set the category to **SENSITIVE**, click **Start simulation**, select Alex and Sam, and click **Evaluate**. The result should be approved. Try one signer or switch the category to **STANDARD** to see a denial when this is the only rule for the use case.
 
 Choose **All statuses** to include superseded and retired versions in the rule list. A SQLite constraint allows one published version per rule ID. Different rule IDs can be published for the same use case.
 
